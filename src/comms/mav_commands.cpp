@@ -2,6 +2,7 @@
 //  comms/mav_commands — implementation
 // =============================================================================
 
+#include <atomic>
 #include "comms/mav_commands.h"
 #include "comms/command_inbox.h"
 #include "comms/mav_stream.h"
@@ -70,27 +71,50 @@ static const uint32_t PARAM_STREAM_MAX_MS = 30000;
 // fail after the companion has been heard at least once. No Jetson on the bench => it was
 // never seen => it cannot be "lost" => nothing changes. Jetson dies mid-mission => it WAS
 // seen => the failsafe fires even though Bondor is still chattering. Both cases correct.
-static uint32_t s_gcs_last_ms = 0;
-static bool     s_gcs_seen = false;
-static uint32_t s_companion_last_ms = 0;
-static bool     s_companion_seen = false;
+//
+// Cross-core: the stamps are written on core 0 (MAVLink and the LoRa inbox drain) and read on
+// core 1 by the failsafe, so they are atomics and each access is ordered on purpose. The
+// writer stores the stamp before `seen`, so a reader never pairs seen=true with a stamp of 0.
+// The reader loads the stamp before it reads the clock and takes a signed age: a stamp newer
+// than its clock read is fresh, where `millis() - stamp` on unsigned operands would wrap to
+// about 4.29e9 ms and latch a false "companion lost" SURFACE on a healthy link.
+static std::atomic<uint32_t> s_gcs_last_ms{0};
+static std::atomic<bool>     s_gcs_seen{false};
+static std::atomic<uint32_t> s_companion_last_ms{0};
+static std::atomic<bool>     s_companion_seen{false};
+
+static void stampLink(std::atomic<uint32_t>& last_ms, std::atomic<bool>& seen,
+                      uint32_t received_ms) {
+    // Never move a stamp backwards: a LoRa packet drained from the inbox can carry an older
+    // receive time than a USB heartbeat already recorded. Two core-0 tasks write, hence CAS.
+    uint32_t cur = last_ms.load();
+    while ((!seen.load() || (int32_t)(received_ms - cur) > 0) &&
+           !last_ms.compare_exchange_weak(cur, received_ms)) {}
+    seen.store(true);
+}
+
+static int32_t linkAgeMs(const std::atomic<uint32_t>& last_ms) {
+    const uint32_t stamp = last_ms.load();
+    return (int32_t)(millis() - stamp);
+}
 
 bool gcsLinkOk() {
-    return s_gcs_seen && (millis() - s_gcs_last_ms < GCS_FAILSAFE_MS);
+    if (!s_gcs_seen.load()) return false;
+    return linkAgeMs(s_gcs_last_ms) < (int32_t)GCS_FAILSAFE_MS;
 }
 
 // True when a NAMED companion has been seen and has now gone quiet. False both when no
 // companion is configured and when one is configured but has never appeared.
 bool companionLost() {
-    if (!s_companion_seen) return false;                       // never seen => cannot be lost
-    return (millis() - s_companion_last_ms) >= GCS_FAILSAFE_MS;
+    if (!s_companion_seen.load()) return false;                // never seen => cannot be lost
+    return linkAgeMs(s_companion_last_ms) >= (int32_t)GCS_FAILSAFE_MS;
 }
 
 bool companionConfigured() {
     return ((int)g_params.fs_gcs_sysid != 0) || ((int)g_params.fs_gcs_compid != 0);
 }
 
-bool companionSeen() { return s_companion_seen; }
+bool companionSeen() { return s_companion_seen.load(); }
 
 // Does this heartbeat come from the configured companion? A field set to 0 is a WILDCARD, so
 // 0/0 restores the old "any non-self heartbeat" behaviour exactly — the escape hatch for an
@@ -102,8 +126,7 @@ static bool matchesCompanion(uint8_t sysid, uint8_t compid) {
 
 static uint32_t s_received_ms = 0;
 static void feedGcsAt(uint32_t received_ms) {
-    s_gcs_seen = true;
-    s_gcs_last_ms = received_ms;
+    stampLink(s_gcs_last_ms, s_gcs_seen, received_ms);
 }
 
 bool paramDownloadActive() { return s_param_streaming; }
@@ -815,13 +838,10 @@ void handle(const mavlink_message_t& msg, uint32_t received_ms) {
         case MAVLINK_MSG_ID_HEARTBEAT:
             // Any heartbeat that isn't ours counts as a live GCS/companion link.
             if (msg.compid != MAV_COMPONENT_ID || msg.sysid != MAV_SYSTEM_ID) {
-                s_gcs_seen = true;
-                s_gcs_last_ms = received_ms;
+                stampLink(s_gcs_last_ms, s_gcs_seen, received_ms);
                 // ...and separately, is this the companion the failsafe is scoped to?
-                if (companionConfigured() && matchesCompanion(msg.sysid, msg.compid)) {
-                    s_companion_seen = true;
-                    s_companion_last_ms = received_ms;
-                }
+                if (companionConfigured() && matchesCompanion(msg.sysid, msg.compid))
+                    stampLink(s_companion_last_ms, s_companion_seen, received_ms);
             }
             break;
         case MAVLINK_MSG_ID_PARAM_REQUEST_LIST:
