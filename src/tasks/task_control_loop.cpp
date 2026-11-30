@@ -995,6 +995,9 @@ void Task_ControlLoop(void* pv) {
             mixer::toDshot(norm, in.dir, armed, dshot);
         }
 
+        s_dem_fwd = dem_fwd;   // already 0 while disarmed (see where it is set)
+        s_dem_lat = dem_lat;
+
         // Disarm dominates every demand producer, including service overrides.
         // Both backends receive an explicit stop; do not rely on the Pico alone
         // to suppress a nonzero throttle tagged with armed=false.
@@ -1004,9 +1007,6 @@ void Task_ControlLoop(void* pv) {
                 norm[i] = 0.0f;
             }
         }
-        s_dem_fwd = dem_fwd;
-        s_dem_lat = dem_lat;
-
         // --- Publish thruster demand + loop timestamp. ---
         {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
