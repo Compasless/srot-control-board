@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include "comms/mav_commands.h"
+#include "tasks/tasks.h"
 #include "comms/command_inbox.h"
 #include "comms/mav_stream.h"
 #include "comms/params.h"
@@ -629,8 +630,10 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         }
 
         case MAV_CMD_REQUEST_MESSAGE:
-            if ((uint32_t)p[0] == MAVLINK_MSG_ID_AUTOPILOT_VERSION) {
+            if (p[0] == (float)MAVLINK_MSG_ID_AUTOPILOT_VERSION) {
                 mav_stream::sendAutopilotVersion();
+            } else if (p[0] == (float)MAVLINK_MSG_ID_STATUSTEXT) {
+                announceBoot();   // repeat the boot burst for a companion that missed it
             }
             return MAV_RESULT_ACCEPTED;
 

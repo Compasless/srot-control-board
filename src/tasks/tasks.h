@@ -13,10 +13,17 @@
 
 #include <Arduino.h>
 
-void Task_MAVLink(void* pv);      // Core 0 — MAVLink telemetry/params/commands
+void Task_MAVLink(void* pv);
+void announceBoot();              // the boot STATUSTEXT burst; also sent on request      // Core 0 — MAVLink telemetry/params/commands
 void Task_LoRa_SD(void* pv);      // Core 0 — LoRa mission RX + SD logging init
 void Task_UI_Status(void* pv);    // Core 0 — OLED, WS2812B, PCA9685 aux
 void Task_Buzzer(void* pv);       // Core 0 — buzzer melodies/alerts @ 200 Hz
 void Task_SensorRead(void* pv);   // Core 1 — BNO085 + Bar30 sampling
 void Task_ControlLoop(void* pv);  // Core 1 — PID cascade, mixer, stunt/cal SM
 void Task_DShot_RMT(void* pv);    // Core 1 — 8-channel DShot150 output
+
+// The fwd/lat demand the control loop handed to the mixer on its last tick, in
+// MANUAL_CONTROL units, before FRAME_REVERSE; 0 while disarmed. Streamed as
+// DEM_FWD / DEM_LAT so the companion knows the demand during an AUTO move too.
+float controlDemandFwd();
+float controlDemandLat();
