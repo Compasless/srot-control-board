@@ -17,7 +17,9 @@ namespace dshot_out {
 bool begin();
 
 // Emit one DShot frame per channel from the given throttle values
-// (0 = disarmed, else 48..2047). Non-blocking.
-void write(const int16_t throttle[NUM_THRUSTERS]);
+// (0 = disarmed, else 48..2047). Only the output task may call begin()/write()
+// or submit to these RMT channels. Returns false if any channel is busy or an
+// SDK call fails. A refused batch is not evidence that stop frames were sent.
+bool write(const int16_t throttle[NUM_THRUSTERS]);
 
 }  // namespace dshot_out

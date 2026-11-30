@@ -188,7 +188,12 @@
 //   on the Pico). Frees all 8 RMT channels; see shared/thruster_link_proto.h.
 #define THRUSTER_RMT            0
 #define THRUSTER_PICO          1
+#ifndef THRUSTER_BACKEND
 #define THRUSTER_BACKEND       THRUSTER_PICO
+#endif
+#if THRUSTER_BACKEND != THRUSTER_RMT && THRUSTER_BACKEND != THRUSTER_PICO
+#error "THRUSTER_BACKEND must be THRUSTER_RMT or THRUSTER_PICO"
+#endif
 
 // ESP32 <-> Pico 2 link (UART2; pins are freed former-DShot GPIOs, non-strapping).
 #define PIN_PICO_TX            17           // ESP32 UART2 TX -> Pico GP1 (Serial1 RX)
@@ -385,6 +390,9 @@
 #define TASK_DSHOT_PRIO         5
 #define TASK_DSHOT_STACK        4096
 #define TASK_DSHOT_HZ           500         // match the 500 Hz control loop
+// Software age limit at the final output boundary, not a measured physical stop
+// bound. A producer/authority fault latches until a fresh disarmed publication.
+#define CTRL_OUTPUT_MAX_AGE_MS   20
 
 // -----------------------------------------------------------------------------
 // SECTION 7 — DEFAULT TUNING CONSTANTS (NVS fallbacks; live-editable via QGC)

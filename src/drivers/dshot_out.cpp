@@ -52,16 +52,26 @@ static void buildFrame(rmt_item32_t* items, uint16_t value) {
     }
 }
 
-void write(const int16_t throttle[NUM_THRUSTERS]) {
-    if (!s_ok) return;
+bool write(const int16_t throttle[NUM_THRUSTERS]) {
+    if (!s_ok) return false;
+    // IDF 4.4.7 rmt_write_items(..., false) still waits indefinitely for the
+    // PREVIOUS TX semaphore. Poll every channel first, before changing a buffer
+    // or submitting any part of this batch. This is safe only under the existing
+    // single-owner contract: no other task may take/submit to these channels
+    // between the readiness poll and submission; the ISR only releases them.
+    for (int i = 0; i < NUM_THRUSTERS; ++i) {
+        if (rmt_wait_tx_done((rmt_channel_t)i, 0) != ESP_OK) return false;
+    }
     for (int i = 0; i < NUM_THRUSTERS; ++i) {
         int16_t v = throttle[i];
         if (v < 0) v = 0;
         // Rebuild the 16-item frame + CRC only when the value changed; the ESC needs
         // a continuous signal, so we always re-emit the (cached) items.
         if (v != s_last[i]) { buildFrame(s_items[i], (uint16_t)v); s_last[i] = v; }
-        rmt_write_items((rmt_channel_t)i, s_items[i], 16, false /*non-blocking*/);
+        if (rmt_write_items((rmt_channel_t)i, s_items[i], 16, false) != ESP_OK)
+            return false;
     }
+    return true;
 }
 
 }  // namespace dshot_out

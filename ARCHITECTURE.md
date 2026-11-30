@@ -143,6 +143,13 @@ linearization (`MOT_THST_EXPO`) → deadband lift into `[MOT_SPIN_MIN,1]` → 3D
   stabilisation path makes the vehicle oscillate. RPM is used for telemetry, health and the
   slow `thrust_trim` gain — not as a control setpoint. See ALGORITHMS.md §9/§11.1.
 
+Both backends now require a fresh control publication and recent arming authority
+at the final output boundary. The software age policy is 20 ms; a fault latches
+until a fresh disarmed publication and authority observation, followed by a later
+arm. A task stall is not a measured physical stop bound. See
+[`OUTPUT_PERMISSION.md`](docs/OUTPUT_PERMISSION.md) for recovery, tests, alternate
+RMT build selection and the independent hardware qualification still required.
+
 ### Safety & housekeeping
 Failsafes (leak / low-batt / GCS-loss → SURFACE); arming enforcement (the 2nd-board
 thruster-kill is display-only, never gates arming); motor-test 2 Hz keep-alive with

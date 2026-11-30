@@ -55,6 +55,7 @@ struct LoopIn {
     uint32_t   test_expire;
     // motor directions
     int8_t     dir[NUM_THRUSTERS];
+    bool       direction_snapshot_valid;
     // per-thruster RPM (Pico telemetry) — used by MOTOR_TUNE + the safety monitor
     int16_t    rpm[NUM_THRUSTERS];
     // AUTO-mode move command (from Task_MAVLink)
@@ -139,12 +140,21 @@ static void readInputs(LoopIn& in) {
         // Effective direction = QGC-editable MOTn_DIR reverse toggle × any
         // direction detected by MOTOR_DETECT calibration.
         StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
-        bool have_cal = lk.ok();
-        for (int i = 0; i < NUM_THRUSTERS; ++i) {
-            int8_t detected = have_cal ? g_state.cal.motor_dir[i] : 1;
-            if (detected == 0) detected = 1;
-            int8_t param_dir = (g_params.mot_dir[i] < 0) ? -1 : 1;
-            in.dir[i] = detected * param_dir;
+        if (lk.ok()) {
+            bool valid = true;
+            int8_t next_dir[NUM_THRUSTERS];
+            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                const int8_t detected = g_state.cal.motor_dir[i];
+                if (detected != -1 && detected != 1) valid = false;
+                const int8_t param_dir = (g_params.mot_dir[i] < 0) ? -1 : 1;
+                next_dir[i] = detected * param_dir;
+            }
+            // Adopt a coherent complete snapshot. On a lock miss retain the
+            // previous one; never replace a calibrated -1 with an invented +1.
+            if (valid) {
+                for (int i = 0; i < NUM_THRUSTERS; ++i) in.dir[i] = next_dir[i];
+            }
+            in.direction_snapshot_valid = valid;
         }
     }
 }
@@ -968,6 +978,11 @@ void Task_ControlLoop(void* pv) {
                                                         : (norm[i] * (float)in.dir[i]);
                 }
                 g_state.thrusters.armed = armed;
+                g_state.thrusters.output_stamp_ms = millis();
+                ++g_state.thrusters.output_seq;
+                // No first snapshot, or invalid calibration, cannot authorize
+                // output (including armed idle and raw motor-test/tune paths).
+                g_state.thrusters.output_valid = in.direction_snapshot_valid;
             }
         }
         {

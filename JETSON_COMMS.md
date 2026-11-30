@@ -47,6 +47,16 @@ m.wait_heartbeat()                      # vehicle is sysid 1
 `param1` = `1` arm / `0` disarm. Arming runs the pre-arm checks; a rejection comes back as a
 `STATUSTEXT` (`"PreArm: ..."`) and a `COMMAND_ACK` of `MAV_RESULT_FAILED`.
 
+The output-permission proposal adds an independent final software gate: a stalled
+control publication or lost arming authority stops both output backends and
+latches the stop. A resumed armed producer does not restart the motors. Require
+a fresh disarmed publication and authority observation, then a later new arm.
+`Output authority lost - stop requested` and the subsequent disarmed-recovery
+status are operator diagnostics, not an acknowledgement that a physical motor
+has stopped. Host/Bondor should preserve the fault and deliberate recovery path;
+see [OUTPUT_PERMISSION.md](docs/OUTPUT_PERMISSION.md). The software freshness
+limit is not a measured physical stop-time guarantee or a new on-wire identity.
+
 ```python
 m.mav.command_long_send(1,1, mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,0, 1,0,0,0,0,0,0)  # arm
 ```

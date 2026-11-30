@@ -207,6 +207,11 @@ struct ThrusterState {
     uint8_t  esc_fault = 0;         // bit i = thruster i faulted (present but stalled)
     uint8_t  esc_present = 0;       // bit i = thruster i sending telemetry (connected)
     bool     link_ok = false;       // Pico link alive (fresh telemetry)
+    // Control producer evidence. Written with throttle/norm/armed under this
+    // mutex; consumers must not refresh it on reads or telemetry reception.
+    bool     output_valid = false;
+    uint32_t output_stamp_ms = 0;
+    uint32_t output_seq = 0;
     // Normalized mixer demand (−1..1) per thruster — used to derive the signed target
     // RPM in closed-loop RPM mode (throttle[] is the open-loop DShot value).
     float    norm[NUM_THRUSTERS] = {0};

@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Run the actual output task against synthetic clock/RTOS/I/O boundaries."""
+from pathlib import Path
+import argparse
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--source", type=Path, default=HERE.parents[1])
+args = parser.parse_args()
+root = args.source.resolve()
+scenarios = ("normal", "disarmed", "unpublished", "frozen", "thruster_mutex",
+             "authority_mutex", "authoritative_disarm", "scheduler_gap", "recover", "rollover")
+with tempfile.TemporaryDirectory(prefix="hengla-output-permission-") as directory:
+    for backend in ("THRUSTER_PICO", "THRUSTER_RMT"):
+        binary = Path(directory) / backend
+        subprocess.run([
+            "g++", "-std=c++17", "-O0", "-g", "-Wno-address-of-packed-member",
+            "-DTHRUSTER_BACKEND=" + backend, "-I" + str(HERE / "shim"),
+            "-I" + str(root / "include"), "-I" + str(root / "src"),
+            "-I" + str(root / "shared"), "-I" + str(root / "lib/mavlink"),
+            str(HERE / "output_task.cpp"), "-o", str(binary)], check=True)
+        for scenario in scenarios:
+            subprocess.run([str(binary), scenario], check=True)
+        if backend == "THRUSTER_RMT":
+            subprocess.run([str(binary), "rmt_busy"], check=True)
+        if backend == "THRUSTER_PICO":
+            for scenario in scenarios:
+                subprocess.run([str(binary), scenario, "rpm"], check=True)
+print("31 real-output-task schedules passed; all timings are simulated, no hardware operated")
