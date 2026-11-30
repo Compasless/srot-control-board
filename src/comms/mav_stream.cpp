@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "comms/mav_stream.h"
+#include "tasks/tasks.h"
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_commands.h"
 #include "comms/params.h"            // g_params.leak_en — the LEAK health bit's "enabled" state
@@ -867,6 +868,12 @@ void update(uint32_t now) {
         // absence is the signal, as for SCALED_PRESSURE2.
         if (s.pm2_present) sendNamed(now, "KILL", s.kill ? 1.0f : 0.0f);
         sendNamed(now, "KILL_FAULT", s.kill_fault);
+        // The translation demand the mixer was handed, in every mode and before
+        // FRAME_REVERSE. In AUTO the board ramps its own demand, which the companion
+        // otherwise never sees, so models that learn hull speed from demand went silent
+        // for exactly the verbs a mission uses most.
+        sendNamed(now, "DEM_FWD", controlDemandFwd());
+        sendNamed(now, "DEM_LAT", controlDemandLat());
         sendNamed(now, "CURR", s.curr);
         // Live pilot gain — the gain buttons change this at runtime, so a joystick UI has
         // no other way to know the current value (JS_GAIN_DEFAULT is only the boot value).
@@ -1011,6 +1018,9 @@ void update(uint32_t now) {
         sendNamed(now, "STK_LORA", (float)g_stack_hw[4]);
         sendNamed(now, "STK_DSH",  (float)g_stack_hw[5]);
         sendNamed(now, "HEAP", (float)ESP.getFreeHeap());
+        // The low-water mark: a leak that allocates and frees between two reads of
+        // HEAP never shows in a current value.
+        sendNamed(now, "HEAP_MIN", (float)ESP.getMinFreeHeap());
     }
 }
 
