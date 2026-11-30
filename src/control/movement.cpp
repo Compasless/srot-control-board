@@ -34,9 +34,14 @@ static bool     s_yaw_lock_pending = false;
 
 static float wrapPi(float e) {
     if (!isfinite(e)) return 0.0f;
-    while (e >  (float)M_PI) e -= 2.0f * (float)M_PI;
-    while (e < -(float)M_PI) e += 2.0f * (float)M_PI;
-    return e;
+    // O(1) and bounded. The previous `while (e > PI) e -= 2*PI;` pair was
+    // UNBOUNDED: above 2^28 rad, 2*PI is smaller than one ULP, so `e -= 2*PI`
+    // is a no-op and the loop never terminates -- on the 500 Hz control task.
+    // fmodf also avoids the rounding that repeated subtraction accumulates
+    // (at 1e9 deg the old loop was off by 3.0 rad after 2.8e6 iterations).
+    e = fmodf(e + (float)M_PI, 2.0f * (float)M_PI);
+    if (e < 0.0f) e += 2.0f * (float)M_PI;
+    return e - (float)M_PI;
 }
 static uint32_t brakeMs(float cruise) { return (uint32_t)(g_params.move_brake_k * fabsf(cruise) * 1000.0f); }
 
