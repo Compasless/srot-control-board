@@ -6,6 +6,9 @@
 //  Implements the standard MISSION_* handshake so QGC/BlueOS can upload and
 //  download a waypoint mission over MAVLink. LoRa mission upload is an extra,
 //  parallel path (drivers/lora_mission). Only MAV_MISSION_TYPE_MISSION is stored.
+//  Replies use the requester's system/component IDs as their destination. Upload
+//  item requests and terminal ACKs retain the initiating peer for the session.
+//  Storage/transfer support does not imply a waypoint-execution consumer.
 // =============================================================================
 
 #include <Arduino.h>

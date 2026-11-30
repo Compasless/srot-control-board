@@ -687,8 +687,9 @@ bool saveAll() {
     return ok;
 }
 
-// Deferred save: the flight loop (autotune) requests; Core 0 services it so the
-// blocking flash write never stalls the 500 Hz loop.
+// Deferred save: the flight loop requests; the comms owner services it outside
+// state locks. Classic ESP32 flash operations can still pause both CPUs; this
+// ownership rule alone does not make an armed flash write real-time safe (#47).
 //
 // serviceSaveAll() RETURNS the outcome. It used to discard it — `if (s_save_req) {
 // s_save_req = false; saveAll(); }` — which made every bulk save unconditionally silent.

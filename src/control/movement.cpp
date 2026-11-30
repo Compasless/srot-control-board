@@ -27,6 +27,7 @@ static float    s_target_yaw = 0;               // rad (absolute turn goal)
 static float    s_span = 0, s_remain = 0;
 static float    s_depth_ramp = 0, s_depth_goal = 0;   // smoothed / commanded depth setpoint
 static bool     s_running = false;
+static MoveOutcome s_outcome = MoveOutcome::NONE;
 // Pending one-shot heading lock, emitted on the next update() and then cleared.
 static float    s_yaw_lock = 0;
 static bool     s_yaw_lock_pending = false;
@@ -53,11 +54,14 @@ void enter(float cur_depth) {
     s_depth_ramp = s_depth_goal = cur_depth;
     s_type = Type::NONE; s_phase = PH_IDLE; s_running = false; s_cur_speed = 0;
     s_yaw_lock_pending = false;
+    // Retain the last terminal outcome until a new command starts. AUTO can be
+    // re-entered before a previously missed control-state publish is retried.
 }
 
 void start(Type t, float primary, float speed, uint8_t submode, float aux,
            float timeout_s, float cur_yaw, float cur_depth) {
     s_type = t; s_start_ms = millis(); s_running = true;
+    s_outcome = MoveOutcome::NONE;
     s_timeout_ms = (timeout_s > 0) ? (uint32_t)(timeout_s * 1000.0f) : 60000;
     s_speed = constrain(speed, 0.0f, g_params.move_cruise_max);
     s_depth_goal = s_depth_ramp;                 // hold depth unless DIVE
@@ -138,7 +142,19 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     s_phase = PH_CRUISE;
 }
 
-void abort() {
+static void stopDepthGoal(float cur_depth, bool depth_valid) {
+    // Stop a cancelled/timed-out dive from continuing toward its old destination.
+    // The flight caller supplies the existing baro health/freshness gate. With no
+    // valid measurement, freeze the command; the caller's sensor-loss mode owns
+    // the vehicle. Never adopt NaN as a depth target.
+    if (depth_valid && isfinite(cur_depth)) s_depth_ramp = cur_depth;
+    s_depth_goal = s_depth_ramp;
+}
+
+void abort(float cur_depth, bool depth_valid) {
+    if (!s_running) return;
+    stopDepthGoal(cur_depth, depth_valid);
+    s_outcome = MoveOutcome::CANCELLED;
     s_type = Type::STOP; s_phase = PH_BRAKE; s_start_ms = millis();
     s_brake_ms = brakeMs(s_cur_speed); s_running = true;
     // Don't re-latch a heading here: abort is a safety/preemption path and the current
@@ -147,14 +163,17 @@ void abort() {
 
 // See the header for why this is not abort(). Straight to the idle terminal state so
 // type() reports NONE on the very next publish and the ACK machine can resolve the move.
-void cancel() {
+void cancel(float cur_depth, bool depth_valid) {
+    if (s_running) s_outcome = MoveOutcome::CANCELLED;
+    stopDepthGoal(cur_depth, depth_valid);
     s_type = Type::NONE; s_phase = PH_IDLE; s_running = false;
     s_cur_speed = 0; s_uf = s_ul = 0; s_yaw_rate = 0;
     s_yaw_lock_pending = false;
 }
 
 Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
-              float depth, const int16_t rpm[NUM_THRUSTERS], float dt, bool& running) {
+              float depth, const int16_t rpm[NUM_THRUSTERS], float dt, bool& running,
+              bool depth_valid) {
     (void)rpm;   // RPM no longer integrated (distance estimate removed; timer-based only)
     Demand d;
     const uint32_t now = millis();
@@ -166,16 +185,20 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         s_yaw_lock_pending = false;
     }
 
+    // Record timeout before advancing the ramp. A timed-out dive must stop
+    // pursuing its old depth on this very cycle, not merely report itself idle.
+    if (s_running && s_phase != PH_BRAKE && s_phase != PH_DONE &&
+        (now - s_start_ms) > s_timeout_ms) {
+        s_outcome = MoveOutcome::TIMED_OUT;
+        stopDepthGoal(depth, depth_valid);
+        s_phase = PH_BRAKE; s_start_ms = now; s_brake_ms = brakeMs(s_cur_speed);
+    }
+
     // Smooth depth-target ramp toward the goal (no splash / lurch).
     const float dstep = g_params.move_depth_rate * dt;
     if      (s_depth_ramp < s_depth_goal) s_depth_ramp = min(s_depth_ramp + dstep, s_depth_goal);
     else                                  s_depth_ramp = max(s_depth_ramp - dstep, s_depth_goal);
     d.depth_target = s_depth_ramp;
-
-    // Global timeout → brake out.
-    if (s_running && s_phase != PH_BRAKE && (now - s_start_ms) > s_timeout_ms) {
-        s_phase = PH_BRAKE; s_start_ms = now; s_brake_ms = brakeMs(s_cur_speed);
-    }
 
     switch (s_phase) {
         case PH_CRUISE: {
@@ -192,14 +215,17 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             d.fwd = -s_uf * g * s_speed;      // reverse along the travel axis to null momentum
             d.lat = -s_ul * g * s_speed;
             s_cur_speed = 0;
-            if (now - s_start_ms >= s_brake_ms) s_phase = PH_DONE;
+            if (now - s_start_ms >= s_brake_ms) {
+                if (s_outcome == MoveOutcome::NONE) s_outcome = MoveOutcome::REACHED;
+                s_phase = PH_DONE;
+            }
             break;
         }
         case PH_TURN: {
             float err = wrapPi(s_target_yaw - yaw);
             s_remain = fabsf(err);          // progress() divides this by the latched span
             if (fabsf(err) < 0.03f) {
-                d.yaw = 0; s_phase = PH_DONE;
+                d.yaw = 0; s_phase = PH_DONE; s_outcome = MoveOutcome::REACHED;
                 // Hold the heading we were ASKED for, not the one the ~1.7° completion
                 // threshold happened to stop at — otherwise "turn to 90°" settles
                 // anywhere in 88.3..91.7° and then holds that error forever, and the
@@ -213,20 +239,24 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         }
         case PH_DIVE:
             s_remain = fabsf(depth - s_depth_goal);   // progress() divides by the latched span
-            if (fabsf(s_depth_ramp - s_depth_goal) < 0.01f && fabsf(depth - s_depth_goal) < 0.15f)
-                s_phase = PH_DONE;
+            if (depth_valid && isfinite(depth) && fabsf(s_depth_ramp - s_depth_goal) < 0.01f &&
+                fabsf(depth - s_depth_goal) < 0.15f) {
+                s_phase = PH_DONE; s_outcome = MoveOutcome::REACHED;
+            }
             break;
         case PH_STYLE: {
             bool spinning = stunt::update(roll, pitch, gx, gy, gz, dt, d.roll, d.pitch, d.yaw);
             d.spin = true;
-            if (!spinning) { s_phase = PH_DONE; d.spin = false; }
+            if (!spinning) { s_phase = PH_DONE; d.spin = false; s_outcome = MoveOutcome::REACHED; }
             break;
         }
         case PH_HOLD:
             // Everything stays zero: d.fwd/lat/yaw default to 0, so the attitude loop
             // holds heading and the depth ramp holds the latched depth. A 0-second hold
             // runs until the global timeout brakes it out.
-            if (s_dur_ms && (now - s_start_ms) >= s_dur_ms) s_phase = PH_DONE;
+            if (s_dur_ms && (now - s_start_ms) >= s_dur_ms) {
+                s_phase = PH_DONE; s_outcome = MoveOutcome::REACHED;
+            }
             break;
         case PH_DONE:
             s_type = Type::NONE; s_phase = PH_IDLE; s_running = false;
@@ -242,6 +272,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
 
 Type    type()     { return s_type; }
 uint8_t phase()    { return s_phase; }
+MoveOutcome outcome() { return s_outcome; }
 
 float progress() {
     if (!s_running) return 1.0f;

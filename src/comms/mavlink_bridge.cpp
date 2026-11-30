@@ -9,10 +9,9 @@
 
 namespace mav {
 
-// UART0 is now written by TWO Core-0 tasks (Task_MAVLink streaming + Task_LoRa_SD
-// dispatching LoRa-uplink command replies). Serialise the write so frames can't
-// interleave. Function-local static init is thread-safe (compiler guard). Buffers
-// are local (not static) so two callers never share the encode scratch.
+// Task_MAVLink owns command dispatch and UART0 sends; Task_LoRa_SD enqueues its
+// uplink requests. Keep the transport mutex as an independent framing boundary.
+// Buffers are local, so callers never share the encode scratch.
 static SemaphoreHandle_t txMutex() {
     static SemaphoreHandle_t m = xSemaphoreCreateMutex();
     return m;

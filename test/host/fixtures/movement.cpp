@@ -1,0 +1,125 @@
+#include <vector>
+#include <cassert>
+#include <cstdio>
+#include "state_types.h"
+#include "comms/params.h"
+#include "comms/mavlink_bridge.h"
+#include "control/movement.h"
+SystemState g_state;
+Params g_params{};
+volatile uint32_t g_stack_hw[6]{};
+#define MAV_CMD_SROT_MOVE 31000
+static std::vector<mavlink_message_t> sent;
+static bool accept_tx=true;
+namespace mav {
+bool tx(const mavlink_message_t& m) { sent.push_back(m); return true; }
+bool txReliable(const mavlink_message_t& m,uint32_t) {
+    if (!accept_tx) return false; sent.push_back(m); return true;
+}
+}
+namespace mav_stream {
+static void sendNamed(uint32_t,const char*,float) {}
+void sendStatusText(uint8_t,const char*) {}
+#include "move_reporting.inc"
+}
+static uint8_t s_cmd_src_sys=255, s_cmd_src_comp=190;
+static int command(float p[7]) {
+    switch (MAV_CMD_SROT_MOVE) {
+#include "move_command.inc"
+    default: return 0;
+    }
+}
+static void publish(uint32_t prev_mv_seq) {
+#include "move_publish.inc"
+}
+struct MoveInput {
+    FlightMode mode=FlightMode::AUTO;
+    uint32_t mv_seq=12;
+    uint8_t mv_type=(uint8_t)movement::Type::DIVE, mv_submode=0;
+    float mv_primary=4, mv_speed=0, mv_aux=0, mv_timeout=2, yaw=0, depth=1;
+};
+static void startNew(const MoveInput& in,uint32_t& prev_mv_seq) {
+#include "move_start.inc"
+}
+static movement::Demand tick(float depth,bool valid=true) {
+    host_millis+=20; bool running=false; int16_t rpm[8]{};
+    return movement::update(0,0,0,0,0,0,depth,rpm,.02f,running,valid);
+}
+static mavlink_command_ack_t ack(size_t i=0) {
+    assert(i<sent.size() && sent[i].msgid==MAVLINK_MSG_ID_COMMAND_ACK);
+    mavlink_command_ack_t a; mavlink_msg_command_ack_decode(&sent[i],&a); return a;
+}
+int main() {
+    g_state.initMutexes(); host_millis=100;
+    g_state.control.armed=true;
+    float p[7]={5,3,0,0,1,0,0};
+    assert(command(p)==MAV_RESULT_IN_PROGRESS);
+    assert(g_state.mtx_control->misses==0 && sent.size()==1);
+    mavlink_heartbeat_t hb; mavlink_msg_heartbeat_decode(&sent[0],&hb);
+    assert(hb.base_mode&MAV_MODE_FLAG_SAFETY_ARMED);
+    assert(hb.custom_mode==(uint32_t)FlightMode::AUTO);
+    sent.clear();
+    g_state.mtx_control->fail_next=1;
+    mav_stream::sendHeartbeatNow(); assert(sent.empty()); // no invented disarmed heartbeat
+
+    g_params.move_depth_rate=.2f; g_params.move_brake_k=.2f;
+    g_params.move_brake_gain=.3f; g_params.move_cruise_max=.5f;
+    g_params.move_accel=.3f; g_params.pilot_yaw_rate=90;
+    movement::enter(1); movement::start(movement::Type::DIVE,4,0,0,0,.1f,0,1);
+    for (int i=0;i<20;++i) {
+        auto d=tick(1.05f);
+        if (i>=5) assert(fabsf(d.depth_target-1.05f)<1e-6f);
+    }
+    assert(movement::type()==movement::Type::NONE);
+    assert(movement::outcome()==MoveOutcome::TIMED_OUT);
+    movement::enter(1); movement::start(movement::Type::DIVE,4,0,0,0,.1f,0,1);
+    for (int i=0;i<20;++i) assert(isfinite(tick(NAN,false).depth_target));
+    assert(movement::outcome()==MoveOutcome::TIMED_OUT);
+    movement::enter(1); movement::start(movement::Type::DIVE,1.02f,0,0,0,2,0,1);
+    for (int i=0;i<20;++i) tick(1.02f);
+    assert(movement::outcome()==MoveOutcome::REACHED);
+    assert(movement::type()==movement::Type::NONE);
+    // Completion survives a missed publication even if active was never published.
+    g_state.mtx_control->fail_next=1; publish(11); assert(g_state.control.mv_done_seq==0);
+    publish(11); assert(g_state.control.mv_done_seq==11);
+    assert(g_state.control.mv_done_outcome==MoveOutcome::REACHED);
+    // AUTO re-entry and a new request cannot erase an unpublished old result.
+    movement::enter(1);
+    assert(movement::outcome()==MoveOutcome::REACHED);
+    g_state.control.mv_done_seq=0;
+    uint32_t previous=11; MoveInput next;
+    g_state.mtx_control->fail_next=1; startNew(next,previous);
+    assert(previous==11 && movement::type()==movement::Type::NONE);
+    startNew(next,previous);
+    assert(previous==12 && movement::type()==movement::Type::DIVE);
+    assert(g_state.control.mv_done_seq==11 && g_state.control.mv_done_outcome==MoveOutcome::REACHED);
+    movement::enter(1); movement::start(movement::Type::TURN,90,30,0,0,.1f,0,1);
+    for (int i=0;i<20;++i) tick(1);
+    assert(movement::outcome()==MoveOutcome::TIMED_OUT);
+    movement::enter(1); movement::start(movement::Type::DIVE,4,0,0,0,2,0,1);
+    tick(1.1f); movement::cancel(1.1f,true);
+    assert(movement::outcome()==MoveOutcome::CANCELLED);
+    assert(fabsf(tick(1.1f).depth_target-1.1f)<1e-6f);
+
+    using mav_stream::Snap; using mav_stream::updateMove;
+    Snap s; s.control_valid=true; s.mode=(uint8_t)FlightMode::AUTO;
+    s.mv_seq=21; s.mv_done_seq=21; s.mv_done_outcome=MoveOutcome::TIMED_OUT;
+    s.mv_src_sys=255; s.mv_src_comp=190;
+    updateMove(s,1000); assert(ack().result==MAV_RESULT_FAILED); sent.clear();
+    s.mv_seq=22; s.mv_active=true; updateMove(s,1500); sent.clear();
+    s.control_valid=false; s.mv_active=false; updateMove(s,2000); assert(sent.empty());
+    s.control_valid=true; s.mv_done_outcome=MoveOutcome::REACHED; // result belongs to 21
+    updateMove(s,2400); assert(ack().result==MAV_RESULT_IN_PROGRESS); sent.clear();
+    s.mv_done_seq=22; s.mv_done_outcome=MoveOutcome::TIMED_OUT;
+    accept_tx=false; updateMove(s,2500); assert(sent.empty());
+    s.mv_seq=23; s.mv_active=true; s.mv_src_sys=42; s.mv_src_comp=195;
+    s.mv_done_seq=23; s.mv_done_outcome=MoveOutcome::REACHED;
+    accept_tx=true; updateMove(s,2600);
+    assert(ack(0).result==MAV_RESULT_FAILED && ack(0).target_system==255);
+    assert(ack(1).result==MAV_RESULT_ACCEPTED && ack(1).target_system==42);
+    sent.clear(); updateMove(s,3000); assert(sent.empty()); // terminal is not repeated forever
+    s.mv_seq=24; s.mv_active=true; updateMove(s,3400); sent.clear();
+    s.mv_seq=25; s.mv_src_sys=43; updateMove(s,3800);
+    assert(ack(0).result==MAV_RESULT_CANCELLED && ack(0).target_system==42);
+    puts("movement: heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries");
+}

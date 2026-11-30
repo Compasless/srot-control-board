@@ -6,6 +6,7 @@
 
 #include "drivers/espnow_link.h"
 #include "config.h"
+#include <freertos/FreeRTOS.h>
 
 #if ESPNOW_ENABLE
 #include <WiFi.h>
@@ -14,10 +15,11 @@
 
 namespace espnow_link {
 
-static volatile bool     s_kill = false;
-static volatile float    s_aux = 0;
-static volatile uint32_t s_last_ms = 0;
-static volatile bool     s_got = false;
+static portMUX_TYPE s_rx_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t  s_kill_code = ESPNOW_KILL_CLEAR;
+static float    s_aux = 0;
+static uint32_t s_last_ms = 0;
+static bool     s_got = false;
 
 // arduino-esp32 2.0.17 RX callback signature.
 static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
@@ -26,10 +28,13 @@ static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
     FromSecond p;
     memcpy(&p, data, sizeof(p));
     if (p.magic != MAGIC) return;
-    s_kill = (p.thruster_kill != 0);
+    const uint32_t received_ms = millis();
+    portENTER_CRITICAL(&s_rx_mux);
+    s_kill_code = p.thruster_kill;
     s_aux = p.aux_voltage;
-    s_last_ms = millis();
+    s_last_ms = received_ms;
     s_got = true;
+    portEXIT_CRITICAL(&s_rx_mux);
 }
 
 bool begin() {
@@ -42,11 +47,19 @@ bool begin() {
     return true;
 }
 
-void poll(bool& kill, float& aux_v, bool& fresh) {
-    bool f = s_got && (millis() - s_last_ms < ESPNOW_STALE_MS);
-    fresh = f;
+void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
+    // WiFi's callback and the consumer take one coherent value/stamp snapshot.
+    portENTER_CRITICAL(&s_rx_mux);
+    const bool got = s_got;
+    const uint32_t received_ms = s_last_ms;
+    const uint8_t kill_code = s_kill_code;
     aux_v = s_aux;
-    kill = f ? s_kill : false;   // link lost → don't assert kill (display-only)
+    portEXIT_CRITICAL(&s_rx_mux);
+    // Read the clock after the snapshot: a callback between an earlier clock
+    // read and the lock could otherwise make a new packet appear UINT32-old.
+    fresh = got && (millis() - received_ms < ESPNOW_STALE_MS);
+    kill = fresh && (kill_code != ESPNOW_KILL_CLEAR);
+    encoder_fault = fresh && (kill_code == ESPNOW_KILL_ENCODER_FAULT);
 }
 
 }  // namespace espnow_link
@@ -55,7 +68,9 @@ void poll(bool& kill, float& aux_v, bool& fresh) {
 
 namespace espnow_link {
 bool begin() { return false; }
-void poll(bool& kill, float& aux_v, bool& fresh) { kill = false; aux_v = 0; fresh = false; }
+void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
+    kill = false; aux_v = 0; fresh = false; encoder_fault = false;
+}
 }  // namespace espnow_link
 
 #endif

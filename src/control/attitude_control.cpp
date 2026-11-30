@@ -140,6 +140,22 @@ void bleedRateIntegral(int axis, float amount) {
     }
 }
 
+float rateIntegralOutput(int axis) {
+    switch (axis) {
+        case 0:  return s_rate_roll.integralOutput();
+        case 1:  return s_rate_pitch.integralOutput();
+        default: return s_rate_yaw.integralOutput();
+    }
+}
+
+float bleedRateIntegralOutput(int axis, float amount) {
+    switch (axis) {
+        case 0:  return s_rate_roll.bleedIntegralOutput(amount);
+        case 1:  return s_rate_pitch.bleedIntegralOutput(amount);
+        default: return s_rate_yaw.bleedIntegralOutput(amount);
+    }
+}
+
 float rateAxis(int axis, float rate_cmd, float meas_rate, float dt) {
     loadGains();
     switch (axis) {

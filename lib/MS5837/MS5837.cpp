@@ -43,7 +43,7 @@ bool MS5837::reset(uint8_t mathMode)
   {
     return false;
   }
-  //  ---- SROT DEVIATION 1 of 3 (2026-08-02) --------------------------------------
+  //  ---- SROT DEVIATION 1 of 4 (2026-08-02) --------------------------------------
   //  Upstream reads `uint32_t start = millis();` and then compares `micros() - start`.
   //  micros() is ~1000x larger, so the condition is false on its FIRST evaluation and the
   //  loop body NEVER RUNS: the mandatory post-RESET delay was zero. The MS5837 needs ~2.8 ms
@@ -67,7 +67,7 @@ bool MS5837::reset(uint8_t mathMode)
   {
     return false;
   }
-  //  ---- SROT DEVIATION 2 of 3 ---------------------------------------------------
+  //  ---- SROT DEVIATION 2 of 4 ---------------------------------------------------
   //  Upstream says "SKIP CRC check (for now)". The PROM carries a 4-bit CRC for precisely
   //  the failure above, and skipping it is what let a garbage coefficient set present itself
   //  as a healthy sensor. A bad PROM corrupts dT, and dT feeds `offset` and `sens` — so it
@@ -179,10 +179,8 @@ int MS5837::read(uint8_t bits)
   //  determine pressure
   float offset = C[2] + dT * C[4];
   float sens   = C[1] + dT * C[3];
-  //                         1 / 2^21                    C[7] / 100
-  _pressure = (_D1 * sens * 4.76837158203E-7 - offset) * C[7] * 0.01;
-  if (_type == MS5837_TYPE_30) _pressure *= 10;
-
+  //  SROT DEVIATION 4 of 4: apply second-order terms before pressure; include
+  //  the MS5837-30BA warm-temperature branch (TE datasheet rev C6, Fig. 10).
   //  Second order compensation
   //  Comment to save footprint (trade accuracy)
   if ((_temperature * 0.01) < 20)
@@ -234,6 +232,20 @@ int MS5837::read(uint8_t bits)
     sens         -= sens2;
     _temperature -= ti;
   }
+  else if (_type == MS5837_TYPE_30)
+  {
+    //  MS5837-30BA datasheet, second-order compensation at >= 20 C.
+    //  The low-temperature branch alone is insufficient in a warm pool.
+    float t2 = (_temperature - 2000) * (_temperature - 2000);
+    offset -= t2 * 0.0625;                    // OFFi = (TEMP - 2000)^2 / 16
+    _temperature -= dT * dT * 1.455191522837E-11; // Ti = 2*dT^2 / 2^37
+  }
+
+  //  Compute pressure from the COMPENSATED sensitivity and offset. Computing
+  //  it above the second-order block silently discarded every OFFi/SENSi term.
+  //                         1 / 2^21                    C[7] / 100
+  _pressure = (_D1 * sens * 4.76837158203E-7 - offset) * C[7] * 0.01;
+  if (_type == MS5837_TYPE_30) _pressure *= 10;
 
   _temperature *= 0.01;
 
@@ -444,7 +456,7 @@ void MS5837::initConstants(uint8_t mathMode)
 }
 
 
-//  ---- SROT DEVIATION 3 of 3 -----------------------------------------------------
+//  ---- SROT DEVIATION 3 of 4 -----------------------------------------------------
 //  MS5837 PROM CRC-4, per the datasheet's AN520 reference implementation.
 //  Word 0 holds the 4-bit CRC in bits 15..12; it is computed over words 0..6 with that
 //  nibble zeroed, plus a zero-valued 8th word.

@@ -72,7 +72,11 @@ enum class CalRoutine : uint8_t {
 };
 
 // Result of the last calibration routine (for GCS feedback).
-enum class CalResult : uint8_t { NONE = 0, SUCCESS = 1, FAIL = 2 };
+enum class CalResult : uint8_t { NONE = 0, SUCCESS = 1, FAIL = 2, ABORT = 3 };
+
+// Internal movement outcome, stored beside its completion sequence. MV_STATE
+// remains the existing phase enum; MAVLink ACK translates this explicit result.
+enum class MoveOutcome : uint8_t { NONE = 0, REACHED = 1, TIMED_OUT = 2, CANCELLED = 3 };
 
 // PCA9685 per-channel role (mirrors PCA_* macros in config.h).
 // NOTE: members are prefixed AUX_ because the ESP32 HAL #defines DISABLED/etc.
@@ -122,6 +126,7 @@ struct SensorState {
     bool     aux_valid = false;  // link fresh right now
     bool     leak = false;       // leak detector
     bool     kill_switch = false;// thruster kill from 2nd board (display-only)
+    bool     kill_encoder_fault = false; // explicit ESP-NOW fault reason; aux_valid gates it
 
     // Validity / freshness
     bool     imu_valid = false;      // fresh attitude right now (false during a reset)
@@ -185,7 +190,8 @@ struct ControlState {
     uint8_t     mv_state = 0;        // active phase (movement state), 0 = idle
     float       mv_progress = 0;     // 0..1
     bool        mv_active = false;
-    uint32_t    mv_done_seq = 0;     // set to mv_seq when that command finishes (→ ACCEPTED ACK)
+    uint32_t    mv_done_seq = 0;     // sequence of the terminal outcome below
+    MoveOutcome mv_done_outcome = MoveOutcome::NONE;
 };
 
 // -----------------------------------------------------------------------------
@@ -248,6 +254,18 @@ struct AuxState {
 // -----------------------------------------------------------------------------
 // CalState — calibration state machine, driven by Task_ControlLoop
 // -----------------------------------------------------------------------------
+// One sticky report slot for MOTOR_DETECT. Start and terminal survive a run that
+// begins and aborts between comms snapshots. A new run cannot overwrite either
+// pending marker. Only Task_MAVLink clears a marker after TX accepts its frame.
+struct MotorDetectReport {
+    uint32_t run_id = 0;       // increments per actual start; zero is not a run
+    bool start_pending = false;
+    bool terminal_pending = false;
+    CalResult result = CalResult::NONE;
+    uint8_t valid_mask = 0;    // bit i: motor i was conclusive AND committed
+    int8_t motor_dir[NUM_THRUSTERS] = {1,1,1,1,1,1,1,1};
+};
+
 struct CalState {
     CalRoutine routine = CalRoutine::NONE;
     uint8_t    step = 0;          // routine-specific step index
@@ -256,6 +274,7 @@ struct CalState {
     CalResult  result = CalResult::NONE;      // last-completed routine result
     CalRoutine last_routine = CalRoutine::NONE; // which routine produced `result`
     uint8_t    result_seq = 0;                // bumps each completion (edge for comms)
+    MotorDetectReport motor_detect;
 
     // Results (applied by Task_SensorRead). Scales default to 1, dirs to +1.
     Vec3f      accel_offset{0, 0, 0}, accel_scale{1, 1, 1};

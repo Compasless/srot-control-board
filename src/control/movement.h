@@ -5,10 +5,10 @@
 //  One robust state machine for every high-level verb: forward / back / strafe /
 //  turn / dive / arc / style / stop / hold. Translation cruises at an open-loop
 //  normalised thrust for a duration, then the ESP32 BRAKES (reverse thrust scaled
-//  by the cruise speed) so distance is repeatable with no drift. Run-to-run
-//  repeatability as the pack drains comes from the mixer's voltage feedforward and
-//  the slow RPM-learned thrust trim (MOT_BAT_V_MAX / THR_TRIM_EN) — NOT from an RPM
-//  setpoint; RPM left the attitude path deliberately (it oscillated).
+//  by commanded cruise demand). No measured velocity or position closes this
+//  translation path, so stopping distance is not guaranteed. Optional voltage
+//  feedforward and RPM-learned trim do not change that contract. The default fast
+//  thruster path is open loop; RPM feedback is disabled by default.
 //
 //  Depth changes are ramped (smooth, no splash); turns are rate-limited and pick
 //  the shortest direction; style delegates to the spin controller. Heading- and
@@ -19,6 +19,7 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "state_types.h"
 
 namespace movement {
 
@@ -50,7 +51,7 @@ void enter(float cur_depth);
 void start(Type t, float primary, float speed, uint8_t submode, float aux,
            float timeout_s, float cur_yaw, float cur_depth);
 
-void abort();   // brake→stop the current command (preemption / safety)
+void abort(float cur_depth = NAN, bool depth_valid = false); // brake, then CANCELLED
 
 // Force the command to its IDLE terminal state immediately, with no brake phase.
 //
@@ -64,14 +65,16 @@ void abort();   // brake→stop the current command (preemption / safety)
 // Braking is not possible here anyway — the incoming mode owns the thrusters from this cycle
 // on, and it is the one that must deal with the remaining momentum. So this reports the
 // command finished and gets out of the way.
-void cancel();
+void cancel(float cur_depth = NAN, bool depth_valid = false);
 
 // One control step. Sets `running` true while a command executes (false = idle station-keep).
 Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
-              float depth, const int16_t rpm[NUM_THRUSTERS], float dt, bool& running);
+              float depth, const int16_t rpm[NUM_THRUSTERS], float dt, bool& running,
+              bool depth_valid = true);
 
 Type    type();       // active command type (NONE when idle)
 float   progress();   // 0..1
 uint8_t phase();      // internal phase (telemetry)
+MoveOutcome outcome(); // retained until start(); not inferred from idle
 
 }  // namespace movement

@@ -51,4 +51,8 @@ bool outputFresh();
 // trim, so the effort is HANDED OVER rather than duplicated.
 void bleedIntegral(float amount);
 
+// Integral contribution and transfer in normalized heave-output units.
+float integralOutput();
+float bleedIntegralOutput(float amount);
+
 }  // namespace depth

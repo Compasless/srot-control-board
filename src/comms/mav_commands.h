@@ -10,8 +10,14 @@
 namespace mav_commands {
 
 // Dispatch one received message (params, commands, SET_MODE, MANUAL_CONTROL,
-// GCS heartbeat tracking).
-void handle(const mavlink_message_t& msg);
+// GCS heartbeat tracking). Task_MAVLink is the sole runtime owner. received_ms
+// is the receive time, never the later time at which a queued command is handled.
+void handle(const mavlink_message_t& msg, uint32_t received_ms = millis());
+
+// Nonblocking LoRa-task handoff. False means not accepted; no command ACK or
+// parameter response has been sent. The producer must report/drop/retry, never
+// call handle() as a fallback. No NVS operation runs on the producer task.
+bool enqueueLoRa(const mavlink_message_t& msg, uint32_t received_ms);
 
 // Live pilot gain (0.1..1.0), stepped by the JS_GAIN_* button functions. Runtime only —
 // JS_GAIN_DEFAULT stays the power-on value. Reported to the GCS as NAMED_VALUE_FLOAT
@@ -33,10 +39,6 @@ bool gcsLinkOk();
 bool companionLost();
 bool companionConfigured();
 bool companionSeen();
-
-// Mark GCS activity now (any inbound packet counts as a live link). Used by the
-// LoRa uplink path so the link stays "up" while commands flow, not only heartbeats.
-void feedGcs();
 
 // True while a full parameter-list download is streaming (telemetry throttles
 // itself so QGC's download completes quickly and its setup tabs latch).

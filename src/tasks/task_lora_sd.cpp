@@ -18,17 +18,21 @@
 extern volatile uint32_t g_stack_hw[6];   // [4] = this task
 
 // MAVLink received over LoRa (uplink from the ground station): parse on a dedicated
-// channel and dispatch through the SAME handler as UART0 — so arm/mode/autotune/
-// motor-tune/SROT_MOVE/MANUAL_CONTROL all work wirelessly. (Replies go out UART0.)
-static volatile uint16_t s_ul_rx = 0;         // diag: uplink MAVLink msgs handled over LoRa
+// channel, then hand off to the sole dispatcher in Task_MAVLink. NVS and command
+// session state must never be entered concurrently by these two tasks.
+static volatile uint16_t s_ul_rx = 0;         // diag: decoded uplink MAVLink messages
 static volatile uint32_t s_last_uplink_ms = 0; // last LoRa uplink packet (→ LoRa GCS active)
 static void onLoraUplink(const uint8_t* buf, int len) {
     s_last_uplink_ms = millis();
-    mav_commands::feedGcs();   // ANY uplink packet keeps the vehicle's GCS link alive
     mavlink_message_t msg;
     mavlink_status_t st;
     for (int i = 0; i < len; ++i)
-        if (mavlink_parse_char(MAVLINK_COMM_1, buf[i], &msg, &st)) { mav_commands::handle(msg); s_ul_rx++; }
+        if (mavlink_parse_char(MAVLINK_COMM_1, buf[i], &msg, &st)) {
+            ++s_ul_rx;
+            if (!mav_commands::enqueueLoRa(msg, millis()))
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
+                    "LoRa command queue full - request dropped");
+        }
 }
 
 void Task_LoRa_SD(void* pv) {
@@ -186,11 +190,13 @@ void Task_LoRa_SD(void* pv) {
         }
         if (espnow_started) {
             bool kill, fresh; float aux_v;
-            espnow_link::poll(kill, aux_v, fresh);
+            bool encoder_fault = false;
+            espnow_link::poll(kill, aux_v, fresh, encoder_fault);
             {
                 StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(2));
                 if (lk.ok()) {
                     g_state.sensors.kill_switch = kill;
+                    g_state.sensors.kill_encoder_fault = encoder_fault;
                     // Publish freshness, not just the value. This is the THRUSTER battery and
                     // it feeds the low-battery failsafe and the mixer's voltage compensation —
                     // consuming a silently-held stale reading would be unsafe.
@@ -212,6 +218,11 @@ void Task_LoRa_SD(void* pv) {
                     g_state.sensors.aux_valid = fresh;
                 }
             }
+            static bool had_encoder_fault = false;
+            if (fresh && encoder_fault && !had_encoder_fault)
+                mav_stream::queueStatusText(MAV_SEVERITY_ERROR,
+                    "Power knob fault - power cut; turn OFF to reset");
+            if (fresh) had_encoder_fault = encoder_fault;
             // Announce the link edges. Losing this link degrades SILENTLY and safely: the
             // mixer's voltage compensation stops and the low-battery failsafe goes inert
             // again, so nothing misbehaves — but the pilot has no way to know the

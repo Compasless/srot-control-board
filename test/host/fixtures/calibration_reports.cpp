@@ -1,0 +1,102 @@
+#include <vector>
+#include <string>
+#include <cassert>
+#include <cstdio>
+#include "state_types.h"
+#include "comms/params.h"
+#include "comms/mavlink_bridge.h"
+#include "control/calibration.h"
+#include "control/mixer.h"
+SystemState g_state;
+Params g_params{};
+static std::vector<std::string> status;
+static bool accept_tx=true;
+namespace ui_log { void set(const char*) {} }
+namespace mav {
+bool tx(const mavlink_message_t&) { return true; }
+bool txReliable(const mavlink_message_t& m,uint32_t) {
+    if (!accept_tx) return false;
+    if (m.msgid==MAVLINK_MSG_ID_STATUSTEXT) {
+        mavlink_statustext_t text; mavlink_msg_statustext_decode(&m,&text);
+        status.emplace_back(text.text,strnlen(text.text,sizeof(text.text)));
+    }
+    return true;
+}
+}
+// The runner extracts the unchanged complete reporting block from mav_stream.cpp.
+// This compiles its actual reporting/TX/marker-clearing code, without UART hardware.
+#include "calibration_reporting.inc"
+static void step(float x=0,float y=0,float z=0) {
+    host_millis+=20;
+    calibration::update(0,0,0,x,y,z,0,0,9.80665f,0,0,0,1013.25f,host_millis);
+}
+static void run(uint8_t valid) {
+    g_state.cal.routine=CalRoutine::MOTOR_DETECT;
+    g_state.cal.persist_pending=false;
+    for (int n=0;n<1500 && g_state.cal.routine!=CalRoutine::NONE;++n) {
+        float x=0,y=0,z=0;
+        const int motor=g_state.thrusters.test_motor;
+        if (motor>=0 && (valid&(1<<motor)) && g_state.thrusters.test_throttle>0) {
+            mixer::motorAngular(motor,x,y,z);
+            float scale=(motor==0 ? -0.20f : 0.20f)/sqrtf(x*x+y*y+z*z);
+            x*=scale; y*=scale; z*=scale;
+        }
+        step(x,y,z);
+    }
+    assert(g_state.cal.routine==CalRoutine::NONE);
+}
+static void check(const char* result,unsigned mask,uint32_t id) {
+    updateCalReports(host_millis);
+    assert(status.size()==4);
+    assert(status[0]=="MotorDetect start: "+std::to_string(id));
+    char want[80]; snprintf(want,sizeof(want),"MotorDetect result: %lu %s valid=%02X",
+        (unsigned long)id,result,mask);
+    assert(status[1]==want);
+    for (const auto& text:status) assert(text.size()<50);
+    assert(status[2].find("MotorDetect:")==0 && status[3].find("MotorDetect eff:")==0);
+    assert(!g_state.cal.motor_detect.start_pending && !g_state.cal.motor_detect.terminal_pending);
+    status.clear();
+}
+int main() {
+    g_state.initMutexes();
+    // Fast abort before any telemetry snapshot: both markers must survive.
+    g_state.cal.routine=CalRoutine::MOTOR_DETECT; step();
+    assert(g_state.cal.motor_detect.start_pending && g_state.cal.motor_detect.run_id==1);
+    g_state.mtx_cal->fail_next=1; // completion lock failure must not lose ABORT
+    calibration::cancelMotorDetect();
+    assert(!g_state.cal.motor_detect.terminal_pending);
+    step(); assert(g_state.cal.motor_detect.terminal_pending);
+    accept_tx=false; updateCalReports(host_millis); assert(status.empty());
+    assert(g_state.cal.motor_detect.start_pending && g_state.cal.motor_detect.terminal_pending);
+    accept_tx=true; check("ABORT",0,1);
+    // Start already sent; terminal-only backpressure and an independent output
+    // clear lock miss must retain both pieces of pending work.
+    g_state.cal.routine=CalRoutine::MOTOR_DETECT; step();
+    updateCalReports(host_millis);
+    assert(status.size()==1 && !g_state.cal.motor_detect.start_pending);
+    g_state.thrusters.test_override=true;
+    g_state.mtx_thrusters->fail_next=1;
+    calibration::cancelMotorDetect();
+    assert(g_state.thrusters.test_override && g_state.cal.motor_detect.terminal_pending);
+    step(); assert(!g_state.thrusters.test_override);
+    accept_tx=false; updateCalReports(host_millis);
+    assert(status.size()==1 && g_state.cal.motor_detect.terminal_pending);
+    accept_tx=true; check("ABORT",0,2);
+    // Complete real detect with synthetic response for every actual mixer axis.
+    g_state.cal.motor_detect.run_id=UINT32_MAX-1;
+    run(0xFF);
+    assert(g_state.cal.result==CalResult::SUCCESS && g_state.cal.persist_pending);
+    assert(g_state.cal.motor_detect.valid_mask==0xFF);
+    check("SUCCESS",255,UINT32_MAX);
+    // Mixed conclusive/inconclusive run: accepted corrections survive, outcome fails.
+    run(0x01);
+    assert(g_state.cal.result==CalResult::FAIL && !g_state.cal.persist_pending);
+    assert(g_state.cal.motor_detect.valid_mask==1 && g_state.cal.motor_detect.run_id==1);
+    // An unreported pair cannot be overwritten by another start request.
+    g_state.cal.routine=CalRoutine::MOTOR_DETECT;
+    step(); assert(g_state.cal.motor_detect.run_id==1);
+    assert(g_state.cal.motor_detect.result==CalResult::FAIL);
+    g_state.cal.routine=CalRoutine::NONE;
+    check("FAIL",1,1);
+    puts("motor detect: sticky start/ABORT, TX backpressure, success/partial FAIL, mask and uint32 wrap");
+}

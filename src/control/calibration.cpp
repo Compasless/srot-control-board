@@ -130,21 +130,32 @@ static float       s_md_peak[3] = {0, 0, 0};
 // Set when ANY thruster's detect was inconclusive, so the routine reports FAIL and is
 // therefore never persisted (finish() only flags persist_pending on SUCCESS).
 static bool        s_md_inconclusive = false;
+static bool        s_md_abort_requested = false;
+static bool        s_clear_override_pending = false;
 
-static void beginRoutine(CalRoutine r, uint32_t now) {
+static bool beginRoutine(CalRoutine r, uint32_t now) {
+    StateLock lk(g_state.mtx_cal);
+    if (!lk.ok()) return false;
+    if (r == CalRoutine::MOTOR_DETECT) {
+        MotorDetectReport& report = g_state.cal.motor_detect;
+        if (report.start_pending || report.terminal_pending) return false;
+        if (++report.run_id == 0) ++report.run_id; // reserve zero across uint32 wrap
+        report.start_pending = true;
+        report.result = CalResult::NONE;
+        report.valid_mask = 0;
+        s_md_abort_requested = false;
+    }
     s_active = r; s_start = now; s_count = 0;
     s_ax = s_ay = s_az = 0;
     for (int i = 0; i < 3; ++i) { s_min[i] = 1e9f; s_max[i] = -1e9f; }
     s_face_mask = 0; s_last_step = 0xFF; s_motor_idx = 0;
     s_md_phase = 0; s_md_t = now; s_md_peak[0] = s_md_peak[1] = s_md_peak[2] = 0;
     s_md_inconclusive = false;
-    StateLock lk(g_state.mtx_cal);
-    if (lk.ok()) {
-        g_state.cal.progress = 0;
-        s_gyro_off0[0] = g_state.cal.gyro_offset.x;
-        s_gyro_off0[1] = g_state.cal.gyro_offset.y;
-        s_gyro_off0[2] = g_state.cal.gyro_offset.z;
-    }
+    g_state.cal.progress = 0;
+    s_gyro_off0[0] = g_state.cal.gyro_offset.x;
+    s_gyro_off0[1] = g_state.cal.gyro_offset.y;
+    s_gyro_off0[2] = g_state.cal.gyro_offset.z;
+    return true;
 }
 
 static void setProgress(float pr) {
@@ -158,8 +169,19 @@ static void finish(CalResult result = CalResult::SUCCESS) {
     CalRoutine done = s_active;
     {
         StateLock lk(g_state.mtx_cal);
-        if (lk.ok()) {
-            g_state.cal.routine = CalRoutine::NONE;
+        if (!lk.ok()) return; // retain the active routine and retry its completion
+        {
+            if (done == CalRoutine::MOTOR_DETECT) {
+                MotorDetectReport& report = g_state.cal.motor_detect;
+                const uint8_t all = (uint8_t)((1u << NUM_THRUSTERS) - 1u);
+                if (result == CalResult::SUCCESS && report.valid_mask != all)
+                    result = CalResult::FAIL;
+                report.result = result;
+                report.terminal_pending = true;
+                for (int i=0; i<NUM_THRUSTERS; ++i) report.motor_dir[i] = g_state.cal.motor_dir[i];
+                s_md_abort_requested = false;
+            }
+            if (g_state.cal.routine == done) g_state.cal.routine = CalRoutine::NONE;
             g_state.cal.progress = 1.0f;
             g_state.cal.result = result;
             g_state.cal.last_routine = done;
@@ -182,11 +204,41 @@ static void driveTestMotor(int8_t motor, float thr, uint32_t dur_ms) {
     }
 }
 
+static void clearCancelledOverride() {
+    if (!s_clear_override_pending) return;
+    StateLock lk(g_state.mtx_thrusters);
+    if (lk.ok()) {
+        g_state.thrusters.test_override = false;
+        g_state.thrusters.test_motor = -1;
+        g_state.thrusters.test_throttle = 0;
+        g_state.thrusters.test_expire_ms = 0;
+        s_clear_override_pending = false;
+    }
+}
+
+void cancelMotorDetect() {
+    // Retain the clear independently of the terminal report: finish() may
+    // succeed while this separate thruster lock is busy on the mode edge.
+    s_clear_override_pending = true;
+    if (s_active == CalRoutine::MOTOR_DETECT) {
+        s_md_abort_requested = true;
+        finish(CalResult::ABORT);
+    } else {
+        StateLock lk(g_state.mtx_cal);
+        if (lk.ok() && g_state.cal.routine == CalRoutine::MOTOR_DETECT)
+            g_state.cal.routine = CalRoutine::NONE; // requested but never started
+    }
+    // Separate scope/lock from calibration state; never hold two state mutexes.
+    clearCancelledOverride();
+}
+
 void update(float roll, float pitch, float yaw,
             float gx, float gy, float gz,
             float grav_x, float grav_y, float grav_z,
             float mx, float my, float mz,
             float pressure_mbar, uint32_t now) {
+    clearCancelledOverride();
+    if (s_clear_override_pending) return;
     // Detect a newly-requested routine. (NVS persistence is handled off-core by the
     // comms task via cal.persist_pending — no flash writes on this flight loop.)
     CalRoutine req;
@@ -198,8 +250,13 @@ void update(float roll, float pitch, float yaw,
         step = g_state.cal.step;
     }
 
+    if (s_active == CalRoutine::MOTOR_DETECT &&
+        (s_md_abort_requested || req != CalRoutine::MOTOR_DETECT)) {
+        cancelMotorDetect();
+        return;
+    }
     if (req == CalRoutine::NONE) { s_active = CalRoutine::NONE; return; }
-    if (req != s_active) beginRoutine(req, now);
+    if (req != s_active && !beginRoutine(req, now)) return;
 
     uint32_t elapsed = now - s_start;
 
@@ -404,7 +461,8 @@ void update(float roll, float pitch, float yaw,
                         int8_t cur = g_state.cal.motor_dir[s_motor_idx];
                         if (cur == 0) cur = 1;          // never multiply a stored 0 to 0
                         g_state.cal.motor_dir[s_motor_idx] = (int8_t)(cur * agree);
-                    }
+                        g_state.cal.motor_detect.valid_mask |= (uint8_t)(1u << s_motor_idx);
+                    } else s_md_inconclusive = true;
                 } else {
                     // INCONCLUSIVE — LEAVE THE STORED VALUE ALONE.
                     //

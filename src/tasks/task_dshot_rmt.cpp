@@ -71,6 +71,17 @@ void Task_DShot_RMT(void* pv) {
             }
         }
 
+        // Enforce the shared snapshot's armed permission at the final backend
+        // boundary too. An inconsistent/stale nonzero payload tagged disarmed
+        // must never become an RMT frame or a Pico RPM target.
+        if (!armed) {
+            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                out[i] = DSHOT_DISARMED;
+                nrm[i] = 0.0f;
+            }
+            testing = false;
+        }
+
 #if THRUSTER_BACKEND == THRUSTER_PICO
         // One-shot ESC beacon chirp: latch the request and tag ~6 consecutive frames so
         // the Pico can't miss it. Only sent once the link is up, and only while disarmed.

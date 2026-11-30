@@ -38,15 +38,23 @@
 // nothing and only adds airtime.
 #define ESPNOW_TX_HZ 4
 
+// Compatible extension of the existing kill byte. Every nonzero value means
+// power cut, including values a receiver does not recognize. Older receivers
+// use !=0 and therefore retain the correct kill indication for the new fault.
+#define ESPNOW_KILL_CLEAR         0
+#define ESPNOW_KILL_PHYSICAL      1
+#define ESPNOW_KILL_ENCODER_FAULT 2
+
 #pragma pack(push, 1)
 typedef struct {
     uint8_t magic;          // ESPNOW_MSG_MAGIC
-    uint8_t thruster_kill;  // 1 = thruster power is CUT, 0 = live (see the note below)
+    uint8_t thruster_kill;  // 0 live, 1 physical OFF, 2 encoder fault (power cut)
     float   aux_voltage;    // THRUSTER pack voltage, volts
 } espnow_from_second_t;     // 6 bytes
 #pragma pack(pop)
 
-// thruster_kill polarity: 1 means "thrusters are killed / power removed". The
+// thruster_kill polarity: ANY nonzero means "power removed". Value 2 adds an
+// encoder-fault reason without changing the size or existing kill semantics. The
 // control board treats this as INDICATION ONLY (OLED, the KILL telemetry value and a
 // LoRa flag) — it does not gate thrust — so an inverted sense misreports but cannot
 // cause or prevent a stop. Verify it on the bench before trusting the indicator.

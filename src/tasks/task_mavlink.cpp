@@ -141,9 +141,10 @@ void Task_MAVLink(void* pv) {
     }
 
     for (;;) {
-        // Drain all pending inbound messages.
+        // Bound USB dispatch per pass so a continuous RX stream cannot starve
+        // the LoRa inbox, reporting or housekeeping on this single owner.
         mavlink_message_t msg;
-        while (mav::poll(msg)) {
+        for (uint8_t n=0; n<4 && mav::poll(msg); ++n) {
             mav_commands::handle(msg);
         }
 

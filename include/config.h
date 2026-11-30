@@ -802,7 +802,15 @@
 // INTERMITTENT unhealthy spell is readable from a recording after the fact, and makes the
 // jitter threshold a parameter (BARO_JIT_MAX) so it can be raised over UDP at the water
 // instead of needing a USB flash mid-session.
-#define SROT_FW_BEHAVIOUR_REV   14
+// Rev 15: explicit correlated MOTOR_DETECT start/result markers (run ID and
+// valid-motor mask); movement reached/timeout/cancel outcomes with sequence-bound
+// terminal ACKs; no heartbeat/result fabricated from a missing control snapshot.
+// Also: encoder-fault power latch/reason, disarmed output gates and cold RMT stop
+// frames, CoB transfer in output units, corrected MS5837 compensation, one command
+// dispatch owner for persistence, requester-addressed mission transfers, and
+// integer/range validation before motor/servo/relay selector casts.
+// See docs/BEHAVIOUR_REV_15.md for compatibility and remaining validation limits.
+#define SROT_FW_BEHAVIOUR_REV   15
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

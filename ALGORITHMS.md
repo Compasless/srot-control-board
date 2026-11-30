@@ -241,11 +241,17 @@ steady rate-PID integrator. Bleed that steady integrator into a persistent feed-
 so the integrator returns toward zero:
 ```
 if angle-stabilized and TRIM_EN and sticks≈centre:      # "learn" gate
-    trim_roll  = clamp(trim_roll  + TRIM_LEAK · I_roll , ±TRIM_MAX)
-    trim_pitch = clamp(trim_pitch + TRIM_LEAK · I_pitch, ±TRIM_MAX)
-    trim_thr   = clamp(trim_thr   + TRIM_LEAK · I_depth, ±TRIM_MAX)   # depth modes only
+    requested = clamp(trim + TRIM_LEAK · (Ki · I), ±TRIM_MAX) − trim
+    moved = PID.remove_integral_output(requested)  # never past zero; zero Ki moves zero
+    trim += moved
+    current_PID_output −= moved                   # already computed before transfer
 roll += trim_roll ; pitch += trim_pitch ; throttle += trim_thr
 ```
+Apply this accounting independently to roll/pitch and, in depth modes, heave.
+The stored total `Ki·I + trim` and the current cycle's effort are conserved, including
+partial trim-clamp acceptance. `I` remains a raw error-time accumulator; `trim` is
+in normalized output units. Disabling `TRIM_EN` freezes learning while retaining
+the learned trim until the existing mode/reset boundary, avoiding a disable step.
 As the trim grows, the angle error shrinks → `I` unwinds → the trim converges to hold the
 bias with `I ≈ 0`. **Benefit:** full I-term headroom for real disturbances, no slow windup,
 faster recovery, and a drifting trim value is a health signal. **Not a benefit:** it does
@@ -265,11 +271,14 @@ out[m] = Σ_axis  M[m][axis] · demand[axis]
 ```
 M1-4 (horizontal) carry yaw/forward/lateral; M5-8 (vertical) carry heave/roll/pitch.
 
-**Saturation** — if any `|out[m]| > 1`, scale the whole set down uniformly so the *relative*
-mix (control authority) is preserved rather than clipping one motor:
+**Saturation** — normalize the horizontal and vertical groups independently. If a
+group exceeds unit demand, scale all four outputs in that group by the same amount:
 ```
-s = max(1, max_m |out[m]|) ;   out[m] /= s
+for group in [M1..M4, M5..M8]:
+    s = max(1, max_m_in_group |out[m]|) ;   out[m] /= s
 ```
+This preserves ratios inside each group. It does not implement axis priorities or
+feed the achieved allocation back to the PID integrators.
 
 ### 6.2 Per-thruster shaping → DShot (`oneToDshot`)
 Each normalized output becomes a 3D-DShot value through, in order:
@@ -305,15 +314,20 @@ For each thruster, a settle→thrust→detect state machine:
 ```
 SETTLE:  hold all motors neutral; wait until gyro is quiet (|ω|² small) for 500 ms
 THRUST:  pulse motor m at +0.30 for 200 ms
-DETECT:  read the peak gyro response; compare its sign on the dominant axis to the
-         mixer's expected angular factor for m  →  MOT_(m)_DIRECTION = ±1
+DETECT:  project each live gyro vector onto the expected angular factor for m;
+         retain the signed peak and reject a weak or large cross-axis response
 ```
 The expected response comes from `mixer::motorAngular(m)` (the roll/pitch/yaw row of `M`).
-If the measured sign matches, dir = +1; if opposite, dir = −1. The effective direction is
+If the measured sign matches, keep the existing detect correction; if opposite,
+multiply that correction by −1. An inconclusive motor leaves its correction unchanged
+and makes the overall result FAIL. The effective direction is
 `MOT_n_DIRECTION × detect`, and it is baked into the **published `norm[]`** (in
 `task_control_loop.cpp`) so it applies exactly once and reverses a thruster identically on the
 raw DShot path **and** the Pico closed-loop RPM path (which derives its signed target from
 `norm`). So the ArduSub-style setup reversal works on the Pico backend in both modes.
+Run-correlated start, terminal status and the conclusive-motor mask are documented
+in [`docs/MOTOR_DETECT_RESULTS.md`](docs/MOTOR_DETECT_RESULTS.md). Direction lists alone
+are not a successful calibration result.
 
 ---
 
@@ -412,15 +426,16 @@ is purely time-based, no distance sensor or estimate. Start is ramped:
 
 Until then, treat a timed move as repeatable only at a **constant** state of charge.
 
-### 11.2 On-board braking (no coast / no drift)
+### 11.2 On-board braking
 At the end of the duration the ESP32 does **not** coast — it applies **reverse thrust** along the
 travel axis to null momentum:
 ```
 brake demand = −axis · MOVE_BRAKE_GAIN · S          # opposite the cruise, scaled by speed
 brake time   = MOVE_BRAKE_K · |S|   (seconds)       # more speed → longer brake
 ```
-Momentum ∝ the (known, RPM-held) cruise speed, so scaling the brake impulse by `S` stops the AUV in
-the same place repeatably. The Jetson never sends a brake.
+This is a timed reverse impulse based on commanded demand. It has no measured
+vehicle velocity or position feedback and does not guarantee a stopping distance.
+The default backend is open loop; the Jetson does not add a second brake pulse.
 
 ### 11.3 Smooth dive (no splash)
 `DIVE` ramps the depth **setpoint** toward the goal at `MOVE_DEPTH_RATE` (m/s) rather than stepping
@@ -435,12 +450,17 @@ heading when `|err| < 0.03 rad` (~1.7°). `ARC` is `FWD` + a signed turn rate at
 
 ### 11.5 Style, preemption, safety, feedback
 `STYLE` delegates to the spin controller (§ stunt: N×360° roll) then re-levels. Every command has a
-**timeout** (brakes out) and is **preemptible** — a new command runs a quick brake then takes over.
+**timeout** (brakes out) and is **preemptible** — a new command takes over directly;
+an explicit STOP uses the preceding travel axis and speed for its brake.
 The safety monitor (tumble > `ST_ANGLE_MAX`, rate > `ST_RATE_MAX`, RPM/NaN) aborts + disarms; dives
 are intended, so the depth-runaway check in AUTO guards the **setpoint** (`depth::target()`), not
 the depth the leg started at — passing the current depth made the delta identically zero and left
 AUTO with no depth protection at all (`AUDIT.md` B9). `progress()` (elapsed/duration, then
 brake tail) feeds the `COMMAND_ACK` progress stream (`MV_STATE`/`MV_PROG`/`MV_TYPE` telemetry).
+Normal completion, timeout and cancellation retain distinct terminal outcomes
+associated with the movement sequence. DIVE timeout stops advancing the old depth
+goal; it holds the current depth only when the existing finite/fresh depth checks
+allow that measurement. See [`docs/MOVEMENT_RESULTS.md`](docs/MOVEMENT_RESULTS.md).
 
 ---
 

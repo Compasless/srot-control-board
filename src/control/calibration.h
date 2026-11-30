@@ -31,6 +31,10 @@ uint32_t    nvsSaveOkCount();
 // Persist g_state.cal results to NVS.
 void saveToNVS();
 
+// Control-loop owner only. Stops a running detect and publishes ABORT; a lock
+// miss is retried by update(), so a one-cycle mode/disarm edge cannot lose it.
+void cancelMotorDetect();
+
 // Advance the active routine one control step. Reads the freshly published
 // sensor sample (passed in to avoid re-locking). `now` = millis().
 // If a motor drive is requested (MOTOR_DETECT/TEST), sets *test_motor/*test_thr.

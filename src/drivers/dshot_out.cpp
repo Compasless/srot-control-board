@@ -19,12 +19,15 @@ static const uint16_t T0H = 200, T0L = 333;
 // Fixed compile-time thruster pins (RMT fallback backend only).
 static const uint8_t  s_pins[NUM_THRUSTERS] = THRUSTER_PINS;
 static rmt_item32_t   s_items[NUM_THRUSTERS][16];
-static int16_t        s_last[NUM_THRUSTERS] = {0};   // last value → skip rebuild if unchanged
+static int16_t        s_last[NUM_THRUSTERS] = {0};   // valid only after begin invalidates it
 static bool           s_ok = false;
 
 bool begin() {
     s_ok = true;
     for (int i = 0; i < NUM_THRUSTERS; ++i) {
+        // Zero throttle still needs sixteen timed DShot bits. Invalidate the cache
+        // so the first write(0), including after reinitialization, builds that frame.
+        s_last[i] = -1;
         rmt_config_t cfg = RMT_DEFAULT_CONFIG_TX((gpio_num_t)s_pins[i], (rmt_channel_t)i);
         cfg.clk_div = 1;   // 12.5 ns/tick
         if (rmt_config(&cfg) != ESP_OK) { s_ok = false; continue; }
