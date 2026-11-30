@@ -31,9 +31,13 @@ Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeR
   **skip a cycle on miss** rather than block. `StateLock`'s default timeout is bounded
   (20 ms), so a comms handler can never freeze forever on a contended mutex.
 - **No flash write ever happens on the flight loop** — calibration- and autotune-complete
-  set a pending flag; the comms core (Core 0) performs the NVS write.
-- `g_params` is written from both cores but only via single aligned 32-bit float stores
-  (atomic, lock-free by contract).
+  set a pending flag; Task_MAVLink on Core 0 performs the NVS write and is the single
+  command-dispatch owner for UART and queued LoRa requests. This prevents overlapping
+  `Preferences` transactions. On the classic ESP32, flash operations can still pause
+  both CPUs; moving the caller to Core 0 does not remove that control-loop stall.
+- `g_params` is written from both cores. Readers rely on aligned 32-bit hardware
+  accesses; there is no coherent multi-field snapshot or language-level
+  synchronization for the whole object. This remains a separate concurrency limit.
 
 ---
 
@@ -118,15 +122,19 @@ require healthy, fresh depth data; refusal falls back to STABILIZE and reports
 
 ### The mixer & thrust shaping — `control/mixer.cpp`
 Six body demands → 8 thrusters via a fixed **SUB_FRAME_VECTORED_6DOF** matrix (M1-4
-horizontal = yaw/surge/sway; M5-8 vertical = heave/roll/pitch). On saturation the whole set
-scales down uniformly (preserves the mix). Each output → DShot via: direction
+horizontal = yaw/surge/sway; M5-8 vertical = heave/roll/pitch). Saturation scales each
+four-motor group independently, preserving its internal ratios without reducing
+the other group's authority. Each output → DShot via: direction
 (`MOT_n_DIRECTION` × detect sign) → centre→neutral 1048 (or `MOT_SPIN_ARM` idle) → thrust
 linearization (`MOT_THST_EXPO`) → deadband lift into `[MOT_SPIN_MIN,1]` → 3D band
 (1049-2047 fwd / 1047-48 rev).
 
 ### Thruster backend (`config.h THRUSTER_BACKEND`)
 - **RMT** — on-board ESP32 DShot on the 8 thruster pins; rebuilds a frame only on change,
-  always re-emits; disarmed = 0. No RPM.
+  always re-emits; its first disarmed write builds a complete DShot-0 frame. No RPM.
+  Disarm clears motor-test overrides, and both the control publisher and output task
+  force zero throttle/normalized demand when the output snapshot is disarmed. This
+  final permission gate applies to RMT and Pico alike.
 - **PICO** (default) — the task sends the 8 throttle values to a **Pico 2 co-processor** over
   UART2. The Pico drives bidirectional DShot and returns RPM + fault flags → `ESC_STATUS` +
   a `STATUSTEXT` on a fault. Wiring: `HARDWARE.md`.
@@ -134,6 +142,13 @@ linearization (`MOT_THST_EXPO`) → deadband lift into `[MOT_SPIN_MIN,1]` → 3D
   `THR_RPM_CLOSED_LOOP` = **0**), but that is **off on purpose**: an RPM setpoint inside the
   stabilisation path makes the vehicle oscillate. RPM is used for telemetry, health and the
   slow `thrust_trim` gain — not as a control setpoint. See ALGORITHMS.md §9/§11.1.
+
+Both backends now require a fresh control publication and recent arming authority
+at the final output boundary. The software age policy is 20 ms; a fault latches
+until a fresh disarmed publication and authority observation, followed by a later
+arm. A task stall is not a measured physical stop bound. See
+[`OUTPUT_PERMISSION.md`](docs/OUTPUT_PERMISSION.md) for recovery, tests, alternate
+RMT build selection and the independent hardware qualification still required.
 
 ### Safety & housekeeping
 Failsafes (leak / low-batt / GCS-loss → SURFACE); arming enforcement (the 2nd-board
@@ -158,7 +173,8 @@ are not the supported configuration path. See [docs/BLUEOS.md](docs/BLUEOS.md).
 - **Mode IDs:** existing mode integers remain fixed for companion compatibility.
   The additional service and mission modes are listed above.
 - **Persistence:** NVS (`Preferences`), parameters in `srot_prm` and calibration in
-  `srot_cal`. Saves run on Core 0, outside the real-time control path.
+  `srot_cal`. Saves run under the single comms owner on Core 0, outside state-lock
+  scopes. Both CPUs can still be paused by flash operations; see upstream issue #47.
 
 Start with [High-level Compute Integration](HIGH_LEVEL_COMPUTE_INTEGRATION.md);
 [JETSON_COMMS.md](JETSON_COMMS.md) remains the authoritative wire contract.

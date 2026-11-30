@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "comms/mav_commands.h"
+#include "comms/command_inbox.h"
 #include "comms/mav_stream.h"
 #include "comms/params.h"
 #include "comms/mission.h"
@@ -98,9 +99,10 @@ static bool matchesCompanion(uint8_t sysid, uint8_t compid) {
     return (want_s == 0 || sysid == want_s) && (want_c == 0 || compid == want_c);
 }
 
-void feedGcs() {
+static uint32_t s_received_ms = 0;
+static void feedGcsAt(uint32_t received_ms) {
     s_gcs_seen = true;
-    s_gcs_last_ms = millis();
+    s_gcs_last_ms = received_ms;
 }
 
 bool paramDownloadActive() { return s_param_streaming; }
@@ -181,8 +183,14 @@ static bool isSupportedMode(uint8_t m) {
 // Set the flight mode (ControlState). Returns false if unsupported.
 static bool setMode(uint8_t mode) {
     if (!isSupportedMode(mode)) return false;
+    if (mode == (uint8_t)FlightMode::MOTOR_DETECT) {
+        StateLock lk(g_state.mtx_cal);
+        if (!lk.ok() || g_state.cal.motor_detect.start_pending ||
+            g_state.cal.motor_detect.terminal_pending) return false;
+    }
     StateLock lk(g_state.mtx_control);
-    if (lk.ok()) g_state.control.mode = (FlightMode)mode;
+    if (!lk.ok()) return false;
+    g_state.control.mode = (FlightMode)mode;
     return true;
 }
 
@@ -274,6 +282,14 @@ static void setArmed(bool armed) {
 static uint8_t s_cmd_src_sys = 0, s_cmd_src_comp = 0;
 
 // --- command dispatch --------------------------------------------------------
+// MAVLink transports selectors as floats. Validate the original value before
+// narrowing: truncating 9.9 to channel 9 can actuate a different physical output,
+// and converting a huge finite float to an integer is outside the cast's domain.
+static bool integerInRange(float value, int first, int last) {
+    return isfinite(value) && value >= (float)first && value <= (float)last &&
+           floorf(value) == value;
+}
+
 // p[0..6] = param1..param7.
 static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
     // Reject non-finite parameters up front, for EVERY command. This is the single
@@ -325,40 +341,29 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             //   Braking is on-board. See docs/JETSON_COMMS.md.  (wire type + 1 = movement::Type)
             int wire = (int)p[0];
             if (wire < 0 || wire > 9) return MAV_RESULT_DENIED;
+            bool admitted = false;
             {
-                // MUST BE ARMED. The movement state machine advances on its own profile and
-                // does not consult the arm state, so a move commanded while disarmed runs the
-                // full leg with the thrusters silent, reports progress 10..90 and finishes
-                // MAV_RESULT_ACCEPTED at 100%. MEASURED 2026-08-07: a 3 m FORWARD "completed"
-                // in 3.5 s, disarmed, having moved nothing.
-                //
-                // That is a command reporting success for work it never did -- the same class
-                // of fault as the stale DEPTH_OUT (rev 9) and the false CLAMP (rev 12), and
-                // the worst one yet, because the ROS workspace sequences mission legs back-to-back on
-                // these completions and would advance through an entire mission on a dead hull.
-                //
-                // Refuse it the way MOTOR_DETECT already refuses (task_control_loop.cpp:382).
-                StateLock alk(g_state.mtx_control, pdMS_TO_TICKS(5));
-                const bool armed = alk.ok() ? g_state.control.armed : false;
-                if (!armed) {
-                    mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
-                                               "SROT_MOVE refused: arm first");
-                    return MAV_RESULT_TEMPORARILY_REJECTED;
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
+                if (lk.ok() && g_state.control.armed) {
+                    auto& c = g_state.control;
+                    c.mode        = FlightMode::AUTO;
+                    c.mv_type     = (uint8_t)(wire + 1);
+                    c.mv_primary  = p[1];
+                    c.mv_speed    = p[2];
+                    c.mv_submode  = (uint8_t)p[3];
+                    c.mv_aux      = p[3];
+                    c.mv_timeout  = p[4];
+                    c.mv_src_sys  = s_cmd_src_sys;
+                    c.mv_src_comp = s_cmd_src_comp;
+                    c.mv_seq++;
+                    admitted = true;
                 }
+            } // release before snapshot()/UART; neither may run under mtx_control
+            if (!admitted) {
+                mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
+                                           "SROT_MOVE refused: arm first / state busy");
+                return MAV_RESULT_TEMPORARILY_REJECTED;
             }
-            StateLock lk(g_state.mtx_control);
-            if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
-            auto& c = g_state.control;
-            c.mode        = FlightMode::AUTO;
-            c.mv_type     = (uint8_t)(wire + 1);        // → movement::Type
-            c.mv_primary  = p[1];
-            c.mv_speed    = p[2];
-            c.mv_submode  = (uint8_t)p[3];              // turn: 0 rel / 1 abs
-            c.mv_aux      = p[3];                       // arc: signed yaw rate (deg/s)
-            c.mv_timeout  = p[4];
-            c.mv_src_sys  = s_cmd_src_sys;
-            c.mv_src_comp = s_cmd_src_comp;
-            c.mv_seq++;                                 // edge → control loop starts it
             mav_stream::sendHeartbeatNow();             // reflect AUTO immediately
             return MAV_RESULT_IN_PROGRESS;              // progress ACKs stream until done
         }
@@ -368,7 +373,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             //   (0=percent 0..100, 1=raw PWM µs, 2=pilot→reject), p3=throttle.
             //   p4/p5 ignored; timeout is a ≥2 Hz keep-alive (auto-disarm on gap).
             //   Motors must be ARMED.
-            int8_t motor = (int8_t)p[0] - 1;
+            if (!integerInRange(p[0], 1, NUM_THRUSTERS)) return MAV_RESULT_DENIED;
+            int8_t motor = (int8_t)((int)p[0] - 1);
             int    ttype = (int)p[1];
             if (motor < 0 || motor >= NUM_THRUSTERS) return MAV_RESULT_DENIED;
             if (ttype == 2) {   // MOTOR_TEST_THROTTLE_PILOT — not supported
@@ -479,6 +485,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             return MAV_RESULT_ACCEPTED;
 
         case MAV_CMD_DO_SET_SERVO: {
+            if (!integerInRange(p[0], 1, PCA9685_NUM_CH)) return MAV_RESULT_DENIED;
             int ch = (int)p[0] - 1;            // channel (1-based in MAVLink)
             if (ch < 0 || ch >= PCA9685_NUM_CH) return MAV_RESULT_DENIED;
             StateLock lk(g_state.mtx_aux);
@@ -505,6 +512,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         case MAV_CMD_DO_SET_RELAY: {
             // param1 = relay INSTANCE (0-based) → PCA switch channel, matching the
             // joystick relay-button mapping (setRelay uses PCA_RELAY_BASE_CH + idx).
+            if (!integerInRange(p[0], 0, PCA9685_NUM_CH-PCA_RELAY_BASE_CH-1))
+                return MAV_RESULT_DENIED;
             int ch = PCA_RELAY_BASE_CH + (int)p[0];
             if (ch < 0 || ch >= PCA9685_NUM_CH) return MAV_RESULT_DENIED;
             StateLock lk(g_state.mtx_aux);
@@ -718,7 +727,7 @@ static void onManualControl(const mavlink_message_t& msg) {
             g_state.control.sp_throttle = ((z - 500.0f) / 500.0f) * gain;
             g_state.control.sp_yaw      = (r / 1000.0f) * gain;
             // Stamp AT RECEIPT so the flight loop can age these out. See sp_stamp_ms.
-            g_state.control.sp_stamp_ms = millis();
+            g_state.control.sp_stamp_ms = s_received_ms;
         }
     }
 
@@ -739,7 +748,8 @@ static void onSetMode(const mavlink_message_t& msg) {
     setMode((uint8_t)sm.custom_mode);
 }
 
-void handle(const mavlink_message_t& msg) {
+void handle(const mavlink_message_t& msg, uint32_t received_ms) {
+    s_received_ms = received_ms;
     // MAVLink mission upload/download (ArduSub-style) is handled first.
     if (mission::handle(msg)) return;
 
@@ -748,11 +758,11 @@ void handle(const mavlink_message_t& msg) {
             // Any heartbeat that isn't ours counts as a live GCS/companion link.
             if (msg.compid != MAV_COMPONENT_ID || msg.sysid != MAV_SYSTEM_ID) {
                 s_gcs_seen = true;
-                s_gcs_last_ms = millis();
+                s_gcs_last_ms = received_ms;
                 // ...and separately, is this the companion the failsafe is scoped to?
                 if (companionConfigured() && matchesCompanion(msg.sysid, msg.compid)) {
                     s_companion_seen = true;
-                    s_companion_last_ms = millis();
+                    s_companion_last_ms = received_ms;
                 }
             }
             break;
@@ -787,10 +797,34 @@ void handle(const mavlink_message_t& msg) {
     }
 }
 
+bool enqueueLoRa(const mavlink_message_t& msg, uint32_t received_ms) {
+    return command_inbox::push(msg, received_ms, command_inbox::Origin::LORA);
+}
+
+static void serviceInbox() {
+    command_inbox::Entry entry;
+    bool expired = false;
+    // Bound work per pass. A stalled comms task must not execute old ARM/button/
+    // manual intent or turn an old heartbeat into fresh link evidence. Reuse the
+    // existing full-authority pilot freshness budget; add no physical timeout.
+    for (uint8_t n=0; n<command_inbox::CAPACITY && command_inbox::pop(entry); ++n) {
+        if (millis()-entry.received_ms >= MANUAL_FRESH_MS) {
+            expired = true;
+            continue;
+        }
+        if (entry.origin == command_inbox::Origin::LORA) feedGcsAt(entry.received_ms);
+        handle(entry.message, entry.received_ms);
+    }
+    if (expired) mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
+        "LoRa queued request expired - retry");
+}
+
 void update(uint32_t now) {
     (void)now;
-    // Deferred NVS flash writes run HERE (Core 0 / comms task) so a calibration- or
-    // autotune-complete never stalls the 500 Hz flight loop on Core 1.
+    serviceInbox();
+    // One comms owner performs deferred NVS operations outside state locks.
+    // This avoids Preferences re-entry; it does NOT isolate Core 1 from flash
+    // stalls. Classic ESP32 flash writes can pause both CPUs (upstream #47).
     {
         bool cal_pending = false;
         {   // scope the lock so it releases BEFORE the flash write

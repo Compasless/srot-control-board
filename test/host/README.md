@@ -1,0 +1,42 @@
+# Offline behavioral regressions
+
+Run from the firmware root with Python 3 and a C++17 `g++` compiler:
+
+```sh
+python3 test/host/run_regressions.py
+python3 test/host/run_regressions.py --case movement --case calibration_reports
+python3 test/host/run_regressions.py --source /path/to/older/checkout --case dshot
+```
+
+The runner builds temporary executables. It does not open serial, network, GPIO,
+flash, hardware or a vehicle. It uses the selected checkout's real source and
+vendored MAVLink headers. The runner extracts complete production blocks when
+the surrounding task/module depends on unrelated hardware services; it does not
+rewrite the algorithm under test. New-interface cases need the revision-15 source
+and may not compile against an older API.
+
+| Case | Boundary exercised |
+|---|---|
+| trim | Actual attitude/depth/feedforward modules: nonunit/zero Ki, signed transfers, clamps and current/next-cycle effort conservation. |
+| dshot | Actual RMT driver: initial and repeated stop frames, valid bit timing/CRC, nonzero-to-stop and restart. |
+| mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |
+| second_board | Actual setup/loop: read faults, latched ON recovery, OFF-then-ON reset and unreadable boot under both output polarities. |
+| espnow | Actual decoder: packet shape, old/new reason semantics, unknown nonzero reason and link expiry. |
+| calibration_reports | Actual calibration/mixer/trim and complete report block: fast start/abort, lock/TX retry, partial FAIL, full SUCCESS and run-ID wrap. |
+| inbox | Actual inbox, dispatch block and params::set: bounded FIFO/full/expiry behavior and request arrival during an NVS transaction. |
+| movement | Actual movement and complete command/snapshot/publication/report blocks: heartbeat lock lifetime, outcome/sequence correlation, depth timeout and retries. |
+| disarm | Actual publisher/backend/override blocks: disarm dominance, lock miss, armed test and expiry wrap. |
+| channel_selectors | Actual command cases: fractional/huge/non-finite/range rejection before casts and valid edge actuator selection. |
+
+The mutex shim can inject acquisition failure and rejects recursive acquisition.
+It does not schedule FreeRTOS tasks. `portMUX` operations are inert in this
+single-thread fixture; concurrency tests inject specific source-level interleavings
+at I/O boundaries. NVS, I2C, UART/radio and GPIO are in-memory replacements. These
+tests establish the checked software behavior, not task deadlines, real library
+ABI compatibility, DShot waveform quality, radio reliability, pressure calibration,
+motor direction or a safe vehicle response.
+
+Build the three actual PlatformIO targets separately with their configured
+toolchains before flashing. Then verify timing, sensor age, physical power-cut
+polarity/recovery and wet control behavior on the actual hull. No such build,
+flash or hardware execution is performed by this runner.

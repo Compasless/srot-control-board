@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Compile actual firmware modules against deterministic host I/O boundaries.
+
+No serial/network access. No production code is copied into fixtures. Use --source
+to test the same behavioral assertions against an older checkout. The shim does
+not establish physical timing, FreeRTOS scheduling or hardware correctness.
+"""
+import argparse
+from pathlib import Path
+import subprocess
+import tempfile
+import sys
+import resource
+
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+HERE = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser()
+parser.add_argument('--source', type=Path, default=HERE.parents[1])
+parser.add_argument('--case', action='append')
+args = parser.parse_args()
+root = args.source.resolve()
+cases = {
+    'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
+    'dshot': ['drivers/dshot_out.cpp'],
+    'mission': ['comms/mission.cpp'],
+    'second_board': [],
+    'espnow': ['drivers/espnow_link.cpp'],
+    'calibration_reports': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
+    'inbox': ['comms/command_inbox.cpp'],
+    'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
+    'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
+    'channel_selectors': [],
+}
+failed = []
+for name, modules in cases.items():
+    if args.case and name not in args.case:
+        continue
+    with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
+        binary=Path(d)/name
+        if name=='calibration_reports':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('static bool trySendStatusText(')
+            end=source.index('// --- public ',start)
+            (Path(d)/'calibration_reporting.inc').write_text(source[start:end])
+        if name=='inbox':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('bool enqueueLoRa(')
+            end=source.index('void update(',start)
+            (Path(d)/'inbox_dispatch.inc').write_text(source[start:end])
+            source=(root/'src/comms/params.cpp').read_text()
+            (Path(d)/'params_set.inc').write_text(source[source.index('bool set('):source.index('bool saveAll(')])
+        if name=='movement':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],
+                    source[source.index('static void sendHeartbeat('):source.index('static void sendAttitude(')],
+                    source[source.index('void sendHeartbeatNow('):source.index('void sendBootIdentity(')],
+                    source[source.index('static bool sendMoveAck('):source.index('// --- runtime stream rates')]]
+            (Path(d)/'move_reporting.inc').write_text('\n'.join(chunks))
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('        case MAV_CMD_SROT_MOVE:')
+            end=source.index('        case MAV_CMD_DO_MOTOR_TEST:',start)
+            (Path(d)/'move_command.inc').write_text(source[start:end])
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('        if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq) {')
+            end=source.index('        // Tune modes.',start)
+            (Path(d)/'move_start.inc').write_text(source[start:end])
+            start=source.index('        {\n            bool now_active =')
+            end=source.index('        vTaskDelayUntil(',start)
+            (Path(d)/'move_publish.inc').write_text(source[start:end])
+        if name=='disarm':
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            (Path(d)/'loop_input.inc').write_text(source[source.index('struct LoopIn {'):source.index('static void readInputs')])
+            (Path(d)/'disarm_edge.inc').write_text(source[source.index('        if (!in.armed && prev_armed) {'):source.index('        prev_armed = in.armed;')])
+            (Path(d)/'motor_test.inc').write_text(source[source.index('        bool test_active ='):source.index('        } else if (mt_active) {')]+'        }\n')
+            anchor='        // Disarm dominates every demand producer'
+            gate=source[source.index(anchor):source.index('        // --- Publish thruster demand')] if anchor in source else ''
+            (Path(d)/'publisher_gate.inc').write_text(gate)
+            source=(root/'src/tasks/task_dshot_rmt.cpp').read_text()
+            anchor='        // Enforce the shared snapshot'
+            gate=source[source.index(anchor):source.index('#if THRUSTER_BACKEND',source.index(anchor))] if anchor in source else ''
+            (Path(d)/'backend_gate.inc').write_text(gate)
+        if name=='channel_selectors':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            helper=source[source.index('static bool integerInRange('):source.index('// p[0..6]')] if 'static bool integerInRange(' in source else ''
+            (Path(d)/'selector_helper.inc').write_text(helper)
+            chunks=[]
+            for begin,end in [('MAV_CMD_DO_MOTOR_TEST','MAV_CMD_PREFLIGHT_CALIBRATION'),
+                              ('MAV_CMD_DO_SET_SERVO','MAV_CMD_USER_1')]:
+                start=source.index('        case '+begin+':')
+                chunks.append(source[start:source.index('        case '+end+':',start)])
+            (Path(d)/'selector_cases.inc').write_text('\n'.join(chunks))
+        cmd=['g++','-std=c++17','-O0','-g','-Wno-address-of-packed-member',
+             '-include','initializer_list', '-I'+d, '-I'+str(HERE/'shim'),
+             '-I'+str(root/'include'), '-I'+str(root/'src'),
+             '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
+             str(HERE/'fixtures'/f'{name}.cpp')]
+        cmd += [str(root/'src'/m) for m in modules] + ['-o',str(binary)]
+        build=subprocess.run(cmd,text=True,capture_output=True)
+        if build.returncode:
+            print(build.stderr); failed.append(name); continue
+        run=subprocess.run([str(binary)],text=True,capture_output=True)
+        print(run.stdout,end='')
+        if run.returncode:
+            print(name+': FAIL '+run.stderr); failed.append(name)
+        else:
+            print(name+': PASS')
+        if name=='second_board' and run.returncode==0:
+            boot=subprocess.run([str(binary),'initial-fault'],text=True,capture_output=True)
+            print(boot.stdout,end='')
+            if boot.returncode:
+                print(name+': initial-fault FAIL '+boot.stderr); failed.append(name)
+            inverse_cmd=cmd.copy()
+            inverse_cmd.insert(1, '-DSECOND_KILL_ACTIVE_LOW=1')
+            inverse_build=subprocess.run(inverse_cmd,text=True,capture_output=True)
+            if inverse_build.returncode:
+                print(inverse_build.stderr); failed.append(name+'-active-low')
+            else:
+                for extra in ([], ['initial-fault']):
+                    inverse=subprocess.run([str(binary)]+extra,text=True,capture_output=True)
+                    if inverse.returncode:
+                        print(name+': active-low FAIL '+inverse.stderr)
+                        failed.append(name+'-active-low')
+                if name+'-active-low' not in failed:
+                    print(name+': active-low normal/initial-fault PASS')
+sys.exit(bool(failed))

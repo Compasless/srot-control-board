@@ -1,0 +1,88 @@
+#include <functional>
+#include <vector>
+#include <map>
+#include <cassert>
+#include <cstdio>
+#include "comms/command_inbox.h"
+#include "config.h"
+static std::function<void()> preempt;
+class Preferences {
+    bool opened=false;
+public:
+    inline static std::map<std::string,float> stored;
+    bool begin(const char*,bool) { assert(!opened); opened=true; return true; }
+    void end() { assert(opened); opened=false; }
+    float getFloat(const char* k,float fallback) {
+        assert(opened);
+        if (preempt) { auto hook=preempt; preempt=nullptr; hook(); }
+        return stored.count(k) ? stored[k] : fallback;
+    }
+    size_t putFloat(const char* k,float v) { assert(opened); stored[k]=v; return 4; }
+};
+namespace params {
+static float live=0;
+struct Desc { const char* name; const char* nvskey; float* ptr; float def; uint8_t cal_id; };
+static Desc s_table[]={{"A","A",&live,0,0}};
+static constexpr uint8_t CALP_NONE=0;
+static Preferences s_prefs;
+static int indexOf(const char* n) { return !strcmp(n,"A") ? 0 : -1; }
+static bool calSet(uint8_t,float) { assert(false); return false; }
+#include "params_set.inc"
+}
+namespace mav_stream { static unsigned notices=0; void sendStatusText(uint8_t,const char*) { ++notices; } }
+namespace mav_commands {
+static std::vector<uint32_t> handled;
+static uint32_t gcs_stamp=0;
+static bool refill=false;
+static void feedGcsAt(uint32_t t) { gcs_stamp=t; }
+static void handle(const mavlink_message_t& m,uint32_t received) {
+    handled.push_back(received);
+    assert(m.sysid==255 && m.compid==190);
+    if (m.msgid==MAVLINK_MSG_ID_PARAM_SET) {
+        mavlink_param_set_t p; mavlink_msg_param_set_decode(&m,&p);
+        assert(p.target_system==1 && p.target_component==1);
+        bool persisted=false; assert(params::set("A",p.param_value,&persisted) && persisted);
+    }
+    if (refill) assert(command_inbox::push(m,received,command_inbox::Origin::LORA));
+}
+#include "inbox_dispatch.inc"
+}
+int main() {
+    host_millis=100;
+    mavlink_message_t m;
+    mavlink_msg_param_set_pack(255,190,&m,1,1,"A",2.0f,MAV_PARAM_TYPE_REAL32);
+    preempt=[&] {
+        // Simulate LoRa receiving a write while the USB owner's Preferences
+        // session is open. The real enqueue path cannot dispatch or close it.
+        assert(mav_commands::enqueueLoRa(m,host_millis));
+        assert(mav_commands::handled.empty());
+    };
+    bool persisted=false;
+    assert(params::set("A",1.0f,&persisted) && persisted);
+    assert(params::live==1 && Preferences::stored["A"]==1);
+    mav_commands::serviceInbox();
+    assert(params::live==2 && Preferences::stored["A"]==2);
+    assert(mav_commands::handled.size()==1);
+    mav_commands::handled.clear();
+    mavlink_msg_heartbeat_pack(255,190,&m,0,0,0,0,0);
+    for (unsigned i=0;i<command_inbox::CAPACITY;++i)
+        assert(mav_commands::enqueueLoRa(m,host_millis+i));
+    assert(!mav_commands::enqueueLoRa(m,host_millis)); // full: nothing acknowledged/executed
+    host_millis+=10; mav_commands::refill=true;
+    mav_commands::serviceInbox();
+    assert(mav_commands::handled.size()==command_inbox::CAPACITY); // bounded despite refills
+    mav_commands::refill=false; mav_commands::serviceInbox();
+    assert(mav_commands::handled.size()==2*command_inbox::CAPACITY);
+    mav_commands::handled.clear();
+    host_millis=5000; assert(mav_commands::enqueueLoRa(m,4500));
+    mav_commands::serviceInbox(); assert(mav_commands::gcs_stamp==4500);
+    assert(mav_commands::handled[0]==4500); // receive time, not dispatch time
+    mav_commands::handled.clear();
+    assert(mav_commands::enqueueLoRa(m,host_millis-MANUAL_FRESH_MS));
+    mav_commands::serviceInbox();
+    assert(mav_commands::handled.empty() && mav_stream::notices==1);
+    // Unsigned wrap retains the same existing age budget.
+    host_millis=40; assert(mav_commands::enqueueLoRa(m,UINT32_MAX-20));
+    mav_commands::serviceInbox(); assert(mav_commands::handled.size()==1);
+    puts("inbox: no Preferences reentry; full/retry, bounded drain, source IDs and receive-age retained");
+}

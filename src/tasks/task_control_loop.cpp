@@ -33,6 +33,7 @@ struct LoopIn {
     // sensors
     float      roll, pitch, yaw, gx, gy, gz, depth;
     bool       depth_ok;     // Bar30 present AND reporting recently — see readInputs()
+    uint32_t   depth_stamp_ms; // age cached depth even on a later sensor-lock miss
     bool       imu_ok;       // fused attitude fresh (drives the in-flight health warning)
     bool       imu_ever_valid; // has the IMU EVER produced a fix? gates the "lost" warning
                                // so a cold boot (BNO needs seconds) is not reported as a
@@ -54,6 +55,7 @@ struct LoopIn {
     uint32_t   test_expire;
     // motor directions
     int8_t     dir[NUM_THRUSTERS];
+    bool       direction_snapshot_valid;
     // per-thruster RPM (Pico telemetry) — used by MOTOR_TUNE + the safety monitor
     int16_t    rpm[NUM_THRUSTERS];
     // AUTO-mode move command (from Task_MAVLink)
@@ -109,7 +111,8 @@ static void readInputs(LoopIn& in) {
             // driver's health flag AND a recent sample, so a sensor that dies mid-dive is
             // caught too.
             in.depth_ok = s.baro_valid && (s.baro_stamp_ms != 0) &&
-                          (millis() - s.baro_stamp_ms < DEPTH_STALE_MS);
+                          isfinite(s.depth_m) && (millis() - s.baro_stamp_ms < DEPTH_STALE_MS);
+            in.depth_stamp_ms = s.baro_stamp_ms;
             in.imu_ok   = s.imu_valid;
             in.imu_ever_valid = s.imu_ever_valid;
             in.grav_x = s.gravity.x; in.grav_y = s.gravity.y; in.grav_z = s.gravity.z;
@@ -137,12 +140,21 @@ static void readInputs(LoopIn& in) {
         // Effective direction = QGC-editable MOTn_DIR reverse toggle × any
         // direction detected by MOTOR_DETECT calibration.
         StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
-        bool have_cal = lk.ok();
-        for (int i = 0; i < NUM_THRUSTERS; ++i) {
-            int8_t detected = have_cal ? g_state.cal.motor_dir[i] : 1;
-            if (detected == 0) detected = 1;
-            int8_t param_dir = (g_params.mot_dir[i] < 0) ? -1 : 1;
-            in.dir[i] = detected * param_dir;
+        if (lk.ok()) {
+            bool valid = true;
+            int8_t next_dir[NUM_THRUSTERS];
+            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                const int8_t detected = g_state.cal.motor_dir[i];
+                if (detected != -1 && detected != 1) valid = false;
+                const int8_t param_dir = (g_params.mot_dir[i] < 0) ? -1 : 1;
+                next_dir[i] = detected * param_dir;
+            }
+            // Adopt a coherent complete snapshot. On a lock miss retain the
+            // previous one; never replace a calibrated -1 with an invented +1.
+            if (valid) {
+                for (int i = 0; i < NUM_THRUSTERS; ++i) in.dir[i] = next_dir[i];
+            }
+            in.direction_snapshot_valid = valid;
         }
     }
 }
@@ -226,7 +238,8 @@ static void computeDemands(const LoopIn& in, float dt,
             // the movement primitive (which brakes on-board). STYLE spins via the demand directly.
             bool running = false;
             movement::Demand md = movement::update(in.roll, in.pitch, in.yaw,
-                                                   in.gx, in.gy, in.gz, in.depth, in.rpm, dt, running);
+                                                   in.gx, in.gy, in.gz, in.depth, in.rpm, dt, running,
+                                                   in.depth_ok);
             if (md.spin) {
                 roll = md.roll; pitch = md.pitch; yaw = md.yaw; thr = in.sp_throttle;
                 fwd = 0; lat = 0;
@@ -270,7 +283,6 @@ void Task_ControlLoop(void* pv) {
     bool prev_autotune = false;
     bool prev_mtune = false;
     uint32_t prev_mv_seq = 0;        // AUTO move-command edge
-    bool mv_was_active = false;
     float at_depth0 = 0;             // depth captured at autotune start (runaway guard)
     const float dt = CONTROL_LOOP_DT;
     uint32_t stk_cnt = 0;
@@ -279,6 +291,8 @@ void Task_ControlLoop(void* pv) {
 
     for (;;) {
         readInputs(in);
+        in.depth_ok = in.depth_ok && in.depth_stamp_ms != 0 &&
+                      millis()-in.depth_stamp_ms < DEPTH_STALE_MS && isfinite(in.depth);
         if (++stk_cnt >= CONTROL_LOOP_HZ) { stk_cnt = 0; g_stack_hw[2] = uxTaskGetStackHighWaterMark(nullptr); }
 
         // Advance any active calibration routine (it may drive motors via the
@@ -311,9 +325,26 @@ void Task_ControlLoop(void* pv) {
         // armed gate, so a tune/move interrupted by a disarm silently continued and then
         // drove the motors again on the next arm.
         if (!in.armed && prev_armed) {
+            calibration::cancelMotorDetect();
+            // A motor-test/calibration override must not outlive disarm. Clear the
+            // local snapshot even if the shared-state lock is busy; the final
+            // armed gate below independently protects this cycle's output.
+            {
+                StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+                if (lk.ok()) {
+                    g_state.thrusters.test_override = false;
+                    g_state.thrusters.test_motor = -1;
+                    g_state.thrusters.test_throttle = 0;
+                    g_state.thrusters.test_expire_ms = 0;
+                }
+            }
+            in.test_override = false;
+            in.test_motor = -1;
+            in.test_throttle = 0;
+            in.test_expire = 0;
             motor_tune::abort();
             autotune::abort();
-            movement::abort();
+            movement::abort(in.depth, in.depth_ok);
             // STUNT and PATTERN had no abort(), so they kept their phase across a disarm
             // and resumed driving thrusters on the next arm with no new command — e.g. a
             // panic-disarm 200 deg into a 360 deg spin would finish the remaining 160 deg
@@ -377,11 +408,11 @@ void Task_ControlLoop(void* pv) {
             if (lk.ok()) g_state.control.mode = FlightMode::STABILIZE;
         }
 
-        // MOTOR_DETECT finished (the routine cleared itself) -> return to STABILIZE so the
+        // MOTOR_DETECT finished (the routine cleared itself) -> return to MANUAL so the
         // vehicle doesn't sit in a mode whose job is done. prev_mode is still MOTOR_DETECT
         // here, so the leave-mode cleanup below is a no-op and this is the only transition.
         if (in.mode == FlightMode::MOTOR_DETECT && prev_mode == FlightMode::MOTOR_DETECT) {
-            bool detect_running = false;
+            bool detect_running = true; // a lock miss is not proof of completion
             { StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
               if (lk.ok()) detect_running = (g_state.cal.routine == CalRoutine::MOTOR_DETECT); }
             if (!detect_running) {
@@ -451,9 +482,11 @@ void Task_ControlLoop(void* pv) {
             }
             // Leaving MOTOR_DETECT must stop it driving motors.
             if (prev_mode == FlightMode::MOTOR_DETECT && in.mode != FlightMode::MOTOR_DETECT) {
-                StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
-                if (lk.ok() && g_state.cal.routine == CalRoutine::MOTOR_DETECT)
-                    g_state.cal.routine = CalRoutine::NONE;
+                calibration::cancelMotorDetect();
+                in.test_override = false;
+                in.test_motor = -1;
+                in.test_throttle = 0;
+                in.test_expire = 0;
             }
             // Leaving AUTO must END the running move, or it is stranded on IN_PROGRESS for
             // ever and the companion's action hangs. (JETSON_FEEDBACK.md §1 — their highest
@@ -476,7 +509,7 @@ void Task_ControlLoop(void* pv) {
             // loop, after this block has run — so it is caught on the next cycle (2 ms later),
             // by which point computeDemands() has already stopped calling movement::update().
             if (prev_mode == FlightMode::AUTO && in.mode != FlightMode::AUTO) {
-                movement::cancel();
+                movement::cancel(in.depth, in.depth_ok);
             }
             prev_mode = in.mode;
         }
@@ -495,9 +528,23 @@ void Task_ControlLoop(void* pv) {
         // and the companion sequences legs back-to-back deliberately), the doc is corrected to
         // describe what actually happens. See Stage C3 of the L0 plan.
         if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq) {
-            movement::start((movement::Type)in.mv_type, in.mv_primary, in.mv_speed,
-                            in.mv_submode, in.mv_aux, in.mv_timeout, in.yaw, in.depth);
-            prev_mv_seq = in.mv_seq;
+            bool prior_result_saved = true;
+            if (prev_mv_seq != 0 && movement::type() == movement::Type::NONE &&
+                movement::outcome() != MoveOutcome::NONE) {
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
+                prior_result_saved = lk.ok();
+                if (lk.ok()) {
+                    g_state.control.mv_done_seq = prev_mv_seq;
+                    g_state.control.mv_done_outcome = movement::outcome();
+                }
+            }
+            // A new start resets the module's terminal outcome. If its prior
+            // publication missed the lock, retry before consuming the new seq.
+            if (prior_result_saved) {
+                movement::start((movement::Type)in.mv_type, in.mv_primary, in.mv_speed,
+                                in.mv_submode, in.mv_aux, in.mv_timeout, in.yaw, in.depth);
+                prev_mv_seq = in.mv_seq;
+            }
         }
 
         // Tune modes. AUTOTUNE = flight-loop relay tune (ATUNE param also triggers it).
@@ -585,7 +632,7 @@ void Task_ControlLoop(void* pv) {
                                            mt_active ? in.rpm : nullptr, mt_active ? NUM_THRUSTERS : 0, &why,
                                            spinning, depth_ref_valid);
             if (!safe) {
-                autotune::abort(); motor_tune::abort(); movement::abort();
+                autotune::abort(); motor_tune::abort(); movement::abort(in.depth, in.depth_ok);
                 stunt::abort(); pattern::abort();
                 char b[64]; snprintf(b, sizeof(b), "Disarmed: %s", why ? why : "safety abort");
                 mav_stream::queueStatusText(MAV_SEVERITY_ERROR, b);   // -> GCS log + OLED
@@ -791,7 +838,8 @@ void Task_ControlLoop(void* pv) {
         }
 
         // --- Motor test override takes precedence over the mixer. ---
-        bool test_active = in.test_override && (millis() < in.test_expire);
+        bool test_active = armed && in.test_override &&
+                           ((int32_t)(in.test_expire - millis()) > 0);
         if (in.test_override && !test_active) {
             // Motor test keep-alive lapsed (normally: the operator released the button).
             // Clear the override so the motor stops immediately — but do NOT disarm.
@@ -898,6 +946,16 @@ void Task_ControlLoop(void* pv) {
             mixer::toDshot(norm, in.dir, armed, dshot);
         }
 
+        // Disarm dominates every demand producer, including service overrides.
+        // Both backends receive an explicit stop; do not rely on the Pico alone
+        // to suppress a nonzero throttle tagged with armed=false.
+        if (!armed) {
+            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                dshot[i] = DSHOT_DISARMED;
+                norm[i] = 0.0f;
+            }
+        }
+
         // --- Publish thruster demand + loop timestamp. ---
         {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
@@ -920,6 +978,11 @@ void Task_ControlLoop(void* pv) {
                                                         : (norm[i] * (float)in.dir[i]);
                 }
                 g_state.thrusters.armed = armed;
+                g_state.thrusters.output_stamp_ms = millis();
+                ++g_state.thrusters.output_seq;
+                // No first snapshot, or invalid calibration, cannot authorize
+                // output (including armed idle and raw motor-test/tune paths).
+                g_state.thrusters.output_valid = in.direction_snapshot_valid;
             }
         }
         {
@@ -927,14 +990,9 @@ void Task_ControlLoop(void* pv) {
             if (lk.ok()) g_state.control.loop_stamp_ms = millis();
         }
 
-        // Publish movement state for Task_MAVLink (ACK progress/complete + telemetry).
-        //
-        // UNCONDITIONAL, deliberately. This used to be gated on `in.mode == AUTO`, which meant
-        // the one transition the ACK machine most needs to observe — a move ending because
-        // AUTO was taken away — was the one it could never see. The falling edge below is what
-        // latches mv_done_seq, and it has to be reachable from outside AUTO for the cancel()
-        // above to mean anything. Outside AUTO the movement is idle, so this simply publishes
-        // "not active" and the edge fires exactly once.
+        // Publish outside AUTO too, so displacement/cancel is observable. Retain
+        // the explicit terminal outcome until it is copied; an active->idle edge
+        // can be missed entirely when a lock fails during a short operation.
         {
             bool now_active = (movement::type() != movement::Type::NONE);
             StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
@@ -942,11 +1000,11 @@ void Task_ControlLoop(void* pv) {
                 g_state.control.mv_active   = now_active;
                 g_state.control.mv_state    = movement::phase();
                 g_state.control.mv_progress = movement::progress();
-                if (mv_was_active && !now_active) g_state.control.mv_done_seq = prev_mv_seq;  // completed
+                if (!now_active && prev_mv_seq != 0 && movement::outcome() != MoveOutcome::NONE) {
+                    g_state.control.mv_done_seq = prev_mv_seq;
+                    g_state.control.mv_done_outcome = movement::outcome();
+                }
             }
-            // Only advance the edge tracker when the write landed. On a lock miss the state
-            // was not published, so clearing mv_was_active here would drop the completion.
-            if (lk.ok()) mv_was_active = now_active;
         }
 
         vTaskDelayUntil(&last, period);

@@ -26,6 +26,7 @@ namespace mav_stream {
 
 // --- state snapshot (taken under mutexes, then used lock-free) ---------------
 struct Snap {
+    bool    control_valid = false;
     bool    armed = false;
     uint8_t mode = 0;
     float   roll = 0, pitch = 0, yaw = 0, gx = 0, gy = 0, gz = 0;
@@ -34,6 +35,7 @@ struct Snap {
     float   pm1 = 0, pm2 = 0, curr = 0;
     bool    pm1_present = false, pm2_present = false;
     bool    leak = false, kill = false;
+    float   kill_fault = NAN;  // 1 explicit encoder fault, 0 absent, NaN link unknown
     uint8_t mag_acc = 0;        // BNO085 magnetic accuracy 0..3 (published as MAGACC)
     bool    imu_ok = false, depth_ok = false;   // real sensor health for SYS_STATUS
     float   stunt_prog = 0;
@@ -47,6 +49,7 @@ struct Snap {
     uint8_t  mv_type = 0, mv_state = 0, mv_src_sys = 0, mv_src_comp = 0;
     float    mv_progress = 0;
     uint32_t mv_seq = 0, mv_done_seq = 0;
+    MoveOutcome mv_done_outcome = MoveOutcome::NONE;
 };
 
 static void snapshot(Snap& s) {
@@ -63,6 +66,7 @@ static void snapshot(Snap& s) {
             s.pm1 = x.pm1_voltage; s.pm2 = x.pm2_voltage; s.curr = x.curr_a;
             s.pm1_present = x.pm1_present; s.pm2_present = x.pm2_present;
             s.leak = x.leak; s.kill = x.kill_switch;
+            s.kill_fault = x.aux_valid ? (x.kill_encoder_fault ? 1.0f : 0.0f) : NAN;
             s.mag_acc = x.cal_mag;
             s.imu_ok = x.imu_valid;
             s.depth_ok = x.baro_valid && (x.baro_stamp_ms != 0) &&
@@ -72,6 +76,7 @@ static void snapshot(Snap& s) {
     {
         StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
         if (lk.ok()) {
+            s.control_valid = true;
             const ControlState& c = g_state.control;
             s.armed = c.armed;
             s.mode = (uint8_t)c.mode;
@@ -81,6 +86,7 @@ static void snapshot(Snap& s) {
             s.mv_active = c.mv_active; s.mv_type = c.mv_type; s.mv_state = c.mv_state;
             s.mv_progress = c.mv_progress;
             s.mv_seq = c.mv_seq; s.mv_done_seq = c.mv_done_seq;
+            s.mv_done_outcome = c.mv_done_outcome;
             s.mv_src_sys = c.mv_src_sys; s.mv_src_comp = c.mv_src_comp;
         }
     }
@@ -203,6 +209,7 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
 
 // --- individual senders ------------------------------------------------------
 static void sendHeartbeat(const Snap& s) {
+    if (!s.control_valid) return; // a missed snapshot cannot report DISARMED
     mavlink_message_t m;
     // base_mode advertises: we use a custom mode enum, we stabilize, and we accept
     // manual input. SAFETY_ARMED reflects the real arm state.
@@ -338,17 +345,21 @@ static void sendNamed(uint32_t t, const char* name, float v) {
     mav::tx(m);
 }
 
-void sendStatusText(uint8_t severity, const char* text) {
+static bool trySendStatusText(uint8_t severity, const char* text) {
     ui_log::set(text);    // mirror onto the OLED log ticker
     mavlink_message_t m;
     mavlink_msg_statustext_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         severity, text, 0, 0);
-    mav::txReliable(m);   // user-facing messages (arm/cal/reset) shouldn't drop
+    return mav::txReliable(m);
+}
+
+void sendStatusText(uint8_t severity, const char* text) {
+    (void)trySendStatusText(severity, text);
 }
 
 // --- cross-core STATUSTEXT queue ---------------------------------------------
-// The Core-1 control loop must not write UART0 (it would add a third writer to the
-// tx mutex and stall the real-time loop), but it is where auto-disarms and failsafes
+// The Core-1 control loop must not write UART0 (a TX wait would stall the real-time
+// loop), but it is where auto-disarms and failsafes
 // are decided. So it queues the text here and Task_MAVLink drains it below.
 static portMUX_TYPE s_qmux = portMUX_INITIALIZER_UNLOCKED;
 static const uint8_t QCAP = 4;
@@ -406,6 +417,51 @@ static void sendMagReport(bool ok, float ox, float oy, float oz) {
     mav::tx(m);
 }
 
+// Do not rely on observing routine transitions: start+abort can happen between
+// two comms snapshots. Clear each sticky marker only after UART TX accepts it.
+// TX acceptance is not receipt/acknowledgement; clients must fail unconfirmed if
+// either marker is missing. No state mutex is held while waiting for UART space.
+static void sendMotorDetectReport(const MotorDetectReport& report) {
+    if (report.run_id == 0) return;
+    char b[50];
+    if (report.start_pending) {
+        snprintf(b, sizeof(b), "MotorDetect start: %lu", (unsigned long)report.run_id);
+        if (!trySendStatusText(MAV_SEVERITY_INFO, b)) return;
+        StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(3));
+        if (!lk.ok() || g_state.cal.motor_detect.run_id != report.run_id) return;
+        g_state.cal.motor_detect.start_pending = false;
+    }
+    if (!report.terminal_pending) return;
+    const char* result = report.result == CalResult::SUCCESS ? "SUCCESS"
+                       : report.result == CalResult::FAIL ? "FAIL"
+                       : report.result == CalResult::ABORT ? "ABORT" : nullptr;
+    if (!result) return;
+    const uint8_t severity = report.result == CalResult::SUCCESS ? MAV_SEVERITY_INFO
+                           : report.result == CalResult::FAIL ? MAV_SEVERITY_ERROR
+                           : MAV_SEVERITY_WARNING;
+    snprintf(b, sizeof(b), "MotorDetect result: %lu %s valid=%02X",
+             (unsigned long)report.run_id, result, (unsigned)report.valid_mask);
+    if (!trySendStatusText(severity, b)) return;
+    {
+        StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(3));
+        if (!lk.ok() || g_state.cal.motor_detect.run_id != report.run_id) return;
+        g_state.cal.motor_detect.terminal_pending = false;
+    }
+    // Compatibility diagnostics, frozen at completion. Neither line implies
+    // SUCCESS: only the correlated terminal result and full valid mask do.
+    char detected[50] = "MotorDetect:", effective[50] = "MotorDetect eff:";
+    for (int i=0; i<NUM_THRUSTERS; ++i) {
+        char t[4];
+        snprintf(t, sizeof(t), " %c", report.motor_dir[i] < 0 ? '-' : '+');
+        strncat(detected, t, sizeof(detected)-strlen(detected)-1);
+        const int8_t pdir = g_params.mot_dir[i] < 0 ? -1 : 1;
+        snprintf(t, sizeof(t), " %c", report.motor_dir[i]*pdir < 0 ? '-' : '+');
+        strncat(effective, t, sizeof(effective)-strlen(effective)-1);
+    }
+    sendStatusText(MAV_SEVERITY_INFO, detected);
+    sendStatusText(MAV_SEVERITY_INFO, effective);
+}
+
 // Watch the calibration state and emit QGC-facing progress/result messages.
 static void updateCalReports(uint32_t now) {
     static uint8_t s_last_seq = 0;
@@ -415,7 +471,7 @@ static void updateCalReports(uint32_t now) {
     CalResult result = CalResult::NONE;
     uint8_t seq = 0;
     float prog = 0, ox = 0, oy = 0, oz = 0;
-    int8_t mdir[NUM_THRUSTERS];
+    MotorDetectReport motor_detect;
     {
         StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(3));
         if (!lk.ok()) return;
@@ -425,8 +481,10 @@ static void updateCalReports(uint32_t now) {
         seq = g_state.cal.result_seq;
         prog = g_state.cal.progress;
         ox = g_state.cal.mag_offset.x; oy = g_state.cal.mag_offset.y; oz = g_state.cal.mag_offset.z;
-        for (int i = 0; i < NUM_THRUSTERS; ++i) mdir[i] = g_state.cal.motor_dir[i];
+        motor_detect = g_state.cal.motor_detect;
     }
+
+    sendMotorDetectReport(motor_detect);
 
     // Live compass progress while the MAG routine runs.
     if (routine == CalRoutine::MAG && now - s_last_prog >= 200) {
@@ -454,36 +512,9 @@ static void updateCalReports(uint32_t now) {
             case CalRoutine::LEVEL:
                 sendStatusText(MAV_SEVERITY_INFO, "Level calibration complete");
                 break;
-            case CalRoutine::MOTOR_DETECT: {
-                // Show what it decided, so the result is visible without digging through
-                // NVS. NOTE: these multiply with the MOT_n_DIRECTION params — don't also
-                // flip a param for a motor that detect already reversed.
-                // Print DETECTED and EFFECTIVE. Printing only the detected value is how the
-                // 2026-08-07 confusion happened: the log showed "+ + + + - - - -" while
-                // Bondor's Setup tab showed MOT_n_DIRECTION unchanged, and the operator
-                // reasonably read that as the log not being applied. Both were truthful --
-                // detect writes CAL_MDIR and never touches the param -- but the two MULTIPLY,
-                // and neither display showed the product that actually reaches the mixer.
-                char b[96] = "MotorDetect:";
-                for (int i = 0; i < NUM_THRUSTERS; ++i) {
-                    char t[6];
-                    snprintf(t, sizeof(t), " %c", mdir[i] < 0 ? '-' : '+');
-                    strncat(b, t, sizeof(b) - strlen(b) - 1);
-                }
-                sendStatusText(MAV_SEVERITY_INFO, b);
-                // Effective on its OWN line. Both together exceed the 50-char STATUSTEXT
-                // budget, and a truncated direction list is actively misleading.
-                char e[64] = "MotorDetect eff:";
-                for (int i = 0; i < NUM_THRUSTERS; ++i) {
-                    const int8_t pdir = (g_params.mot_dir[i] < 0) ? -1 : 1;
-                    const int8_t eff  = (int8_t)(mdir[i] * pdir);
-                    char t[6];
-                    snprintf(t, sizeof(t), " %c", eff < 0 ? '-' : '+');
-                    strncat(e, t, sizeof(e) - strlen(e) - 1);
-                }
-                sendStatusText(MAV_SEVERITY_INFO, e);
+            case CalRoutine::MOTOR_DETECT:
+                // Reported by the independent sticky slot, not the uint8 edge.
                 break;
-            }
             default:
                 break;
         }
@@ -540,101 +571,73 @@ void sendAutopilotVersion() {
 }
 
 // COMMAND_ACK addressed back to the move's sender (Jetson), carrying progress %.
-static void sendMoveAck(const Snap& s, uint8_t result, uint8_t progress) {
+static bool sendMoveAck(uint8_t sys, uint8_t comp, uint8_t result, uint8_t progress) {
     mavlink_message_t m;
     mavlink_msg_command_ack_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-        MAV_CMD_SROT_MOVE, result, progress, 0, s.mv_src_sys, s.mv_src_comp);
-    mav::txReliable(m);   // ACK/completion must not drop — it drives the ROS action result
+        MAV_CMD_SROT_MOVE, result, progress, 0, sys, comp);
+    return mav::txReliable(m);
 }
 
-// Stream SROT_MOVE feedback: IN_PROGRESS ACKs (~3 Hz) with % + live state via
-// NAMED_VALUE_FLOAT, then one ACCEPTED ACK on completion → the companion's move-action result.
-static void updateMove(const Snap& s, uint32_t now) {
-    static uint32_t s_seq = 0;          // seq currently being tracked (0 = idle)
-    static uint32_t t_ack = 0;
-    static bool     s_seen_active = false;   // the control loop confirmed it started
-    static uint32_t s_track_ms = 0;
-    // Who sent the move we are tracking. Cached because ControlState's mv_src_* is
-    // OVERWRITTEN the instant a preempting command arrives — so by the time we notice the
-    // preemption, the address of the command being cancelled is already gone.
-    static uint8_t  s_src_sys = 0, s_src_comp = 0;
-    static bool     s_resolved = false;   // this seq already got its terminal ACK
+static uint8_t moveResult(MoveOutcome outcome) {
+    switch (outcome) {
+        case MoveOutcome::REACHED: return MAV_RESULT_ACCEPTED;
+        case MoveOutcome::CANCELLED: return MAV_RESULT_CANCELLED;
+        case MoveOutcome::TIMED_OUT:
+        case MoveOutcome::NONE:
+        default: return MAV_RESULT_FAILED;
+    }
+}
 
-    // A new (or preempting) command started → track it, ACK immediately.
-    // Track on the seq change ALONE — do not require mv_active. A short move can start
-    // AND finish before this function next runs (it used to be skipped entirely for the
-    // duration of a parameter download), and mv_active is false again by then. Gating on
-    // it left s_seq at 0, so no terminal ACK was ever sent and the companion's action
-    // waited forever on a result that had already happened.
+// Completion is explicit and sequence-bound. Neither a failed snapshot nor an
+// idle phase implies success. Preserve the chosen result/address across TX retries.
+static void updateMove(const Snap& s, uint32_t now) {
+    if (!s.control_valid) return;
+    static uint32_t s_seq = 0, t_ack = 0, s_track_ms = 0;
+    static bool s_seen_active = false, s_resolved = false;
+    static uint8_t s_src_sys = 0, s_src_comp = 0;
+    static uint8_t s_result = MAV_RESULT_IN_PROGRESS;
+
+    auto terminal = [&]() -> bool {
+        const uint8_t pct = s_result == MAV_RESULT_ACCEPTED ? 100 : 0;
+        if (!sendMoveAck(s_src_sys, s_src_comp, s_result, pct)) return false;
+        sendNamed(now, "MV_STATE", 0); // phase values are unchanged
+        sendNamed(now, "MV_PROG", s_result == MAV_RESULT_ACCEPTED ? 1.0f : 0.0f);
+        s_resolved = true;
+        return true;
+    };
+
     if (s.mv_seq != 0 && s.mv_seq != s_seq) {
-        // PREEMPTION: a move was still being tracked and a new one displaced it. Resolve the
-        // old one before adopting the new, or its action never gets a terminal result and
-        // hangs — the same failure as a lost completion ACK, just triggered by the
-        // documented "a new move preempts the running one" behaviour rather than by timing.
-        //
-        // Report what actually happened. If the control loop had already latched the old
-        // sequence as COMPLETE (mv_done_seq) in the same window the new command arrived, then
-        // it finished and was not cancelled — saying CANCELLED there would be a lie the
-        // companion may well act on.
-        // ...but only if it had NOT already been resolved. A command that already got its
-        // terminal ACK is finished business; ACKing it again as CANCELLED would contradict
-        // the ACCEPTED the companion already acted on.
         if (s_seq != 0 && !s_resolved) {
-            const bool old_completed = (s.mv_done_seq == s_seq);
-            mavlink_message_t m;
-            mavlink_msg_command_ack_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-                MAV_CMD_SROT_MOVE,
-                old_completed ? MAV_RESULT_ACCEPTED : MAV_RESULT_CANCELLED,
-                old_completed ? 100 : 0, 0, s_src_sys, s_src_comp);
-            mav::txReliable(m);
+            if (s_result == MAV_RESULT_IN_PROGRESS) {
+                s_result = s.mv_done_seq == s_seq
+                    ? moveResult(s.mv_done_outcome) : MAV_RESULT_CANCELLED;
+            }
+            if (!terminal()) return; // keep old peer/result until this frame is accepted
         }
         s_seq = s.mv_seq; t_ack = 0; s_seen_active = false; s_track_ms = now;
-        s_resolved = false;
+        s_resolved = false; s_result = MAV_RESULT_IN_PROGRESS;
         s_src_sys = s.mv_src_sys; s_src_comp = s.mv_src_comp;
     }
-    // Nothing to track, or this command is already finished.
-    //
-    // `s_resolved` replaces the old `s_seq = 0` sentinel, which caused an INFINITE terminal-ACK
-    // LOOP: zeroing s_seq made the very next cycle see `mv_seq != s_seq` and re-adopt the SAME
-    // completed command as if it were new, whereupon `mv_done_seq == s_seq` was still true, so
-    // it re-sent the terminal and zeroed s_seq again. Measured on the bench at ~14 Hz,
-    // indefinitely, after every completed move — on a 115200 link shared with all telemetry.
-    // Keeping s_seq means the re-adopt test only fires for a genuinely new sequence.
     if (s_seq == 0 || s_resolved) return;
     if (s.mv_active) s_seen_active = true;
 
-    // Never resolve on "!mv_active" until we have actually SEEN it active: on the first
-    // cycle after a command, mv_active is still false simply because the control loop has
-    // not run yet, and treating that as completion would ACK 100% before the move began.
-    // mv_done_seq is latched by the control loop, so a completion we missed is still
-    // recoverable however late we get here.
-    //
-    // The escape hatch: the command handler forces AUTO, but the control loop REFUSES
-    // AUTO when there is no depth sensor and falls back to STABILIZE. The move then never
-    // starts and nothing would ever resolve it — so fail it explicitly instead of
-    // streaming IN_PROGRESS for ever.
-    if (!s_seen_active && s.mode != (uint8_t)FlightMode::AUTO && (now - s_track_ms) > 500) {
-        sendMoveAck(s, MAV_RESULT_FAILED, 0);
-        sendNamed(now, "MV_STATE", 0);
-        s_resolved = true;
-        return;
+    if (s_result == MAV_RESULT_IN_PROGRESS) {
+        if (s.mv_done_seq == s_seq) {
+            s_result = moveResult(s.mv_done_outcome);
+        } else if (!s_seen_active && s.mode != (uint8_t)FlightMode::AUTO &&
+                   (now-s_track_ms) > 500) {
+            // Existing refused-AUTO escape hatch, now retried on TX failure too.
+            s_result = MAV_RESULT_FAILED;
+        }
     }
-
-    bool done = (s.mv_done_seq == s_seq) || (s_seen_active && !s.mv_active);
-    if (done) {
-        sendMoveAck(s, MAV_RESULT_ACCEPTED, 100);
-        sendNamed(now, "MV_STATE", 0);
-        sendNamed(now, "MV_PROG",  1.0f);
-        s_resolved = true;
-        return;
-    }
-    if (now - t_ack >= 300) {
+    if (s_result != MAV_RESULT_IN_PROGRESS) { terminal(); return; }
+    if (now-t_ack >= 300) {
         t_ack = now;
-        uint8_t prog = (uint8_t)constrain(s.mv_progress * 100.0f, 0.0f, 99.0f);
-        sendMoveAck(s, MAV_RESULT_IN_PROGRESS, prog);
+        const uint8_t pct = (uint8_t)constrain(s.mv_progress*100.0f, 0.0f, 99.0f);
+        sendMoveAck(s_src_sys, s_src_comp, MAV_RESULT_IN_PROGRESS, pct);
         sendNamed(now, "MV_STATE", (float)s.mv_state);
-        sendNamed(now, "MV_PROG",  s.mv_progress);
-        sendNamed(now, "MV_TYPE",  (float)s.mv_type);
+        sendNamed(now, "MV_PROG", s.mv_progress);
+        sendNamed(now, "MV_TYPE", (float)s.mv_type);
     }
 }
 
@@ -844,6 +847,7 @@ void update(uint32_t now) {
             sendNamed(now, "AT_OKPCT", autotune::consensusPct());
         }
         sendNamed(now, "KILL", s.kill ? 1.0f : 0.0f);
+        sendNamed(now, "KILL_FAULT", s.kill_fault);
         sendNamed(now, "CURR", s.curr);
         // Live pilot gain — the gain buttons change this at runtime, so a joystick UI has
         // no other way to know the current value (JS_GAIN_DEFAULT is only the boot value).

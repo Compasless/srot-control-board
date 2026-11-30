@@ -188,7 +188,12 @@
 //   on the Pico). Frees all 8 RMT channels; see shared/thruster_link_proto.h.
 #define THRUSTER_RMT            0
 #define THRUSTER_PICO          1
+#ifndef THRUSTER_BACKEND
 #define THRUSTER_BACKEND       THRUSTER_PICO
+#endif
+#if THRUSTER_BACKEND != THRUSTER_RMT && THRUSTER_BACKEND != THRUSTER_PICO
+#error "THRUSTER_BACKEND must be THRUSTER_RMT or THRUSTER_PICO"
+#endif
 
 // ESP32 <-> Pico 2 link (UART2; pins are freed former-DShot GPIOs, non-strapping).
 #define PIN_PICO_TX            17           // ESP32 UART2 TX -> Pico GP1 (Serial1 RX)
@@ -385,6 +390,9 @@
 #define TASK_DSHOT_PRIO         5
 #define TASK_DSHOT_STACK        4096
 #define TASK_DSHOT_HZ           500         // match the 500 Hz control loop
+// Software age limit at the final output boundary, not a measured physical stop
+// bound. A producer/authority fault latches until a fresh disarmed publication.
+#define CTRL_OUTPUT_MAX_AGE_MS   20
 
 // -----------------------------------------------------------------------------
 // SECTION 7 — DEFAULT TUNING CONSTANTS (NVS fallbacks; live-editable via QGC)
@@ -802,7 +810,15 @@
 // INTERMITTENT unhealthy spell is readable from a recording after the fact, and makes the
 // jitter threshold a parameter (BARO_JIT_MAX) so it can be raised over UDP at the water
 // instead of needing a USB flash mid-session.
-#define SROT_FW_BEHAVIOUR_REV   14
+// Rev 15: explicit correlated MOTOR_DETECT start/result markers (run ID and
+// valid-motor mask); movement reached/timeout/cancel outcomes with sequence-bound
+// terminal ACKs; no heartbeat/result fabricated from a missing control snapshot.
+// Also: encoder-fault power latch/reason, disarmed output gates and cold RMT stop
+// frames, CoB transfer in output units, corrected MS5837 compensation, one command
+// dispatch owner for persistence, requester-addressed mission transfers, and
+// integer/range validation before motor/servo/relay selector casts.
+// See docs/BEHAVIOUR_REV_15.md for compatibility and remaining validation limits.
+#define SROT_FW_BEHAVIOUR_REV   15
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

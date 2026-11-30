@@ -7,9 +7,11 @@
 //  P2's MAVLink layer wraps PARAM_REQUEST_LIST/READ/SET around this table; other
 //  tasks just read the fields of g_params directly.
 //
-//  Concurrency: values are single 32-bit floats written only by the MAVLink task
-//  and read by others — aligned 32-bit access is atomic on ESP32, so reads are
-//  lock-free (a reader may see an old or new value, never a torn one).
+//  Concurrency: Task_MAVLink owns NVS and command-originated writes. Core-1 tune
+//  and sensor paths also change live fields. Readers currently rely on aligned
+//  32-bit hardware accesses; there is no coherent multi-field snapshot or C++
+//  synchronization for the whole Params object. Single NVS ownership does not
+//  make live configuration transactions atomic or isolate flash stalls.
 // =============================================================================
 
 #include <Arduino.h>

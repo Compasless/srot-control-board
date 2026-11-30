@@ -108,6 +108,26 @@ public:
     // Current integrator state (for CoB auto-trim / diagnostics).
     float integral() const { return _integ; }
 
+    // Integral contribution in output units. The raw accumulator is error*time;
+    // handing it to an additive output term without Ki changes the total effort.
+    float integralOutput() const {
+        const float effort = _ki * _integ;
+        return isfinite(effort) ? effort : 0.0f;
+    }
+
+    // Transfer only effort already held by the integrator. Return the signed
+    // output actually removed, including rounding and the stop-at-zero bound.
+    // Zero Ki has no output to transfer and must never be used as a divisor.
+    float bleedIntegralOutput(float amount) {
+        if (!isfinite(amount) || !isfinite(_ki) || _ki == 0.0f ||
+            !isfinite(_integ)) return 0.0f;
+        const float raw = amount / _ki;
+        if (!isfinite(raw) || raw * _integ <= 0.0f) return 0.0f;
+        const float before = _integ;
+        bleedIntegral(raw);
+        return _ki * (before - _integ);
+    }
+
     // Remove `amount` from the integrator, saturating at zero and never changing sign.
     // Used by the CoB auto-trim to actually HAND OVER steady effort to its feedforward
     // trim: it used to only add to the trim while leaving the integrator untouched, so

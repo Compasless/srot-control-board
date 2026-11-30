@@ -46,13 +46,17 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
 // axis: 0=roll,1=pitch,2=yaw. rate_cmd in rad/s. Returns torque (−1..1).
 float rateAxis(int axis, float rate_cmd, float meas_rate, float dt);
 
-// Rate-PID integrator state for one axis (0=roll,1=pitch,2=yaw) — read by the
-// CoB auto-trim to learn the steady bias holding against static buoyancy torque.
+// Raw rate-PID integral for diagnostics (0=roll,1=pitch,2=yaw), in error*time.
 float rateIntegral(int axis);
 
 // Remove `amount` of accumulated rate-PID integrator on one axis (never past zero,
 // never sign-flipping). The CoB auto-trim calls this after moving that effort into its
 // own feedforward trim, so the effort is HANDED OVER rather than counted twice.
 void bleedRateIntegral(int axis, float amount);
+
+// CoB trim transfers normalized output effort, not the raw integral above.
+// The bleed returns the signed amount actually removed, never crossing zero.
+float rateIntegralOutput(int axis);
+float bleedRateIntegralOutput(int axis, float amount);
 
 }  // namespace attitude

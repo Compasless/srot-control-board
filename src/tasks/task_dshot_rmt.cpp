@@ -9,6 +9,9 @@
 #include "tasks.h"
 #include "config.h"
 #include "state_types.h"
+#include "control/output_permission.h"
+#include "comms/mav_stream.h"
+#include "comms/mavlink_bridge.h"
 #if THRUSTER_BACKEND == THRUSTER_PICO
   #include "drivers/thruster_link.h"
   #include "thruster_link_proto.h"   // TL_ST_PRESENT
@@ -35,12 +38,15 @@ void Task_DShot_RMT(void* pv) {
     dshot_out::begin();
 #endif
 
-    // These persist across cycles so a missed state-lock reuses the LAST command instead of
-    // sending nothing — the Pico is request/response, so a skipped send = no telemetry that
-    // cycle, and a run of lock misses would flap the link. Init to a safe stop/disarmed.
+    // A cached command can bridge a short mutex miss, but its producer timestamp
+    // never changes on a read. OutputPermission bounds that reuse in wall time.
     int16_t out[NUM_THRUSTERS] = {0};
     float   nrm[NUM_THRUSTERS] = {0};
-    bool    armed = false, testing = false;
+    bool    demand_armed = false, testing = false;
+    bool    output_valid = false;
+    uint32_t output_stamp_ms = 0;
+    OutputPermission permission(CTRL_OUTPUT_MAX_AGE_MS);
+    bool previous_output_fault = false;
     uint32_t stk_cnt = 0;
     int beep_frames = 0;      // when >0, tag outgoing frames with the beep flag
     bool prev_link = false;   // Pico link edge, for the gap-reason diagnostic
@@ -66,9 +72,31 @@ void Task_DShot_RMT(void* pv) {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
             if (lk.ok()) {   // refresh the cache; on a miss we keep the previous command
                 for (int i = 0; i < NUM_THRUSTERS; ++i) { out[i] = g_state.thrusters.throttle[i]; nrm[i] = g_state.thrusters.norm[i]; }
-                armed = g_state.thrusters.armed;
+                demand_armed = g_state.thrusters.armed;
                 testing = g_state.thrusters.test_override;
+                output_valid = g_state.thrusters.output_valid;
+                output_stamp_ms = g_state.thrusters.output_stamp_ms;
             }
+        }
+
+        // Observe authoritative arming independently of a frozen producer. This
+        // extra lock never waits; a brief miss is bounded by the same age limit.
+        {
+            StateLock lk(g_state.mtx_control, 0);
+            if (lk.ok()) permission.observeAuthority(g_state.control.armed, millis());
+        }
+        const bool armed = permission.allow(output_valid, output_stamp_ms, demand_armed, millis());
+        bool output_fault = permission.faulted();
+        bool backend_refused = false;
+        // Enforce the shared snapshot's armed permission at the final backend
+        // boundary too. An inconsistent/stale nonzero payload tagged disarmed
+        // must never become an RMT frame or a Pico RPM target.
+        if (!armed) {
+            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                out[i] = DSHOT_DISARMED;
+                nrm[i] = 0.0f;
+            }
+            testing = false;
         }
 
 #if THRUSTER_BACKEND == THRUSTER_PICO
@@ -101,9 +129,9 @@ void Task_DShot_RMT(void* pv) {
                 float r = nrm[i] * rpm_full;
                 tgt[i] = (int16_t)constrain(r, -32000.0f, 32000.0f);
             }
-            thruster_link::send(tgt, armed, false, true, beep);
+            thruster_link::send(tgt, armed, output_fault, true, beep);
         } else {
-            thruster_link::send(out, armed, false, false, beep);
+            thruster_link::send(out, armed, output_fault, false, beep);
         }
         // Drain the Pico's telemetry reply and publish RPM/status back to state.
         int16_t rpm[NUM_THRUSTERS];
@@ -213,8 +241,21 @@ void Task_DShot_RMT(void* pv) {
         }
         prev_link = link_now;
 #else
-        dshot_out::write(out);   // cached command on a lock miss
+        backend_refused = !dshot_out::write(out);
+        if (backend_refused) {
+            permission.latchFault();
+            output_fault = true;
+        }
 #endif
+
+        // Attempt the backend command/e-stop before diagnostic queue work.
+        if (output_fault != previous_output_fault) {
+            mav_stream::queueStatusText(output_fault ? MAV_SEVERITY_ERROR : MAV_SEVERITY_INFO,
+                output_fault ? (backend_refused ? "RMT output refused - disarm before re-arm"
+                                               : "Output authority lost - stop requested")
+                             : "Output recovered disarmed - re-arm required");
+            previous_output_fault = output_fault;
+        }
 
         vTaskDelayUntil(&last, period);
     }

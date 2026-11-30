@@ -26,6 +26,9 @@ bool begin();
 
 // Latest values. `kill`/`aux_v` reflect the most recent packet; `fresh` is false
 // once the link has been silent for ESPNOW_STALE_MS (then kill is forced false).
-void poll(bool& kill, float& aux_v, bool& fresh);
+// encoder_fault is true only for the explicit value-2 fault reason. Unknown
+// nonzero codes still assert kill. Both indicators are false on a stale link;
+// callers must use fresh to distinguish absence from a reported clear state.
+void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault);
 
 }  // namespace espnow_link

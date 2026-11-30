@@ -47,6 +47,16 @@ m.wait_heartbeat()                      # vehicle is sysid 1
 `param1` = `1` arm / `0` disarm. Arming runs the pre-arm checks; a rejection comes back as a
 `STATUSTEXT` (`"PreArm: ..."`) and a `COMMAND_ACK` of `MAV_RESULT_FAILED`.
 
+The output-permission proposal adds an independent final software gate: a stalled
+control publication or lost arming authority stops both output backends and
+latches the stop. A resumed armed producer does not restart the motors. Require
+a fresh disarmed publication and authority observation, then a later new arm.
+`Output authority lost - stop requested` and the subsequent disarmed-recovery
+status are operator diagnostics, not an acknowledgement that a physical motor
+has stopped. Host/Bondor should preserve the fault and deliberate recovery path;
+see [OUTPUT_PERMISSION.md](docs/OUTPUT_PERMISSION.md). The software freshness
+limit is not a measured physical stop-time guarantee or a new on-wire identity.
+
 ```python
 m.mav.command_long_send(1,1, mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,0, 1,0,0,0,0,0,0)  # arm
 ```
@@ -164,7 +174,10 @@ srot_move(m, 6)                                      # stop / brake now
 
 ### Feedback contract (drives the ROS Move action)
 
-**Every command reaches exactly one terminal result.**
+The board produces an explicit terminal outcome for each tracked move and retries
+that terminal frame until the UART TX helper accepts it. Link delivery is not
+acknowledged by the receiver. Clients still need a timeout and must treat missing
+confirmation as unknown, rather than successful completion.
 
 > This claim was **false between 2026-07-30 and 2026-08-01** and the companion team found it.
 > A leak / low-battery / GCS-loss failsafe — or any operator mode change — displaced AUTO
@@ -181,14 +194,22 @@ srot_move(m, 6)                                      # stop / brake now
 | Result | Meaning | Action outcome |
 |---|---|---|
 | `ACCEPTED`, progress 100 | Completed normally | **succeed** |
-| `CANCELLED`, progress 0 | **Preempted** — a newer `SROT_MOVE` displaced this one | **abort** (expected; preemption is documented behaviour) |
-| `FAILED`, progress 0 | Could not start. In practice: the board refused AUTO because no depth sensor is fitted, so it fell back to STABILIZE | **abort** and check `STATUSTEXT` |
+| `CANCELLED`, progress 0 | Preempted, explicitly cancelled, disarmed or displaced from AUTO | **abort** |
+| `FAILED`, progress 0 | Timed out, or AUTO was refused and the move could not start | **abort** and check `STATUSTEXT` |
 | `DENIED` (immediate, no `IN_PROGRESS` first) | Rejected at dispatch — bad type code, or **any non-finite parameter** | **reject** |
 
-> ⚠️ **There is a fifth reply, and it is NOT terminal.** `MAV_RESULT_TEMPORARILY_REJECTED` is
-> returned when the board could not take its control mutex in time. The command never started.
-> **Retry it.** A client that treats the four above as exhaustive will wait out its whole
-> deadline on a command that was simply refused in a microsecond.
+`MAV_RESULT_TEMPORARILY_REJECTED` means this admission attempt was refused, for
+example because the control mutex could not be acquired. The command did not
+start; a caller can retry according to its policy. It is not an IN_PROGRESS result.
+
+Behaviour revision 15 binds a terminal outcome to `mv_done_seq`. Idle telemetry or
+a missed state snapshot cannot establish success. DIVE timeout stops advancing the
+old goal and only adopts measured depth when finite and fresh under the existing
+barometer checks. `MV_STATE` phase values and command type numbers are unchanged.
+The internal one-slot command state still cannot preserve an arbitrary burst of
+multiple preemptions between communications snapshots. See
+[`docs/MOVEMENT_RESULTS.md`](docs/MOVEMENT_RESULTS.md) for the precise retry and
+correlation limits.
 
 A tumble / leak / over-angle safety abort disarms and ends the stream.
 
@@ -390,13 +411,13 @@ Everything the firmware dispatches. **Anything not listed returns `MAV_RESULT_UN
 | `COMPONENT_ARM_DISARM` | 400 | p1 1=arm / 0=disarm. Rejection → `STATUSTEXT "PreArm: …"` + `MAV_RESULT_FAILED` |
 | `DO_SET_MODE` | 176 | **p2** = custom_mode (table §3) |
 | **`SROT_MOVE`** | **31000** | the movement verb — §5 |
-| `DO_MOTOR_TEST` | 209 | p1 motor (1-based), p2 throttle type (0 = percent), p3 throttle, p4 timeout s. **Requires ARMED.** Re-send ≥2 Hz as a keep-alive; window 600–3000 ms |
+| `DO_MOTOR_TEST` | 209 | p1 integral motor 1–8, p2 throttle type (0 = percent), p3 throttle, p4 timeout s. **Requires ARMED.** Re-send ≥2 Hz as a keep-alive; window 600–3000 ms |
 | `PREFLIGHT_CALIBRATION` | 241 | p1 gyro · p2 mag · p3 baro · p5 1 = accel 6-point, 2/4 = level |
 | `ACCELCAL_VEHICLE_POS` | 42429 | p1 = 1..6 face, during the 6-point accel cal |
 | `DO_START_MAG_CAL` | 42424 | compass cal |
 | `PREFLIGHT_STORAGE` | 245 | **p1 = 1** save params · **p1 = 2** factory reset (params **and** learned motor directions) |
-| `DO_SET_SERVO` | 183 | p1 channel (1-based), p2 µs — PCA9685 |
-| `DO_SET_RELAY` | 181 | p1 relay instance (0-based), p2 1/0. **Reaches PCA channels 9–16 only** (instance → `PCA_RELAY_BASE_CH + n`). To drive a switch channel in the 1–8 range use `DO_SET_SERVO` — on a `SERVOn_ROLE = 2` channel its pulse width is a level, **≥ 1500 µs = ON**. |
+| `DO_SET_SERVO` | 183 | p1 integral channel 1–16, p2 µs — PCA9685 |
+| `DO_SET_RELAY` | 181 | p1 integral relay instance 0–7, p2 1/0. **Reaches PCA channels 9–16 only** (instance → `PCA_RELAY_BASE_CH + n`). To drive a switch channel in the 1–8 range use `DO_SET_SERVO` — on a `SERVOn_ROLE = 2` channel its pulse width is a level, **≥ 1500 µs = ON**. |
 | `USER_1/2/3` | 31010-31012 | yaw / pitch / roll spin (stunt) |
 | `USER_4` | 31013 | pattern |
 | `USER_5` | 31014 | autotune start |
@@ -412,6 +433,29 @@ Everything the firmware dispatches. **Anything not listed returns `MAV_RESULT_UN
 `COMMAND_INT` maps `x`/`y`/`z` → p5/p6/p7, so an INT-encoded `SROT_MOVE` works (timeout lands in `x`
 as an integer).
 
+Revision 15 rejects fractional, non-finite and out-of-range motor/servo/relay
+selectors before converting them to integers. It does not round or truncate a
+selector to a different actuator.
+
+### Revision 15 result and transport additions
+
+- MOTOR_DETECT reports `MotorDetect start: <run_id>` followed by
+  `MotorDetect result: <run_id> <SUCCESS|FAIL|ABORT> valid=<HH>`. A successful run
+  requires matching markers, `SUCCESS valid=FF`, and a later confirmed
+  MANUAL/DISARMED state. Old firmware's direction lists cannot confirm success.
+  See [`docs/MOTOR_DETECT_RESULTS.md`](docs/MOTOR_DETECT_RESULTS.md).
+- `KILL_FAULT` is 1 for a fresh second-board encoder-fault reason, 0 for a fresh
+  packet without that reason, and NaN when the auxiliary link is invalid. Existing
+  `KILL` Boolean meaning is unchanged. See
+  [`docs/SECOND_BOARD_FAULTS.md`](docs/SECOND_BOARD_FAULTS.md).
+- Mission upload requests and all mission replies target the actual requester's
+  MAVLink system/component. Items from a different upload peer cannot advance
+  the active upload. Mission execution remains unimplemented (upstream #38).
+- LoRa messages enter a bounded queue and dispatch only on Task_MAVLink. Full or
+  expired requests are not acknowledged as accepted. Their original receive time
+  is retained; waiting in the queue does not refresh pilot/link liveness. See
+  [`docs/COMMAND_DISPATCH.md`](docs/COMMAND_DISPATCH.md).
+
 ### Things that will bite you
 - **A re-sent `SROT_MOVE` re-runs.** Start is edge-triggered on `mv_seq`, which increments per
   accepted command — there is no idempotency key. Send once and track the ACK.
@@ -423,7 +467,8 @@ as an integer).
 - `MV_STATE` / `mv_active` are published **unconditionally**, not only in AUTO. That is
   deliberate: the transition an ACK most needs to observe is a move ending *because AUTO was
   taken away*, and gating the publish on AUTO made exactly that case invisible.
-- On completion `MV_TYPE` is **not** re-sent; you get `MV_STATE = 0` and `MV_PROG = 1.0`.
+- On completion `MV_TYPE` is **not** re-sent; you get `MV_STATE = 0` and
+  `MV_PROG = 1.0` for success, or 0 for failure/cancellation.
 - Autotune and motor-tune now **require ARMED**, and **disarming aborts them** (as does leaving the
   mode). Motor test no longer auto-disarms when you stop sending the keep-alive.
 - **Absolute `TURN` (`p4 = 1`) needs `MAG_YAW_REF = 1`.** Without it, yaw has no earth reference,

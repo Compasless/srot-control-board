@@ -43,7 +43,9 @@
 #define ENABLE_DEBUG            1
 // The MOSFET drives thruster power. If your wiring is inverted (HIGH = cut), flip
 // this: the packet's thruster_kill must mean "power is CUT" whichever way the FET goes.
+#ifndef SECOND_KILL_ACTIVE_LOW
 #define SECOND_KILL_ACTIVE_LOW  0
+#endif
 // Must match the control board's ESPNOW_CHANNEL.
 #define ESPNOW_CHANNEL          1
 
@@ -63,6 +65,19 @@ static float on_angle_deg  = 240.0f, off_angle_deg  = 330.0f;
 static float on_angle_deg2 =  60.0f, off_angle_deg2 = 120.0f;
 static int   on_angle_raw, off_angle_raw, on_angle_raw2, off_angle_raw2;
 static bool  actual_output_state = false;
+// A read fault cuts power immediately. Recovery alone cannot restore power:
+// the operator must first reach a valid OFF zone beyond the existing deadband.
+static bool  encoder_fault_latched = false;
+
+static void setPower(bool on) {
+    actual_output_state = on;  // logical power state, independent of gate polarity
+    digitalWrite(SWITCH_PIN, (on != (bool)SECOND_KILL_ACTIVE_LOW) ? HIGH : LOW);
+}
+
+static void encoderFault() {
+    encoder_fault_latched = true;
+    setPower(false);
+}
 
 // --- Voltage -----------------------------------------------------------------
 // Calibrated volts per ADC count for this board's divider. Same constant the control
@@ -112,13 +127,8 @@ static void espnowSend() {
     if (!espnow_up) return;
     espnow_from_second_t pkt;
     pkt.magic = ESPNOW_MSG_MAGIC;
-    // "kill" = thruster power is CUT. actual_output_state is the MOSFET gate level, so
-    // kill is its logical inverse (or the same, on inverted wiring).
-#if SECOND_KILL_ACTIVE_LOW
-    pkt.thruster_kill = actual_output_state ? 1 : 0;
-#else
-    pkt.thruster_kill = actual_output_state ? 0 : 1;
-#endif
+    pkt.thruster_kill = encoder_fault_latched ? ESPNOW_KILL_ENCODER_FAULT
+        : (actual_output_state ? ESPNOW_KILL_CLEAR : ESPNOW_KILL_PHYSICAL);
     pkt.aux_voltage = local_thruster_voltage;
     esp_now_send(BROADCAST, (const uint8_t*)&pkt, sizeof(pkt));
 }
@@ -138,10 +148,11 @@ static int angularDifference(int a, int b) {
 static int readRawAngle() {
     Wire.beginTransmission(AS5600_ADDR);
     Wire.write(RAW_ANGLE_REG);
-    Wire.endTransmission(false);
-    Wire.requestFrom(AS5600_ADDR, 2);
-    if (Wire.available() == 2) return (Wire.read() << 8) | Wire.read();
-    return -1;   // no encoder / bus fault
+    if (Wire.endTransmission(false) != 0) return -1;
+    if (Wire.requestFrom(AS5600_ADDR, 2) != 2 || Wire.available() != 2) return -1;
+    const int hi = Wire.read(), lo = Wire.read();
+    if (hi < 0 || hi > 0x0F || lo < 0 || lo > 0xFF) return -1;
+    return (hi << 8) | lo;   // raw angle is an unsigned 12-bit register
 }
 
 // =============================================================================
@@ -154,7 +165,7 @@ void setup() {
     // Default to thrusters OFF until the encoder says otherwise — a boot with an
     // unreadable encoder must not energise them.
     pinMode(SWITCH_PIN, OUTPUT);
-    digitalWrite(SWITCH_PIN, LOW);
+    setPower(false);
 
     Wire.begin(AS5600_SDA, AS5600_SCL);
     Wire.setClock(400000);
@@ -182,10 +193,9 @@ void setup() {
     // on a brown-out recovery instead of waiting for the knob to be moved.
     int initial = readRawAngle();
     if (initial != -1) {
-        actual_output_state = isAngleInOnZone(initial, on_angle_raw,  off_angle_raw) ||
-                              isAngleInOnZone(initial, on_angle_raw2, off_angle_raw2);
-        digitalWrite(SWITCH_PIN, actual_output_state ? HIGH : LOW);
-    }
+        setPower(isAngleInOnZone(initial, on_angle_raw, off_angle_raw) ||
+                 isAngleInOnZone(initial, on_angle_raw2, off_angle_raw2));
+    } else encoderFault();
 }
 
 void loop() {
@@ -208,14 +218,17 @@ void loop() {
                                angularDifference(raw, off_angle_raw2)));
         bool past_deadband = (min_dist > HYSTERESIS_RAW);
 
-        if (!actual_output_state && in_on && past_deadband) {
-            actual_output_state = true;
-            digitalWrite(SWITCH_PIN, HIGH);
+        if (encoder_fault_latched) {
+            // Do not restore power just because a disconnected encoder returns
+            // an ON angle again. A deliberate OFF observation resets the latch.
+            if (!in_on && past_deadband) encoder_fault_latched = false;
+            setPower(false);
+        } else if (!actual_output_state && in_on && past_deadband) {
+            setPower(true);
         } else if (actual_output_state && !in_on && past_deadband) {
-            actual_output_state = false;
-            digitalWrite(SWITCH_PIN, LOW);
+            setPower(false);
         }
-    }
+    } else encoderFault();
 
     // 2. Thruster-pack voltage: oversample at 20 Hz, average every 500 ms. The ESP32
     //    ADC is noisy enough that a single read wanders by tenths of a volt.
@@ -251,6 +264,7 @@ void loop() {
         Serial.print(" | tx ");  Serial.print(tx_ok);
         Serial.print(" fail ");  Serial.print(tx_fail);
         if (raw == -1) Serial.print(" | AS5600 NOT READ");
+        if (encoder_fault_latched) Serial.print(" | encoder fault: turn OFF to reset");
         Serial.println();
     }
 #endif

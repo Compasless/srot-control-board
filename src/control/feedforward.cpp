@@ -65,21 +65,32 @@ void apply(float& roll, float& pitch, float& yaw, float& throttle,
     //    the error reverses, so the same charge was re-transferred every cycle and the
     //    trim ramped straight to its clamp (at leak 0.002 x 500 Hz that is under a second),
     //    after which the PID had to fight its own trim. Bleeding the transferred amount out
-    //    of the integrator makes the total effort conserved, which is what the design
-    //    always claimed to do.
+    //    of the integrator makes the total effort conserved. Transfer Ki*I in output
+    //    units; raw I alone over-transfers for Ki<1 and under-transfers for Ki>1.
     if (angle_hold && g_params.trim_en > 0.5f && learn) {
         const float leak = g_params.trim_leak;
         const float mx   = g_params.trim_max;
-        auto shift = [&](float& trim, float integ) -> float {
-            const float want = leak * integ;
-            const float before = trim;
-            trim = constrain(trim + want, -mx, mx);
-            return trim - before;      // what the clamp actually accepted
+        auto wanted = [&](float trim, float effort) -> float {
+            if (!isfinite(leak) || !isfinite(mx) || leak <= 0.0f || mx < 0.0f)
+                return 0.0f;
+            return constrain(trim + leak * effort, -mx, mx) - trim;
         };
-        attitude::bleedRateIntegral(0, shift(s_trim_roll,  attitude::rateIntegral(0)));
-        attitude::bleedRateIntegral(1, shift(s_trim_pitch, attitude::rateIntegral(1)));
-        if (depth_mode)
-            depth::bleedIntegral(shift(s_trim_thr, depth::integral()));
+        const float roll_shift = attitude::bleedRateIntegralOutput(
+            0, wanted(s_trim_roll, attitude::rateIntegralOutput(0)));
+        const float pitch_shift = attitude::bleedRateIntegralOutput(
+            1, wanted(s_trim_pitch, attitude::rateIntegralOutput(1)));
+        s_trim_roll += roll_shift;
+        s_trim_pitch += pitch_shift;
+        // The caller computed this cycle's PID output before the transfer. Remove
+        // the same effort from that output before adding the updated trim below.
+        roll -= roll_shift;
+        pitch -= pitch_shift;
+        if (depth_mode) {
+            const float thr_shift = depth::bleedIntegralOutput(
+                wanted(s_trim_thr, depth::integralOutput()));
+            s_trim_thr += thr_shift;
+            throttle -= thr_shift;
+        }
     }
     roll     += s_trim_roll;
     pitch    += s_trim_pitch;
