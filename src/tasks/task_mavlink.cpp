@@ -18,17 +18,12 @@
 // Reset reason captured in main.cpp setup().
 extern const char* g_reset_reason;
 
-void Task_MAVLink(void* pv) {
-    const TickType_t period = pdMS_TO_TICKS(1000 / TASK_MAVLINK_HZ);
-    TickType_t last = xTaskGetTickCount();
-
-    // Emit a HEARTBEAT immediately so QGC detects the vehicle right after the
-    // USB-DTR reset, then announce the SROT identity + the reset reason (this is
-    // the key diagnostic: a "RST: TASK_WDT/BROWNOUT/PANIC" arriving on every
-    // reconnect proves the board is rebooting, and says why).
-    mav_stream::sendHeartbeatNow();
-    mav_stream::sendBootIdentity();
-    mav_stream::sendAutopilotVersion();
+// The boot announcements: the reset reason first, then every notice that changes how the
+// vehicle behaves (a defaults reset, an NVS reformat, the calibration state, the
+// migrations). Sent once at boot and again on MAV_CMD_REQUEST_MESSAGE(STATUSTEXT), because
+// a companion that connects after boot, on any link without the USB auto-reset, otherwise
+// never learns that its parameters were reset. Both callers run on this task.
+void announceBoot() {
     {
         char rst[40];
         snprintf(rst, sizeof(rst), "RST: %s", g_reset_reason);
@@ -140,6 +135,20 @@ void Task_MAVLink(void* pv) {
                                    "PM2_SRC=1 has no 2nd ADC - using ESP-NOW; set it to 2");
     }
 
+}
+
+void Task_MAVLink(void* pv) {
+    const TickType_t period = pdMS_TO_TICKS(1000 / TASK_MAVLINK_HZ);
+    TickType_t last = xTaskGetTickCount();
+
+    // Emit a HEARTBEAT immediately so QGC detects the vehicle right after the
+    // USB-DTR reset, then announce the SROT identity + the reset reason (this is
+    // the key diagnostic: a "RST: TASK_WDT/BROWNOUT/PANIC" arriving on every
+    // reconnect proves the board is rebooting, and says why).
+    mav_stream::sendHeartbeatNow();
+    mav_stream::sendBootIdentity();
+    mav_stream::sendAutopilotVersion();
+    announceBoot();
     for (;;) {
         // Bound USB dispatch per pass so a continuous RX stream cannot starve
         // the LoRa inbox, reporting or housekeeping on this single owner.
