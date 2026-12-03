@@ -15,10 +15,14 @@ static uint32_t s_stamp_ms = 0;
 
 void latch(uint32_t digits, uint16_t nonce, uint32_t now_ms) {
     portENTER_CRITICAL(&s_mux);
-    s_digits = digits;
-    s_nonce = nonce;
-    s_stamp_ms = now_ms;
-    s_have = true;
+    // A retransmission after a lost ACK is the same order. Refreshing its stamp
+    // would make a pre-mission order appear to belong to a later mission.
+    if (!s_have || s_digits != digits || s_nonce != nonce) {
+        s_digits = digits;
+        s_nonce = nonce;
+        s_stamp_ms = now_ms;
+        s_have = true;
+    }
     portEXIT_CRITICAL(&s_mux);
 }
 

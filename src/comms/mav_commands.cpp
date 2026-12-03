@@ -650,7 +650,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                 return MAV_RESULT_DENIED;
             }
             const uint16_t nonce = (uint16_t)p[6];
-            flare_order::latch(digits, nonce, millis());
+            flare_order::latch(digits, nonce, s_received_ms);
             char buf[50];
             snprintf(buf, sizeof(buf), "FLARE ORDER %lu nonce %u", (unsigned long)digits, nonce);
             mav_stream::sendStatusText(MAV_SEVERITY_NOTICE, buf);

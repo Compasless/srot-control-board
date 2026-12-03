@@ -480,6 +480,28 @@ selector to a different actuator.
   is retained; waiting in the queue does not refresh pilot/link liveness. See
   [`docs/COMMAND_DISPATCH.md`](docs/COMMAND_DISPATCH.md).
 
+### Flare order receive time and retries
+
+`MAV_CMD_SROT_FLARE_ORDER` (31020) accepts 1 to 4 distinct colour codes in
+param1 through param4 (integers 1 through 9, followed only by zero padding),
+and an integer nonce from 0 through 65535 in param7. The host defines the
+colour table. The command stores the order in RAM and actuates nothing.
+
+An identical order and nonce may be retried after an ACK is lost. It is
+acknowledged again but keeps the time of its **first receipt**, including when
+the command waited in the LoRa inbox. `FLARE_AGE` therefore cannot become zero
+again merely because the same command was retried. A new nonce or changed
+order replaces the latch. The host must use a new nonce for a new run, even
+when its colour sequence is unchanged.
+
+`FLARE_ORD`, `FLARE_NON` and `FLARE_AGE` are separate named-value messages from
+one telemetry snapshot. Consumers must join the common board timestamp before
+combining them and must age that observation rather than restarting its age on
+each read. An ACK contains no nonce and cannot by itself correlate a particular
+order. These checks do not provide authentication or prevent a different old
+nonce from replacing a newer latch; a run-scoped protocol would be needed for
+that guarantee. The Mongla companion's order admission is a separate boundary.
+
 ### Things that will bite you
 - **A re-sent `SROT_MOVE` re-runs.** Start is edge-triggered on `mv_seq`, which increments per
   accepted command — there is no idempotency key. Send once and track the ACK.
