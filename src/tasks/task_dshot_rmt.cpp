@@ -10,8 +10,15 @@
 #include "config.h"
 #include "state_types.h"
 #include "control/output_permission.h"
+
 #include "comms/mav_stream.h"
 #include "comms/mavlink_bridge.h"
+
+// How long the output task waits for mtx_control to observe arming. Two ticks covers one
+// full time slice of an equal-priority holder (Task_ControlLoop) and stays well inside the
+// output age limit, so a frozen holder still faults on time.
+static constexpr TickType_t AUTHORITY_LOCK_WAIT_TICKS = 2;
+
 #if THRUSTER_BACKEND == THRUSTER_PICO
   #include "drivers/thruster_link.h"
   #include "thruster_link_proto.h"   // TL_ST_PRESENT
@@ -79,10 +86,16 @@ void Task_DShot_RMT(void* pv) {
             }
         }
 
-        // Observe authoritative arming independently of a frozen producer. This
-        // extra lock never waits; a brief miss is bounded by the same age limit.
+        // Observe authoritative arming independently of a frozen producer.
+        //
+        // The wait is bounded, never zero. Task_ControlLoop holds this mutex for
+        // microseconds, but it runs on this core at this priority, so a time slice can end
+        // inside its hold. A zero-wait try then misses; in AUTO the two tasks phase-locked
+        // and every try missed for 21-40 ms, past the age limit, so entering AUTO armed
+        // latched an output fault and every SROT_MOVE was refused. Waiting lets the holder
+        // finish its hold. A frozen holder still times out, and the age limit catches it.
         {
-            StateLock lk(g_state.mtx_control, 0);
+            StateLock lk(g_state.mtx_control, AUTHORITY_LOCK_WAIT_TICKS);
             if (lk.ok()) permission.observeAuthority(g_state.control.armed, millis());
         }
         const bool armed = permission.allow(output_valid, output_stamp_ms, demand_armed, millis());
@@ -250,9 +263,16 @@ void Task_DShot_RMT(void* pv) {
 
         // Attempt the backend command/e-stop before diagnostic queue work.
         if (output_fault != previous_output_fault) {
+            // The cause and both ages fit STATUSTEXT's 50 characters, so a stop on the
+            // bench says which input went stale instead of only that one did.
+            char why[50];
+            snprintf(why, sizeof(why), "Output authority lost w%u d%lu a%lu",
+                     (unsigned)permission.faultWhy(),
+                     (unsigned long)permission.faultDemandAgeMs(),
+                     (unsigned long)permission.faultAuthorityAgeMs());
             mav_stream::queueStatusText(output_fault ? MAV_SEVERITY_ERROR : MAV_SEVERITY_INFO,
                 output_fault ? (backend_refused ? "RMT output refused - disarm before re-arm"
-                                               : "Output authority lost - stop requested")
+                                               : why)
                              : "Output recovered disarmed - re-arm required");
             previous_output_fault = output_fault;
         }

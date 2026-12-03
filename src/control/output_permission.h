@@ -34,8 +34,17 @@ public:
         }
 
         if (!demand_fresh || !authority_fresh || (demand_armed && !authority_armed_)) {
-            if (demand_armed || previously_allowed_)
+            if (demand_armed || previously_allowed_) {
+                // Record why, once per fault, so the stop message can name the cause.
+                if (!faulted_) {
+                    fault_why_ = (uint8_t)((!published ? 1 : 0) | (!demand_fresh ? 2 : 0) |
+                                           (!authority_fresh ? 4 : 0) |
+                                           (demand_armed && !authority_armed_ ? 8 : 0));
+                    fault_demand_age_ms_ = now_ms - published_ms;
+                    fault_authority_age_ms_ = authority_valid_ ? now_ms - authority_ms_ : 0xFFFFFFFFu;
+                }
                 markFault();
+            }
             previously_allowed_ = false;
             return false;
         }
@@ -45,7 +54,12 @@ public:
     }
 
     bool faulted() const { return faulted_; }
-    void latchFault() { markFault(); }
+    void latchFault() { if (!faulted_) fault_why_ = 16; markFault(); }
+    // Why the latched fault fired: 1 unpublished, 2 demand stale, 4 authority stale,
+    // 8 armed demand under a disarmed authority, 16 backend refusal; 0 before any fault.
+    uint8_t faultWhy() const { return fault_why_; }
+    uint32_t faultDemandAgeMs() const { return fault_demand_age_ms_; }
+    uint32_t faultAuthorityAgeMs() const { return fault_authority_age_ms_; }
 
 private:
     void markFault() {
@@ -62,4 +76,7 @@ private:
     bool authority_armed_ = false;
     bool previously_allowed_ = false;
     bool faulted_ = false;
+    uint8_t fault_why_ = 0;
+    uint32_t fault_demand_age_ms_ = 0;
+    uint32_t fault_authority_age_ms_ = 0;
 };

@@ -11,7 +11,7 @@ parser.add_argument("--source", type=Path, default=HERE.parents[1])
 args = parser.parse_args()
 root = args.source.resolve()
 scenarios = ("normal", "disarmed", "unpublished", "frozen", "thruster_mutex",
-             "authority_mutex", "authoritative_disarm", "scheduler_gap", "recover", "rollover")
+             "authority_mutex", "authority_sliced", "authoritative_disarm", "scheduler_gap", "recover", "rollover")
 with tempfile.TemporaryDirectory(prefix="hengla-output-permission-") as directory:
     for backend in ("THRUSTER_PICO", "THRUSTER_RMT"):
         binary = Path(directory) / backend

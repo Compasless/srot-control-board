@@ -44,10 +44,18 @@ void vTaskDelayUntil(TickType_t* previous, TickType_t n) {
         host_millis = *previous;
     }
     if (elapsed() > 200) throw std::runtime_error("end deterministic schedule");
-    if (scenario == "normal" || scenario == "rollover" || scenario == "authority_mutex")
+    if (scenario == "normal" || scenario == "rollover" || scenario == "authority_mutex" ||
+        scenario == "authority_sliced")
         publish(true);
     if (scenario == "thruster_mutex") g_state.mtx_thrusters->held = true;
     if (scenario == "authority_mutex") g_state.mtx_control->held = true;
+    // The board, 2026-12-03: entering AUTO armed, Task_ControlLoop held mtx_control at
+    // every output execution for 21-40 ms. A fresh producer and an armed authority must
+    // keep output; the zero-wait observation faulted here and refused every SROT_MOVE.
+    if (scenario == "authority_sliced") {
+        g_state.mtx_control->held = true;
+        g_state.mtx_control->sliced = true;
+    }
     if (scenario == "authoritative_disarm") {
         // A still-running producer retains old armed input. It does not gain
         // permission from publishing new data; authoritative disarm dominates.
@@ -161,7 +169,8 @@ int main(int argc, char** argv) {
     for (const auto& f : frames) {
         active_count += f.active;
         if (!f.active && first_stop == UINT32_MAX) first_stop = f.elapsed;
-        if (scenario == "normal" || scenario == "rollover") assert(f.active);
+        if (scenario == "normal" || scenario == "rollover" || scenario == "authority_sliced")
+            assert(f.active);
         else if (scenario == "disarmed" || scenario == "unpublished") assert(!f.active);
         else if (scenario == "recover")
             assert(f.active == (f.elapsed <= CTRL_OUTPUT_MAX_AGE_MS || f.elapsed >= 160));
@@ -176,6 +185,7 @@ int main(int argc, char** argv) {
     if (scenario == "frozen" || scenario == "thruster_mutex" || scenario == "authority_mutex")
         assert(first_stop == 22 && active_count == 11 && fault_messages == 1);
     if (scenario == "scheduler_gap") assert(first_stop == 200 && fault_messages == 1);
+    if (scenario == "authority_sliced") assert(fault_messages == 0 && active_count == frames.size());
     if (scenario == "recover") assert(fault_messages == 1 && recovery_messages == 1);
     if (scenario == "rmt_busy") assert(fault_messages == 1 && recovery_messages == 1);
     printf("scenario=%s backend=%s frames=%zu active=%u first_stop_simulated_ms=%u PASS\n",
