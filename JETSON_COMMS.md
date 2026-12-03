@@ -475,7 +475,13 @@ selector to a different actuator.
 - Mission upload requests and all mission replies target the actual requester's
   MAVLink system/component. Items from a different upload peer cannot advance
   the active upload. Mission execution remains unimplemented (upstream #38).
-- LoRa messages enter a bounded queue and dispatch only on Task_MAVLink. Full or
+- LoRa v2 uses 125 ms half-duplex slots on the existing 433 MHz / 250 kHz / SF7 / 4:5
+  profile. The ground bridge and vehicle must run matching v2 firmware. The link
+  acknowledges radio admission separately from terminal `COMMAND_ACK`. Slower ESC and
+  power data run every fourth slot and bounded LoRa reply fragments share other slots.
+  The Jetson USB MAVLink contract is unchanged.
+- LoRa messages enter a bounded queue and dispatch only on Task_MAVLink. DISARM has a
+  reserved entry and cancels earlier pending actuation. Full or
   expired requests are not acknowledged as accepted. Their original receive time
   is retained; waiting in the queue does not refresh pilot/link liveness. See
   [`docs/COMMAND_DISPATCH.md`](docs/COMMAND_DISPATCH.md).

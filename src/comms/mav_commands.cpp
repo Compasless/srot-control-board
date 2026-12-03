@@ -889,8 +889,15 @@ static void serviceInbox() {
     // manual intent or turn an old heartbeat into fresh link evidence. Reuse the
     // existing full-authority pilot freshness budget; add no physical timeout.
     for (uint8_t n=0; n<command_inbox::CAPACITY && command_inbox::pop(entry); ++n) {
-        if (millis()-entry.received_ms >= MANUAL_FRESH_MS) {
-            expired = true;
+        const bool stale = millis() - entry.received_ms >= MANUAL_FRESH_MS;
+        if (stale || entry.cancelled) {
+            const auto& msg = entry.message;
+            const uint8_t result = entry.cancelled ? MAV_RESULT_CANCELLED : MAV_RESULT_TEMPORARILY_REJECTED;
+            if (msg.msgid == MAVLINK_MSG_ID_COMMAND_LONG)
+                ackCommand(mavlink_msg_command_long_get_command(&msg), result);
+            else if (msg.msgid == MAVLINK_MSG_ID_COMMAND_INT)
+                ackCommand(mavlink_msg_command_int_get_command(&msg), result);
+            expired |= stale;
             continue;
         }
         if (entry.origin == command_inbox::Origin::LORA) feedGcsAt(entry.received_ms);

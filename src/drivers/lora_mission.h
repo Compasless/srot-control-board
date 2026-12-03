@@ -25,17 +25,11 @@ bool begin(SPIClass* spi);
 // Poll for incoming chunks; call frequently. Assembles + ACKs.
 void poll();
 
-// Transmit one black-box telemetry frame (blocking ~tens of ms; call rate-limited).
-// No-op if the radio isn't up. Returns to RX after sending.
-void sendTelemetry(const LoraTelem& t);
+// Start asynchronous TX. poll() switches back to continuous RX after TX done.
+bool sendRaw(const uint8_t* buf, uint16_t len);
+bool transmitting();
 
-// Transmit a raw byte frame over LoRa (used to relay whole MAVLink frames downlink —
-// PARAM_VALUE/ACK/STATUSTEXT — so config works over the radio). Blocking; no-op if down.
-void sendRaw(const uint8_t* buf, uint16_t len);
-
-// Register a handler for received MAVLink-uplink packets (raw v2 frame bytes, first
-// byte 0xFD). The control board feeds these into its MAVLink parser + command dispatch.
-void setUplinkHandler(void (*cb)(const uint8_t* buf, int len));
+void setUplinkHandler(void (*cb)(const uint8_t* buf, int len, float snr));
 
 bool     missionReady();
 uint16_t waypointCount();

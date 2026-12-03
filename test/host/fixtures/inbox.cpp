@@ -34,6 +34,11 @@ namespace mav_commands {
 static std::vector<uint32_t> handled;
 static uint32_t gcs_stamp=0;
 static bool refill=false;
+static std::vector<uint16_t> cancelled;
+static void ackCommand(uint16_t command,uint8_t result) {
+    assert(result == MAV_RESULT_CANCELLED);
+    cancelled.push_back(command);
+}
 static void feedGcsAt(uint32_t t) { gcs_stamp=t; }
 static void handle(const mavlink_message_t& m,uint32_t received) {
     handled.push_back(received);
@@ -84,5 +89,20 @@ int main() {
     // Unsigned wrap retains the same existing age budget.
     host_millis=40; assert(mav_commands::enqueueLoRa(m,UINT32_MAX-20));
     mav_commands::serviceInbox(); assert(mav_commands::handled.size()==1);
+    mav_commands::handled.clear();
+    for (unsigned i=0;i<command_inbox::CAPACITY;++i)
+        assert(mav_commands::enqueueLoRa(m,host_millis));
+    mavlink_msg_command_long_pack(255,190,&m,1,1,MAV_CMD_COMPONENT_ARM_DISARM,0,0,0,0,0,0,0,0);
+    assert(mav_commands::enqueueLoRa(m,host_millis+1));
+    host_millis += 2;
+    mav_commands::serviceInbox();
+    assert(mav_commands::handled.front()==host_millis-1); // priority slot despite full FIFO
+    mav_commands::serviceInbox();
+    mavlink_msg_command_long_pack(255,190,&m,1,1,MAV_CMD_COMPONENT_ARM_DISARM,0,1,0,0,0,0,0,0);
+    assert(mav_commands::enqueueLoRa(m,host_millis));
+    mavlink_msg_command_long_pack(255,190,&m,1,1,MAV_CMD_COMPONENT_ARM_DISARM,0,0,0,0,0,0,0,0);
+    assert(mav_commands::enqueueLoRa(m,host_millis));
+    mav_commands::serviceInbox();
+    assert(mav_commands::cancelled.size()==1 && mav_commands::cancelled[0]==MAV_CMD_COMPONENT_ARM_DISARM);
     puts("inbox: no Preferences reentry; full/retry, bounded drain, source IDs and receive-age retained");
 }
