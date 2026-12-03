@@ -43,7 +43,7 @@ bool MS5837::reset(uint8_t mathMode)
   {
     return false;
   }
-  //  ---- SROT DEVIATION 1 of 4 (2026-08-02) --------------------------------------
+  //  ---- SROT DEVIATION 1 of 5 (2026-08-02) --------------------------------------
   //  Upstream reads `uint32_t start = millis();` and then compares `micros() - start`.
   //  micros() is ~1000x larger, so the condition is false on its FIRST evaluation and the
   //  loop body NEVER RUNS: the mandatory post-RESET delay was zero. The MS5837 needs ~2.8 ms
@@ -67,7 +67,7 @@ bool MS5837::reset(uint8_t mathMode)
   {
     return false;
   }
-  //  ---- SROT DEVIATION 2 of 4 ---------------------------------------------------
+  //  ---- SROT DEVIATION 2 of 5 ---------------------------------------------------
   //  Upstream says "SKIP CRC check (for now)". The PROM carries a 4-bit CRC for precisely
   //  the failure above, and skipping it is what let a garbage coefficient set present itself
   //  as a healthy sensor. A bad PROM corrupts dT, and dT feeds `offset` and `sens` — so it
@@ -109,69 +109,60 @@ int MS5837::read(uint8_t bits)
   {
     return -1;
   }
-
-  int OSR = constrain(bits, 8, 13);
-  OSR -= 8;
-  //  datasheet page 2 OSR, ADC maximum conversion time.
-  uint8_t waitMillis[6] = { 1, 2, 3, 5, 9, 18 };
-  uint8_t wait = waitMillis[OSR];
-
-   //  D1 conversion
-  _wire->beginTransmission(_address);
-  //  datasheet page 7 adjust command byte based on OSR
-  _wire->write(MS5837_CMD_CONVERT_D1 + OSR * 2);
-  _error = _wire->endTransmission();
-  if (_error != MS5837_OK)
-  {
-    //  _error = twoWire specific.
-    return -2;
-  }
-
-  uint32_t start = millis();
-  //  SROT: `<= wait`, not `< wait`. millis() ticks at an arbitrary phase relative to this
-  //  call, so `< wait` can exit after as little as ~0.2 ms of real time at wait == 1 —
-  //  before the ADC conversion has finished — and readADC() then returns 0 or the previous
-  //  conversion while reporting success. One extra millisecond per read buys determinism.
-  while (millis() - start <= wait)
-  {
-    yield();
-    delay(1);
-  }
+  //  SROT DEVIATION 3 of 5 lives in conversionMillis(): its +1 ms is the old `<= wait`.
+  //  delay(n) can return up to one tick early, which the +1 also covers.
+  const uint8_t wait = conversionMillis(bits);
+  if (startConversion(false, bits) != 0) return -2;
+  delay(wait);
   //  NOTE: names D1 and D2 are reserved in MBED (NANO BLE)
-  uint32_t _D1 = readADC();
-  if (_error != MS5837_OK)
-  {
-    //  _error = twoWire specific.
-    return -3;
-  }
+  uint32_t _D1 = fetchConversion();
+  if (_error != MS5837_OK) return -3;
+  if (startConversion(true, bits) != 0) return -4;
+  delay(wait);
+  uint32_t _D2 = fetchConversion();
+  if (_error != MS5837_OK) return -5;
+  return compute(_D1, _D2);
+}
 
-   //  D2 conversion
+
+//  SROT DEVIATION 5 of 5: the conversion in steps that never wait.
+//
+//  read() holds its caller for both conversions: about 4 ms at OSR 256, about 38 ms at
+//  OSR 8192. The flight core's sensor task polls the IMU every 2 ms, so it could only
+//  afford OSR 256, whose 2.9 mbar step is about 3 cm of depth. These three calls let it
+//  start a conversion, keep polling the IMU, and collect the result once
+//  conversionMillis() has passed. read() is built from the same calls, so the
+//  compensation below is the only copy.
+uint8_t MS5837::conversionMillis(uint8_t bits)
+{
+  //  datasheet page 2, ADC maximum conversion time, plus 1 ms for the arbitrary phase of
+  //  millis() against the command (the `<= wait` reasoning in read()).
+  static const uint8_t waitMillis[6] = { 1, 2, 3, 5, 9, 18 };
+  return waitMillis[constrain(bits, 8, 13) - 8] + 1;
+}
+
+
+int MS5837::startConversion(bool temperature, uint8_t bits)
+{
+  int OSR = constrain(bits, 8, 13) - 8;
   _wire->beginTransmission(_address);
-  //  datasheet page 7 adjust command byte based on OSR
-  _wire->write(MS5837_CMD_CONVERT_D2 + OSR * 2);
+  _wire->write((temperature ? MS5837_CMD_CONVERT_D2 : MS5837_CMD_CONVERT_D1) + OSR * 2);
   _error = _wire->endTransmission();
-  if (_error != MS5837_OK)
-  {
-    //  _error = twoWire specific.
-    return -4;
-  }
+  return _error == MS5837_OK ? 0 : (temperature ? -4 : -2);
+}
 
-  start = millis();
-  //  SROT: `<= wait` — see the D1 conversion above.
-  while (millis() - start <= wait)
-  {
-    yield();
-    delay(1);
-  }
 
-  //  NOTE: names D1 and D2 are reserved in MBED (NANO BLE)
-  uint32_t _D2 = readADC();
-  if (_error != MS5837_OK)
-  {
-    //  _error = twoWire specific.
-    return -5;
-  }
+uint32_t MS5837::fetchConversion()
+{
+  //  0 is never a finished conversion: the ADC answers 0 when read too early.
+  uint32_t value = readADC();
+  if (_error == MS5837_OK && value == 0) _error = MS5837_ERROR_REQUEST;
+  return _error == MS5837_OK ? value : 0UL;
+}
 
+
+int MS5837::compute(uint32_t _D1, uint32_t _D2)
+{
   //  determine temperature
   float dT = _D2 - C[5];
   _temperature = 2000 + dT * C[6];
@@ -179,7 +170,7 @@ int MS5837::read(uint8_t bits)
   //  determine pressure
   float offset = C[2] + dT * C[4];
   float sens   = C[1] + dT * C[3];
-  //  SROT DEVIATION 4 of 4: apply second-order terms before pressure; include
+  //  SROT DEVIATION 4 of 5: apply second-order terms before pressure; include
   //  the MS5837-30BA warm-temperature branch (TE datasheet rev C6, Fig. 10).
   //  Second order compensation
   //  Comment to save footprint (trade accuracy)
@@ -456,7 +447,7 @@ void MS5837::initConstants(uint8_t mathMode)
 }
 
 
-//  ---- SROT DEVIATION 3 of 4 -----------------------------------------------------
+//  ---- SROT DEVIATION 3 of 5 -----------------------------------------------------
 //  MS5837 PROM CRC-4, per the datasheet's AN520 reference implementation.
 //  Word 0 holds the 4-bit CRC in bits 15..12; it is computed over words 0..6 with that
 //  nibble zeroed, plus a zero-valued 8th word.

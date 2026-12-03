@@ -57,6 +57,16 @@ public:
   int      read(uint8_t bits = 8);
   uint32_t lastRead();
 
+  //  SROT DEVIATION 5 of 5: read() in steps that never wait (see MS5837.cpp).
+  //  startConversion() sends one conversion command (D2 when `temperature`), returns 0.
+  //  After conversionMillis(bits), fetchConversion() returns the 24-bit result, or 0
+  //  with getLastError() set. compute() turns one D1 and one D2 into pressure and
+  //  temperature exactly as read() does.
+  static uint8_t conversionMillis(uint8_t bits);
+  int      startConversion(bool temperature, uint8_t bits);
+  uint32_t fetchConversion();
+  int      compute(uint32_t D1, uint32_t D2);
+
   //  see https://github.com/RobTillaart/temperature for conversions.
   //  returns Celsius
   float    getTemperature();
