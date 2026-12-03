@@ -16,7 +16,7 @@ and stop. Hengla owns the motion profile, attitude/depth control and braking, wh
 the companion handles perception and mission sequencing. Progress arrives through
 `COMMAND_ACK IN_PROGRESS` and the command resolves with a terminal result.
 Rejections, cancellation and failures must be handled as well as success; see the
-[wire contract](../JETSON_COMMS.md).
+[wire contract](../COMPANION_COMMS.md).
 
 This is the interface we want for a ROS 2 action client: mission code works with
 vehicle intent instead of implementing another attitude/depth controller on Linux.
