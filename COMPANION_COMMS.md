@@ -226,6 +226,11 @@ confirmation as unknown, rather than successful completion.
 example because the control mutex could not be acquired. The command did not
 start; a caller can retry according to its policy. It is not an IN_PROGRESS result.
 
+After a completed or timed-out move, armed AUTO hands back pilot input in
+DEPTH_HOLD with fresh depth or STABILIZE without it. The operator sees the
+handoff in STATUSTEXT and the next heartbeat. A newer move, operator mode change
+or failsafe takes precedence. The terminal ACK still identifies the move result.
+
 Behaviour revision 15 binds a terminal outcome to `mv_done_seq`. Idle telemetry or
 a missed state snapshot cannot establish success. DIVE timeout stops advancing the
 old goal and only adopts measured depth when finite and fresh under the existing
