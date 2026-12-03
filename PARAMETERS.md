@@ -377,3 +377,19 @@ live above: battery = `PM1_*`/`PM2_*`; failsafes = `FS_GCS_ENABLE`/`FS_BAT_*`; l
 (`DO_SET_MODE`) from Bondor.
 
 *Authoritative source: `src/comms/params.cpp`. If this doc disagrees with the code, the code wins.*
+
+
+### Geometric frame development
+
+Release builds use the legacy eight-thruster matrix. An experimental build can
+enable the geometry selector with `-DSROT_ENABLE_GEOMETRIC_FRAMES=1`. In that
+build, `FRAME_CLASS = 0` still uses the legacy mixer. Class 1 is the historical
+five-thruster reference layout with no roll authority. Class 2 also requires
+measured vectored-eight station arms (`FRAME_ARMS_OK`). The final seven-thruster
+hull has a separate geometry and channel map.
+
+`FRAME_CLASS` takes effect after reboot. Check motor output mapping and direction
+for the installed hull before arming an experimental build. An active geometric
+allocator reports `FRAME_ACT` and per-axis authority. `ALLOC_PRIO = 0` selects
+uniform allocation and `1` gives attitude priority in the experimental path.
+Existing tuning and the parameter defaults version are unchanged.
