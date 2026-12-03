@@ -58,7 +58,10 @@ inline uint32_t pack(const float p[7]) {
     return digits;
 }
 
-// Store a validated order. Safe from any task: the LoRa task and Task_MAVLink both dispatch.
+// Store a validated order using the command's receive time. An identical
+// digits/nonce retransmission retains that first time; a changed order or nonce
+// replaces it. Task_MAVLink owns dispatch; the latch also protects telemetry
+// readers with one coherent snapshot. This is not authenticated replay protection.
 void latch(uint32_t digits, uint16_t nonce, uint32_t now_ms);
 
 // Latest order, or false if none has arrived since boot.

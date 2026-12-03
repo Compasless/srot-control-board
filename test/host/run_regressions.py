@@ -31,6 +31,7 @@ cases = {
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'channel_selectors': [],
+    'flare_order': [],
 }
 failed = []
 for name, modules in cases.items():
@@ -90,6 +91,11 @@ for name, modules in cases.items():
                 start=source.index('        case '+begin+':')
                 chunks.append(source[start:source.index('        case '+end+':',start)])
             (Path(d)/'selector_cases.inc').write_text('\n'.join(chunks))
+        if name=='flare_order':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('        case MAV_CMD_SROT_FLARE_ORDER:')
+            end=source.index('        case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:',start)
+            (Path(d)/'flare_command.inc').write_text(source[start:end])
         cmd=['g++','-std=c++17','-O0','-g','-Wno-address-of-packed-member',
              '-include','initializer_list', '-I'+d, '-I'+str(HERE/'shim'),
              '-I'+str(root/'include'), '-I'+str(root/'src'),

@@ -1,0 +1,77 @@
+name: Command lineage and ESP32 builds
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    name: Command lineage ${{ matrix.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [esp32doit-devkit-v1, esp32-rmt]
+    env:
+      PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
+      FIRMWARE_ENVIRONMENT: ${{ matrix.environment }}
+    steps:
+      - name: Check out the proposed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record the checked source and native compiler
+        run: |
+          printf 'PLATFORMIO_CORE_DIR=%s/platformio-core\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/command-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/command-evidence/source-commit.txt"
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/command-evidence/source-tree.txt"
+          git show -s --format=fuller HEAD > "$RUNNER_TEMP/command-evidence/source.txt"
+          g++ --version > "$RUNNER_TEMP/command-evidence/native-compiler.txt"
+          python3 --version > "$RUNNER_TEMP/command-evidence/python-version.txt"
+      - name: Run actual-source behavioral regressions
+        run: |
+          set -o pipefail
+          python3 test/host/run_regressions.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/host-regressions.log"
+      - name: Install the explicit build tool version
+        run: |
+          set -o pipefail
+          python3 -m venv "$RUNNER_TEMP/pio-venv"
+          "$RUNNER_TEMP/pio-venv/bin/python" -m pip install --disable-pip-version-check 'platformio==6.2.0' 2>&1 | tee "$RUNNER_TEMP/command-evidence/install.log"
+      - name: Build the selected firmware without flashing
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/pio-venv/bin/python" -m platformio run -e "$FIRMWARE_ENVIRONMENT" -j 2 2>&1 | tee "$RUNNER_TEMP/command-evidence/compiler.log"
+          "$RUNNER_TEMP/pio-venv/bin/python" -m platformio pkg list -e "$FIRMWARE_ENVIRONMENT" > "$RUNNER_TEMP/command-evidence/resolved-packages.txt"
+          sha256sum ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.elf" ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.bin" ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.map" > "$RUNNER_TEMP/command-evidence/image-sha256.txt"
+      - name: Verify the selected backend was linked
+        run: |
+          "$PLATFORMIO_CORE_DIR/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm" -C ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.elf" > "$RUNNER_TEMP/command-evidence/linked-symbols.txt"
+          python3 - "$RUNNER_TEMP/command-evidence/linked-symbols.txt" "$FIRMWARE_ENVIRONMENT" <<'PY'
+          from pathlib import Path
+          import sys
+          symbols = Path(sys.argv[1]).read_text()
+          required = ('dshot_out::begin()', 'rmt_write_items') if sys.argv[2] == 'esp32-rmt' else ('thruster_link::send(',)
+          missing = [symbol for symbol in required if symbol not in symbols]
+          if missing:
+              raise SystemExit(f'Missing linked backend symbols: {missing}')
+          print(f'Linked backend verified: {required}')
+          PY
+      - name: Retain raw source, regression and compiler evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: command-lineage-${{ matrix.environment }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/command-evidence/
+            .pio/build/${{ matrix.environment }}/firmware.elf
+            .pio/build/${{ matrix.environment }}/firmware.bin
+            .pio/build/${{ matrix.environment }}/firmware.map
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

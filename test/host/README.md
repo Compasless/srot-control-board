@@ -27,6 +27,7 @@ and may not compile against an older API.
 | movement | Actual movement and complete command/snapshot/publication/report blocks: heartbeat lock lifetime, outcome/sequence correlation, depth timeout and retries. |
 | disarm | Actual publisher/backend/override blocks: disarm dominance, lock miss, armed test and expiry wrap. |
 | channel_selectors | Actual command cases: fractional/huge/non-finite/range rejection before casts and valid edge actuator selection. |
+| flare_order | Actual latch and complete command case: first receive time, identical retry across a mission boundary, new nonce, invalid order and clock wrap. |
 
 The mutex shim can inject acquisition failure and rejects recursive acquisition.
 It does not schedule FreeRTOS tasks. `portMUX` operations are inert in this
@@ -40,3 +41,9 @@ Build the three actual PlatformIO targets separately with their configured
 toolchains before flashing. Then verify timing, sensor age, physical power-cut
 polarity/recovery and wet control behavior on the actual hull. No such build,
 flash or hardware execution is performed by this runner.
+
+The `command-lineage` pull-request workflow runs this complete suite and compiles
+the ESP32 Pico and RMT backends using PlatformIO 6.2.0. It records the checked
+commit/tree, resolved packages, raw logs and image hashes, and retains ELF/BIN/map
+artifacts. It verifies the selected backend's linked symbols and never flashes.
+That workflow does not build the Pico or second-board images.
