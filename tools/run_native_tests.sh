@@ -16,6 +16,7 @@ for t in test/native/test_*.cpp; do
     # glob would drag in the Arduino-dependent modules.
     case "$name" in
         test_allocator) srcs="src/control/allocator.cpp" ;;
+        test_one_redundancy) srcs="-DSROT_NATIVE_ALLOCATOR_FIXTURE src/control/allocator.cpp" ;;
         *)              srcs="" ;;
     esac
     out="$(mktemp -d)/$name"

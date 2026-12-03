@@ -150,6 +150,10 @@ struct Result {
 // geometry -- and begin() returns false for it by design, so the caller keeps
 // using mixer::mix().
 bool begin(int cls);
+#ifdef SROT_NATIVE_ALLOCATOR_FIXTURE
+// Native tests only. A synthetic frame never gets a runtime class or motor map.
+bool beginNativeFixture(const frames::Frame& f);
+#endif
 
 const char* frameName();
 int   thrusterCount();
@@ -158,7 +162,8 @@ int   thrusterCount();
 // the matrix, so it follows the table automatically.
 unsigned unactuatedMask();
 
-// The largest single-axis wrench this frame can produce with every |output| <= 1.
+// Single-axis authority along the minimum-norm inverse (not necessarily the
+// box-constrained physical maximum for a redundant frame).
 // This is the number that makes the six demand channels comparable: on mongla-5
 // it is sway 2.000, surge 1.000, heave 2.000, pitch 0.519, yaw 0.350, roll 0. A
 // hull whose axes differ by 5.7x is a hull whose per-axis gains must differ by
@@ -170,9 +175,9 @@ float authority(int axis);
 // authority this hull has on that axis". `out` receives thrusterCount() values in
 // -1..1; entries past that are zeroed.
 //
-// Deterministic and allocation-free: one N x 6 multiply plus at most two linear
-// passes over the thrusters. No matrix work happens here -- that is all in
-// begin() -- so this is safe at 500 Hz.
+// Fixed-size, allocation-free. With exactly one redundant direction, uniform
+// policy uses at most N*(N-1)/2 pair bounds on saturation. No iterative solve.
+// The full task deadline on an MCU still needs to be measured.
 Result allocate(const float demand[AX_COUNT], int priority,
                 float out[ALLOC_MAX_THRUSTERS]);
 

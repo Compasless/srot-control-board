@@ -49,7 +49,9 @@ static const float UNACT_TOL = 1e-6f;
 static const float PIVOT_TOL = 1e-9f;
 
 static bool     s_ready = false;
-static int      s_cls   = -1;
+// Only a one-dimensional null space has the interval solution used below.
+static bool     s_one_free = false;
+static float    s_null[ALLOC_MAX_THRUSTERS];
 static const char* s_name = "none";
 static int      s_n     = 0;
 
@@ -163,7 +165,34 @@ static bool build() {
             }
     }
 
-    // Authority: the largest wrench on one axis before some thruster reaches 1.
+    if (nc == m + 1) {
+        // P = I - A B is the orthogonal projector onto ker(B). Choose the
+        // column with largest diagonal, so it is never a near-zero column.
+        int p = 0;
+        float best = 0;
+        for (int j = 0; j < nc; ++j) {
+            float diag = 1;
+            for (int k = 0; k < AX_COUNT; ++k) diag -= s_A[j][k] * s_B[k][j];
+            if (diag > best) { best = diag; p = j; }
+        }
+        if (!(best >= 0.5f / nc)) return false;
+        for (int j = 0; j < nc; ++j) {
+            float x = (j == p) ? 1.f : 0.f;
+            for (int k = 0; k < AX_COUNT; ++k) x -= s_A[j][k] * s_B[k][p];
+            s_null[j] = fabsf(x / best) < 1e-7f ? 0.f : x / best;
+        }
+        for (int k = 0; k < AX_COUNT; ++k) {
+            float err = 0, mag = 0;
+            for (int j = 0; j < nc; ++j) {
+                err += s_B[k][j] * s_null[j];
+                mag += fabsf(s_B[k][j]);
+            }
+            if (!(fabsf(err) <= 1e-6f * mag)) return false;
+        }
+        s_one_free = true;
+    }
+
+    // Keep the historic demand units: the first bound along the minimum-norm solution.
     for (int k = 0; k < m; ++k) {
         const int ax = keep[k];
         float mx = 0.0f;
@@ -176,15 +205,14 @@ static bool build() {
     return true;
 }
 
-bool begin(int cls) {
+static bool beginGeometry(const frames::Frame* f) {
     s_ready = false;
-    s_cls = cls;
+    s_one_free = false;
     s_name = "none";
     s_n = 0;
     memset(s_B, 0, sizeof(s_B));
     memset(s_A, 0, sizeof(s_A));
 
-    const frames::Frame* f = frames::get(cls);
     if (!f || f->n <= 0 || f->n > ALLOC_MAX_THRUSTERS) return false;
     s_name = f->name;
     s_n = f->n;
@@ -211,6 +239,11 @@ bool begin(int cls) {
     s_ready = true;
     return true;
 }
+
+bool begin(int cls) { return beginGeometry(frames::get(cls)); }
+#ifdef SROT_NATIVE_ALLOCATOR_FIXTURE
+bool beginNativeFixture(const frames::Frame& f) { return beginGeometry(&f); }
+#endif
 
 const char* frameName()     { return s_name; }
 int         thrusterCount() { return s_ready ? s_n : 0; }
@@ -240,6 +273,38 @@ static float headroom(float a, float t) {
     if (fabsf(t) < 1e-9f) return 1.0f;               // this thruster does not care
     const float lim = (t > 0.0f) ? (1.0f - a) / t : (-1.0f - a) / t;
     return (lim < 0.0f) ? 0.0f : (lim > 1.0f ? 1.0f : lim);
+}
+
+// For a unit box, |s*u_i + t*n_i| <= 1 gives an interval in t.
+// A common intersection exists iff every pair overlaps. Eliminating t for
+// pair i,j gives s*|u_i*n_j-u_j*n_i| <= |n_i|+|n_j|. This retains wrench
+// direction without an iterative optimizer. Only called on saturation.
+static float redistribute(float* u, int& limiting) {
+    float s = 1.f;
+    for (int i=0; i<s_n; ++i) {
+        const float ni = s_null[i];
+        if (ni == 0.f && fabsf(u[i]) > 1.f) s = fminf(s, 1.f / fabsf(u[i]));
+        for (int j=0; j<i; ++j) {
+            const float nj = s_null[j];
+            const float denom = fabsf(u[i]*nj - u[j]*ni), num = fabsf(ni) + fabsf(nj);
+            if (denom > num) s = fminf(s, num / denom);
+        }
+    }
+    float low = -INFINITY, high = INFINITY;
+    for (int i=0; i<s_n; ++i) {
+        u[i] *= s;
+        if (s_null[i] == 0.f) continue;
+        const float a = (-1.f-u[i])/s_null[i], b = (1.f-u[i])/s_null[i];
+        low = fmaxf(low,fminf(a,b)); high = fminf(high,fmaxf(a,b));
+    }
+    const float t = fminf(high,fmaxf(low,0.f)); // least change from the nominal outputs
+    int peak = 0;
+    for (int i=0; i<s_n; ++i) {
+        u[i] += t*s_null[i];
+        if (fabsf(u[i]) > fabsf(u[peak])) peak = i;
+    }
+    limiting = s < 1.f ? peak : -1;
+    return s;
 }
 
 Result allocate(const float demand[AX_COUNT], int priority,
@@ -306,8 +371,12 @@ Result allocate(const float demand[AX_COUNT], int priority,
             if (v > mx) { mx = v; lim_j = j; }
         }
         float s = 1.0f;
-        if (mx > 1.0f) { s = 1.0f / mx; r.limiting_thruster = lim_j; }
-        for (int j = 0; j < s_n; ++j) out[j] *= s;
+        if (mx > 1.0f && s_one_free) {
+            s = redistribute(out, r.limiting_thruster);
+        } else {
+            if (mx > 1.0f) { s = 1.0f / mx; r.limiting_thruster = lim_j; }
+            for (int j = 0; j < s_n; ++j) out[j] *= s;
+        }
         r.scale_attitude = s;
         r.scale_translation = s;
     }
