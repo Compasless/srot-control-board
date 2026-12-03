@@ -23,10 +23,26 @@ Run `python3 test/output_permission/run_calibration.py` to execute the actual
 snapshot/publication excerpts plus mixer across all 256 sign patterns and both
 parameter polarities, ten misses each, first-snapshot failure and invalid signs.
 
-The output task also observes `ControlState::armed` through a separate **zero-wait**
-lock attempt. A producer with an old armed input cannot override a freshly observed
-disarm. A short mutex miss may use the last authority observation for at most the
-configured software age limit. No nested lock is introduced.
+The output task also observes `ControlState::armed` through a separate lock attempt that
+waits at most **two ticks** (`AUTHORITY_LOCK_WAIT_TICKS`). A producer with an old armed
+input cannot override a freshly observed disarm. A short mutex miss may use the last
+authority observation for at most the configured software age limit. No nested lock is
+introduced.
+
+The wait was zero until 2026-12-03, and on the bench board that refused every move.
+`Task_ControlLoop` holds `mtx_control` for microseconds, but it runs on the same core at
+the same priority as the output task, so a time slice can end inside its hold. Armed in
+AUTO the two tasks phase-locked: every zero-wait attempt found the lock held for 21-40 ms,
+past the age limit, so the latch fired on every entry to AUTO and every `SROT_MOVE` was
+refused. A bounded wait lets the holder finish its hold; a holder that does not release
+still times out, and the age limit stops output as before. The `authority_sliced` scenario
+models this schedule and fails with a zero wait.
+
+The stop message names the cause: `Output authority lost wW dD aA`, where `W` is a bit set
+(1 unpublished, 2 demand stale, 4 authority stale, 8 armed demand under a disarmed
+authority, 16 backend refusal) and `D` and `A` are the demand and authority ages in ms at
+the fault. A `w8` once per disarm is expected: the disarm is observed before the producer
+publishes its disarmed demand.
 
 The default `CTRL_OUTPUT_MAX_AGE_MS=20` is an engineering admission policy. A
 snapshot at exactly 20 ms is admitted; an older snapshot is refused at the next
