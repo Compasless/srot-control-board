@@ -19,6 +19,8 @@ bool txReliable(const mavlink_message_t& m,uint32_t) {
 }
 namespace mav_stream {
 static void sendNamed(uint32_t,const char*,float) {}
+static unsigned handoffs = 0;
+void queueStatusText(uint8_t,const char*) { ++handoffs; }
 void sendStatusText(uint8_t,const char*) {}
 #include "move_reporting.inc"
 }
@@ -29,7 +31,9 @@ static int command(float p[7]) {
     default: return 0;
     }
 }
-static void publish(uint32_t prev_mv_seq) {
+static void publish(uint32_t prev_mv_seq, FlightMode mode = FlightMode::AUTO,
+                    bool depth_ok = true, bool armed = true) {
+    struct { FlightMode mode; bool depth_ok; } in{mode, depth_ok};
 #include "move_publish.inc"
 }
 struct MoveInput {
@@ -83,6 +87,27 @@ int main() {
     g_state.mtx_control->fail_next=1; publish(11); assert(g_state.control.mv_done_seq==0);
     publish(11); assert(g_state.control.mv_done_seq==11);
     assert(g_state.control.mv_done_outcome==MoveOutcome::REACHED);
+    assert(g_state.control.mode==FlightMode::AUTO); // awaiting a different sequence
+
+    g_state.control.mv_seq=11;
+    g_state.control.mv_done_seq=0;
+    publish(11);
+    assert(g_state.control.mode==FlightMode::DEPTH_HOLD && mav_stream::handoffs==1);
+    g_state.control.mode=FlightMode::AUTO;
+    publish(11);
+    assert(g_state.control.mode==FlightMode::AUTO && mav_stream::handoffs==1); // explicit re-entry
+
+    g_state.control.mv_done_seq=0;
+    g_state.control.mode=FlightMode::SURFACE;
+    publish(11);
+    assert(g_state.control.mode==FlightMode::SURFACE && mav_stream::handoffs==1);
+    g_state.control.mv_done_seq=0;
+    g_state.control.mode=FlightMode::AUTO;
+    publish(11, FlightMode::AUTO, false, false);
+    assert(g_state.control.mode==FlightMode::AUTO && mav_stream::handoffs==1); // disarm wins
+    g_state.control.mv_done_seq=0;
+    publish(11, FlightMode::AUTO, false);
+    assert(g_state.control.mode==FlightMode::STABILIZE && mav_stream::handoffs==2);
     // AUTO re-entry and a new request cannot erase an unpublished old result.
     movement::enter(1);
     assert(movement::outcome()==MoveOutcome::REACHED);
