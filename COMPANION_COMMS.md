@@ -210,6 +210,12 @@ confirmation as unknown, rather than successful completion.
 > situations where the vehicle was already in trouble. Fixed by ending the move when AUTO is
 > taken away and publishing `mv_*` unconditionally. See `AUDIT.md` R35.
 
+For a `SROT_MOVE` ACK with `result = MAV_RESULT_FAILED`, `result_param2` gives
+the board's reason. `1` means the move timed out before reaching its target.
+`2` means AUTO did not start the move. A missing or zero detail means the
+board reported a failure without a specific reason. The result still belongs
+to the original addressed move, including when the board retries transmission.
+
 - Immediately: `COMMAND_ACK(command=31000, result=MAV_RESULT_IN_PROGRESS)`.
 - While running: `COMMAND_ACK(..., IN_PROGRESS, progress=0..99)` at **~3 Hz** (`progress` = percent),
   plus live `NAMED_VALUE_FLOAT`s (below).
