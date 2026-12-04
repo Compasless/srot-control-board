@@ -13,7 +13,7 @@ well.
 
 > Background, if you want the reasoning rather than the steps:
 > [`ROS_WORKSPACE_HANDOFF_2026-08-01.md`](ROS_WORKSPACE_HANDOFF_2026-08-01.md) (what we changed and why),
-> [`JETSON_FEEDBACK.md`](JETSON_FEEDBACK.md) Round 6 reply (our answers to your three questions).
+> [`COMPANION_FEEDBACK.md`](COMPANION_FEEDBACK.md) Round 6 reply (our answers to your three questions).
 
 ---
 

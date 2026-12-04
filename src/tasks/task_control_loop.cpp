@@ -173,8 +173,8 @@ static void readInputs(LoopIn& in) {
     }
 }
 
-// Mode → body-axis demands (−1..1). Surge/sway (fwd/lat) are always pilot
-// passthrough; roll/pitch/yaw/heave depend on the mode's controller.
+// Mode → body-axis demands (−1..1). AUTO takes surge/sway from the
+// movement primitive and SURFACE zeroes them. Other modes use pilot input.
 // STUNT/PATTERN are handled by their own state machines in P6; until then they
 // fall through to STABILIZE behaviour.
 static void computeDemands(const LoopIn& in, float dt,
@@ -224,7 +224,7 @@ static void computeDemands(const LoopIn& in, float dt,
             // unconditional block above and pass in.sp_yaw straight through, so the vehicle
             // ascended while continuing to translate and yaw on whatever the last packet
             // said, indefinitely. A vehicle that has lost its operator should not still be
-            // driving somewhere. (JETSON_FEEDBACK.md §3.)
+            // driving somewhere. (COMPANION_FEEDBACK.md §3.)
             //
             // Belt and braces with the staleness ramp in readInputs(): that handles a sender
             // that went quiet, this handles a sender that is still talking while the vehicle
@@ -503,7 +503,7 @@ void Task_ControlLoop(void* pv) {
                 in.test_expire = 0;
             }
             // Leaving AUTO must END the running move, or it is stranded on IN_PROGRESS for
-            // ever and the companion's action hangs. (JETSON_FEEDBACK.md §1 — their highest
+            // ever and the companion's action hangs. (COMPANION_FEEDBACK.md §1 — their highest
             // severity item, and it fires exactly when the vehicle is already in trouble.)
             //
             // Displace AUTO mid-move and the mv_* publish at the bottom of this loop stops
@@ -536,7 +536,7 @@ void Task_ControlLoop(void* pv) {
         // instead of coasting. For every other verb the acceleration ramp smooths the
         // transition as before.
         //
-        // JETSON_COMMS.md claimed preemption did "a quick brake first". It never did — there
+        // COMPANION_COMMS.md claimed preemption did "a quick brake first". It never did — there
         // is no null-momentum phase between the two commands, just a direct hand-over. Rather
         // than insert a brake (which would add an unbounded stall to every mission sequence,
         // and the companion sequences legs back-to-back deliberately), the doc is corrected to
@@ -776,7 +776,7 @@ void Task_ControlLoop(void* pv) {
             // ALREADY SURFACING. Decide the end state, or there isn't one: a failsafe forces
             // SURFACE without disarming, so a permanent link loss left the vehicle armed and
             // station-keeping at 0 m indefinitely — thrusters live, nobody watching, until
-            // the battery ran out. (JETSON_FEEDBACK.md §4.)
+            // the battery ran out. (COMPANION_FEEDBACK.md §4.)
             //
             // Once at the surface and settled, disarm. Gated on a real depth reading: with no
             // Bar30 the ascent is open-loop (DEPTH_LOST_ASCENT) and "am I at the surface?" is
@@ -1046,15 +1046,34 @@ void Task_ControlLoop(void* pv) {
         // can be missed entirely when a lock fails during a short operation.
         {
             bool now_active = (movement::type() != movement::Type::NONE);
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
-            if (lk.ok()) {
-                g_state.control.mv_active   = now_active;
-                g_state.control.mv_state    = movement::phase();
-                g_state.control.mv_progress = movement::progress();
-                if (!now_active && prev_mv_seq != 0 && movement::outcome() != MoveOutcome::NONE) {
-                    g_state.control.mv_done_seq = prev_mv_seq;
-                    g_state.control.mv_done_outcome = movement::outcome();
+            bool handoff = false;
+            {
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
+                if (lk.ok()) {
+                    auto& control = g_state.control;
+                    control.mv_active   = now_active;
+                    control.mv_state    = movement::phase();
+                    control.mv_progress = movement::progress();
+                    const MoveOutcome outcome = movement::outcome();
+                    if (!now_active && prev_mv_seq != 0 && outcome != MoveOutcome::NONE) {
+                        // Publish every terminal outcome. Only the first publication for
+                        // the current move may hand back pilot control. Check the live
+                        // state under the lock so new commands and safety overrides win.
+                        handoff = control.mv_done_seq != prev_mv_seq && control.mv_seq == prev_mv_seq &&
+                                  outcome != MoveOutcome::CANCELLED && armed && control.armed &&
+                                  in.mode == FlightMode::AUTO && control.mode == FlightMode::AUTO;
+                        control.mv_done_seq = prev_mv_seq;
+                        control.mv_done_outcome = outcome;
+                        if (handoff) {
+                            control.mode = in.depth_ok ? FlightMode::DEPTH_HOLD : FlightMode::STABILIZE;
+                        }
+                    }
                 }
+            }
+            if (handoff) {
+                mav_stream::queueStatusText(MAV_SEVERITY_INFO, in.depth_ok
+                    ? "AUTO move ended - DEPTH_HOLD"
+                    : "AUTO move ended - STABILIZE (no depth)");
             }
         }
 

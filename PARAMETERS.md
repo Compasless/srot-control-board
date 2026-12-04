@@ -146,7 +146,7 @@ Outer angle loop: `error × ATC_ANG_*_P → desired rate`. Inner rate loop:
 | `RPM_LOOP` | **0** | **Control loop: 0 = open-loop (recommended, the default) · 1 = closed-loop RPM (PI).** ⚠ **Do not set this to 1 for stabilisation.** An RPM setpoint loop inside the attitude path makes the vehicle oscillate — a 1° disturbance produces spin-up/stop/spin-up cycling. That is architectural, not a tuning problem (thruster dynamics are a slow nonlinear lag; no mainstream flight or ROV firmware closes a thrust loop on RPM). Use `THR_TRIM_EN` for voltage-independent thrust instead. Closed-loop needs bidir-DShot telemetry (Bluejay). Pushed live to the Pico; boot default is `THR_RPM_CLOSED_LOOP` (`config.h:218`). |
 | `DSHOT_BIDIR` | 1 | **DShot output mode: 1 = bidirectional (inverted, RPM telemetry → detection + closed loop) · 0 = normal DShot (any DShot ESC, e.g. stock BLHeli_S, spins but no RPM).** Pushed to the Pico; a change re-creates the PIO drivers **while disarmed**. Use 0 to bench a non-bidir ESC; 1 for the real setup. |
 
-### AUTO movement (mode AUTO=23; Jetson-offloaded moves — see ALGORITHMS.md §11, JETSON_COMMS.md)
+### AUTO movement (mode AUTO=23; Jetson-offloaded moves — see ALGORITHMS.md §11, COMPANION_COMMS.md)
 Timer-based (duration × speed); no distance sensor/estimate.
 
 ⚠ **Distance is NOT voltage-independent at defaults, and a timed move travels further on a full
@@ -377,3 +377,19 @@ live above: battery = `PM1_*`/`PM2_*`; failsafes = `FS_GCS_ENABLE`/`FS_BAT_*`; l
 (`DO_SET_MODE`) from Bondor.
 
 *Authoritative source: `src/comms/params.cpp`. If this doc disagrees with the code, the code wins.*
+
+
+### Geometric frame development
+
+Release builds use the legacy eight-thruster matrix. An experimental build can
+enable the geometry selector with `-DSROT_ENABLE_GEOMETRIC_FRAMES=1`. In that
+build, `FRAME_CLASS = 0` still uses the legacy mixer. Class 1 is the historical
+five-thruster reference layout with no roll authority. Class 2 also requires
+measured vectored-eight station arms (`FRAME_ARMS_OK`). The final seven-thruster
+hull has a separate geometry and channel map.
+
+`FRAME_CLASS` takes effect after reboot. Check motor output mapping and direction
+for the installed hull before arming an experimental build. An active geometric
+allocator reports `FRAME_ACT` and per-axis authority. `ALLOC_PRIO = 0` selects
+uniform allocation and `1` gives attitude priority in the experimental path.
+Existing tuning and the parameter defaults version are unchanged.

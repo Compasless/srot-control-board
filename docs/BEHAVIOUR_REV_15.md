@@ -24,6 +24,6 @@ direction text or a return to MANUAL/DISARMED is insufficient. Old kill receiver
 that interpret nonzero as killed retain their safety meaning for reason 2, but
 cannot distinguish an encoder fault.
 
-Contract details are in `JETSON_COMMS.md`, `MOTOR_DETECT_RESULTS.md`,
+Contract details are in `COMPANION_COMMS.md`, `MOTOR_DETECT_RESULTS.md`,
 `MOVEMENT_RESULTS.md`, `SECOND_BOARD_FAULTS.md` and `COMMAND_DISPATCH.md`.
 Offline tests and their hardware limits are in `test/host/README.md`.

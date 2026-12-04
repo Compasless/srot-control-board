@@ -182,7 +182,7 @@ are not the supported configuration path. See [docs/BLUEOS.md](docs/BLUEOS.md).
   scopes. Both CPUs can still be paused by flash operations; see upstream issue #47.
 
 Start with [High-level Compute Integration](HIGH_LEVEL_COMPUTE_INTEGRATION.md);
-[JETSON_COMMS.md](JETSON_COMMS.md) remains the authoritative wire contract.
+[COMPANION_COMMS.md](COMPANION_COMMS.md) remains the authoritative wire contract.
 
 ---
 

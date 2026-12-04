@@ -9,6 +9,7 @@
 #include "comms/params.h"            // g_params.leak_en — the LEAK health bit's "enabled" state
 #include "comms/flare_order.h"       // FLARE_* — the latched run order, absent until one arrives
 #include "control/depth_control.h"   // preview()/lastError() — depth-loop observability
+#include "control/allocator.h"
 #include "control/mixer.h"           // mix() is pure — preview the depth chain disarmed
 #include "control/yaw_ref.h"         // state() — is the heading absolute or boot-relative?
 #include "control/autotune.h"        // live limit-cycle measurement (AT_*)
@@ -21,7 +22,7 @@
 extern volatile uint32_t g_stack_hw[6];
 
 #ifndef MAV_CMD_SROT_MOVE
-#define MAV_CMD_SROT_MOVE 31000   // custom high-level move (see docs/JETSON_COMMS.md)
+#define MAV_CMD_SROT_MOVE 31000   // custom high-level move (see COMPANION_COMMS.md)
 #endif
 
 namespace mav_stream {
@@ -169,7 +170,7 @@ static void reportEscNotDetected(const Snap& s) {
 // silently discards any message whose id is missing from its CRC-extra table — no error, no
 // callback — so a standard companion cannot decode it in any dialect, and the board reporting
 // RPM perfectly looks exactly like an ESC or Bluejay fault. The companion verified this on
-// pymavlink 2.4.49 against common/ardupilotmega/all/development (JETSON_FEEDBACK.md §8).
+// pymavlink 2.4.49 against common/ardupilotmega/all/development (COMPANION_FEEDBACK.md §8).
 //
 // ESC_TELEMETRY_1_TO_4 (11030) / _5_TO_8 (11031) are in the ardupilotmega dialect we already
 // vendor and include, carry exactly 4 ESCs each — an exact fit for 8 thrusters — and decode
@@ -661,7 +662,7 @@ static void updateMove(const Snap& s, uint32_t now) {
 // These were hardcoded literals, which made the fixed 10 Hz ATTITUDE the hard ceiling for
 // every loop the companion runs — it could not turn it up for a control loop or down for a
 // slow link, and with neither 511 nor REQUEST_DATA_STREAM (66) implemented there was no
-// standard mechanism at all (JETSON_FEEDBACK.md §5).
+// standard mechanism at all (COMPANION_FEEDBACK.md §5).
 //
 // `ms` is the live interval; `def_ms` is what a `0` request restores. 0 in `ms` means the
 // stream is DISABLED (a -1 request), which is why the send tests below check it.
@@ -763,6 +764,31 @@ static void configBanner(uint32_t now) {
                  (int)lroundf(g_params.mot_dir[4]) * d[4], (int)lroundf(g_params.mot_dir[5]) * d[5],
                  (int)lroundf(g_params.mot_dir[6]) * d[6], (int)lroundf(g_params.mot_dir[7]) * d[7]);
         queueStatusText(MAV_SEVERITY_INFO, buf);
+
+        // Key point: PER-AXIS AUTHORITY, on a geometric frame only.
+        //
+        // A +-1 mixer calls every axis "1.0". On the mongla-5 hull the axes differ
+        // by 5.71x -- sway 2.000 against yaw 0.350, which is exactly the reduced
+        // matrix's condition number -- so the per-axis PID gains must differ by the
+        // same factor. Until this line existed nothing anywhere could read those
+        // numbers: an operator tuning yaw against sway's scale was fighting a 5.7x
+        // error with no way to see it. Same argument as FR and DIR above --
+        // configuration is behaviour, and this is the configuration that decides
+        // what a demand of 1.0 MEANS.
+        //
+        // A ROLL authority of 0.000 is the unactuated axis saying so on the wire.
+        if (mixer::activeFrameClass() != 0) {
+            sendNamed(now, "FRAME_ACT", (float)mixer::activeFrameClass());
+            snprintf(buf, sizeof(buf),
+                     "AUTH sw%.2f su%.2f hv%.2f pi%.2f rl%.2f yw%.2f",
+                     (double)allocator::authority(allocator::AX_SWAY),
+                     (double)allocator::authority(allocator::AX_SURGE),
+                     (double)allocator::authority(allocator::AX_HEAVE),
+                     (double)allocator::authority(allocator::AX_PITCH),
+                     (double)allocator::authority(allocator::AX_ROLL),
+                     (double)allocator::authority(allocator::AX_YAW));
+            queueStatusText(MAV_SEVERITY_INFO, buf);
+        }
     }
 
     // A bench affordance that became permanent is the failure this catches: with COMPID = 0

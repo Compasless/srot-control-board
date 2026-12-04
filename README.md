@@ -107,7 +107,7 @@ The full mode table and sensor requirements are in [ARCHITECTURE.md](ARCHITECTUR
 | **[ALGORITHMS.md](ALGORITHMS.md)** | Control algorithms and their implementation |
 | **[PARAMETERS.md](PARAMETERS.md)** | Parameters, defaults, units and backup |
 | **[High-level Compute Integration](HIGH_LEVEL_COMPUTE_INTEGRATION.md)** | Connect a ROS 2 workspace, adapt its flight-controller interface and run mission actions |
-| **[JETSON_COMMS.md](JETSON_COMMS.md)** | Companion wire contract: messages, rates, units, results and sign conventions |
+| **[COMPANION_COMMS.md](COMPANION_COMMS.md)** | Companion wire contract: messages, rates, units, results and sign conventions |
 | **[Hengla vs ArduSub](docs/VS_ARDUSUB.md)** | Why SROT is the preferred architecture for this project's autonomous and ROV workflows |
 | **[VISION_API.md](VISION_API.md)** | Planned vision-guided control interface; not implemented on `main` |
 | **[docs/PID_TUNING.md](docs/PID_TUNING.md)** | Tuning procedure and lessons from water tests |
@@ -120,7 +120,7 @@ The dated integration records remain available for traceability:
 
 | Record | Purpose |
 |---|---|
-| [ROS workspace feedback](JETSON_FEEDBACK.md) | Companion-side findings and follow-up |
+| [ROS workspace feedback](COMPANION_FEEDBACK.md) | Companion-side findings and follow-up |
 | [Firmware changelog for the ROS workspace](FIRMWARE_CHANGELOG_FOR_ROS_WORKSPACE.md) | Integration changes and their rationale |
 | [Design review, 2026-08-03](DOC_DRIFT_AND_DESIGN_REVIEW_2026-08-03.md) | Historical documentation and implementation findings |
 | [Bench findings, 2026-08-02](BENCH_FINDINGS_FROM_ROS_WORKSPACE_2026-08-02.md) | Measured depth-sensor fault evidence |
