@@ -37,8 +37,8 @@ void Task_SensorRead(void* pv) {
     analog_mon::Sample an;
 
     // Decimation counter off the TASK_SENSOR_HZ (500 Hz) base. The Bar30 is not decimated:
-    // bar30::poll() runs every tick and does at most one short I2C transaction, so its
-    // OSR 8192 conversions (~38 ms a sample) never hold up the IMU poll.
+    // bar30::poll() advances conversion or recovery each tick. It spreads the ADC
+    // conversion and PROM reset waits across ticks so the IMU can keep polling.
     const uint8_t  ANLG_DIV  = TASK_SENSOR_HZ / 10;   // ~10 Hz
     uint8_t  anlg_cnt = 0;
 

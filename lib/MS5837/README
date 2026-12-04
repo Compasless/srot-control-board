@@ -37,7 +37,9 @@ THE FIVE DEVIATIONS FROM UPSTREAM
 Each is marked `SROT DEVIATION n of 5` in MS5837.cpp. If you re-vendor a newer upstream,
 re-apply all five or re-open all of the above.
 
-  1. reset()          millis()-vs-millis(), 20 ms wait (was micros()-vs-millis(), 0 ms).
+  1. reset()          Keep the 20 ms PROM reload margin on the same millis() clock.
+                      At runtime startReset() / pollReset() wait across ticks and read
+                      one word per poll. Boot uses the same steps through reset().
   2. reset()          validate the PROM's own CRC-4 and fail begin() when it does not match.
                       Upstream says "SKIP CRC check (for now)"; that comment is the bug's
                       last line of defence and it was switched off.

@@ -7,5 +7,7 @@ steady     OSR 8192 for both conversions; at least 20 samples a second; no wait 
            same conversions.
 bus_error  one failed command gives one FAILED, then no bus traffic for the back-off,
            then samples again.
+recovery   sustained failures trigger a reset. No poll waits or reads the PROM in a
+           burst. A corrupt PROM keeps depth unavailable until a later reset succeeds.
 
 python3 test/bar30_poll/run.py

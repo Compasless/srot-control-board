@@ -38,53 +38,57 @@ bool MS5837::isConnected()
 
 bool MS5837::reset(uint8_t mathMode)
 {
-  command(MS5837_CMD_RESET);
-  if (_error != MS5837_OK)
-  {
-    return false;
-  }
-  //  ---- SROT DEVIATION 1 of 5 (2026-08-02) --------------------------------------
-  //  Upstream reads `uint32_t start = millis();` and then compares `micros() - start`.
-  //  micros() is ~1000x larger, so the condition is false on its FIRST evaluation and the
-  //  loop body NEVER RUNS: the mandatory post-RESET delay was zero. The MS5837 needs ~2.8 ms
-  //  after a RESET to reload its calibration PROM into the readable registers, so
-  //  initConstants() below was racing that reload and the coefficients were timing luck at
-  //  every boot. A corrupted C5 (Tref) of ~42220 instead of ~26646 reports -160 C; ~27833
-  //  reports +10 C; an intact read reports correctly. That is exactly the "sometimes -160,
-  //  sometimes 10, sometimes perfect" the vehicle showed.
-  //
-  //  20 ms against a ~2.8 ms requirement. This runs once at boot, so the margin is free.
-  uint32_t start = millis();
-  //  while loop prevents blocking RTOS
-  while (millis() - start < 20)
+  if (!startReset(mathMode)) return false;
+  ResetStatus status;
+  while ((status = pollReset()) == ResetStatus::Pending)
   {
     yield();
     delay(1);
   }
+  return status == ResetStatus::Ready;
+}
 
-  initConstants(mathMode);
-  if (_error != MS5837_OK)
+bool MS5837::startReset(uint8_t mathMode)
+{
+  _resetStatus = ResetStatus::Failed;
+  command(MS5837_CMD_RESET);
+  if (_error != MS5837_OK) return false;
+
+  //  SROT deviation 1: keep the 20 ms PROM reload margin. Anchor it after RESET returns
+  //  so time spent on the I2C command cannot count toward the wait.
+  _resetStarted = millis();
+  _resetWord = 0;
+  _resetMathMode = mathMode;
+  _resetStatus = ResetStatus::Pending;
+  return true;
+}
+
+MS5837::ResetStatus MS5837::pollReset()
+{
+  if (_resetStatus != ResetStatus::Pending || millis() - _resetStarted < 20)
+    return _resetStatus;
+  if (!readPromWord(_resetWord))
   {
-    return false;
+    _resetStatus = ResetStatus::Failed;
+    return _resetStatus;
   }
-  //  ---- SROT DEVIATION 2 of 5 ---------------------------------------------------
-  //  Upstream says "SKIP CRC check (for now)". The PROM carries a 4-bit CRC for precisely
-  //  the failure above, and skipping it is what let a garbage coefficient set present itself
-  //  as a healthy sensor. A bad PROM corrupts dT, and dT feeds `offset` and `sens` — so it
-  //  silently corrupts PRESSURE and DEPTH too, not just the temperature you can see.
+  if (++_resetWord < 7) return ResetStatus::Pending;
+
   if (!promCrcOk())
   {
     _error = MS5837_ERROR_CRC;
-    return false;
+    _resetStatus = ResetStatus::Failed;
+    return _resetStatus;
   }
 
-  //  derive the type from mathMode instead of the other way around.
-  //  user must provide correct mathMode.
+  initConstants(_resetMathMode);
   _type = MS5837_TYPE_30;
-  if (mathMode == 1) _type = MS5837_TYPE_02;
-  if (mathMode == 2) _type = MS5803_TYPE_01;
-  return true;
+  if (_resetMathMode == 1) _type = MS5837_TYPE_02;
+  if (_resetMathMode == 2) _type = MS5803_TYPE_01;
+  _resetStatus = ResetStatus::Ready;
+  return _resetStatus;
 }
+
 
 uint8_t MS5837::getType()
 {
@@ -421,33 +425,29 @@ void MS5837::initConstants(uint8_t mathMode)
   }
 
 
-  for (uint8_t i = 0; i < 7 ; i++)
+  for (uint8_t i = 0; i < 7; ++i)
   {
-    _wire->beginTransmission(_address);
-    _wire->write(MS5837_CMD_READ_PROM + i + i);
-    _error = _wire->endTransmission();
-    if (_error != MS5837_OK)
-    {
-      return;
-    }
-    uint8_t length = 2;
-    if (_wire->requestFrom(_address, length) != length)
-    {
-      _error = MS5837_ERROR_REQUEST;
-      return;
-    }
-    uint16_t tmp = _wire->read() << 8;
-    tmp |= _wire->read();
-    //  SROT: keep the RAW word. C[] is scaled by the mathMode multiplier, so it cannot be
-    //  CRC'd after the fact; the CRC is defined over the unscaled PROM image.
-    _prom[i] = tmp;
-    C[i] *= tmp;
+    C[i] *= _prom[i];
   }
-  _error = MS5837_OK;
+}
+
+bool MS5837::readPromWord(uint8_t index)
+{
+  command(MS5837_CMD_READ_PROM + index + index);
+  if (_error != MS5837_OK) return false;
+  const uint8_t length = 2;
+  if (_wire->requestFrom(_address, length) != length)
+  {
+    _error = MS5837_ERROR_REQUEST;
+    return false;
+  }
+  const uint16_t high = _wire->read();
+  _prom[index] = (high << 8) | _wire->read();
+  return true;
 }
 
 
-//  ---- SROT DEVIATION 3 of 5 -----------------------------------------------------
+//  ---- SROT DEVIATION 2 of 5 -----------------------------------------------------
 //  MS5837 PROM CRC-4, per the datasheet's AN520 reference implementation.
 //  Word 0 holds the 4-bit CRC in bits 15..12; it is computed over words 0..6 with that
 //  nibble zeroed, plus a zero-valued 8th word.
