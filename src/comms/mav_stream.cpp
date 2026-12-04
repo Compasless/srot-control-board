@@ -587,10 +587,11 @@ void sendAutopilotVersion() {
 }
 
 // COMMAND_ACK addressed back to the move's sender (Jetson), carrying progress %.
-static bool sendMoveAck(uint8_t sys, uint8_t comp, uint8_t result, uint8_t progress) {
+static bool sendMoveAck(uint8_t sys, uint8_t comp, uint8_t result, uint8_t progress,
+                        int32_t detail = 0) {
     mavlink_message_t m;
     mavlink_msg_command_ack_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-        MAV_CMD_SROT_MOVE, result, progress, 0, sys, comp);
+        MAV_CMD_SROT_MOVE, result, progress, detail, sys, comp);
     return mav::txReliable(m);
 }
 
@@ -612,10 +613,18 @@ static void updateMove(const Snap& s, uint32_t now) {
     static bool s_seen_active = false, s_resolved = false;
     static uint8_t s_src_sys = 0, s_src_comp = 0;
     static uint8_t s_result = MAV_RESULT_IN_PROGRESS;
+    static int32_t s_detail = 0;
+
+    auto setOutcome = [&](MoveOutcome outcome) {
+        s_result = moveResult(outcome);
+        s_detail = 0;
+        if (outcome == MoveOutcome::TIMED_OUT) s_detail = SROT_MOVE_DETAIL_TIMED_OUT;
+        if (outcome == MoveOutcome::REACHED) s_detail = SROT_MOVE_DETAIL_REACHED;
+    };
 
     auto terminal = [&]() -> bool {
         const uint8_t pct = s_result == MAV_RESULT_ACCEPTED ? 100 : 0;
-        if (!sendMoveAck(s_src_sys, s_src_comp, s_result, pct)) return false;
+        if (!sendMoveAck(s_src_sys, s_src_comp, s_result, pct, s_detail)) return false;
         sendNamed(now, "MV_STATE", 0); // phase values are unchanged
         sendNamed(now, "MV_PROG", s_result == MAV_RESULT_ACCEPTED ? 1.0f : 0.0f);
         s_resolved = true;
@@ -625,13 +634,12 @@ static void updateMove(const Snap& s, uint32_t now) {
     if (s.mv_seq != 0 && s.mv_seq != s_seq) {
         if (s_seq != 0 && !s_resolved) {
             if (s_result == MAV_RESULT_IN_PROGRESS) {
-                s_result = s.mv_done_seq == s_seq
-                    ? moveResult(s.mv_done_outcome) : MAV_RESULT_CANCELLED;
+                setOutcome(s.mv_done_seq == s_seq ? s.mv_done_outcome : MoveOutcome::CANCELLED);
             }
             if (!terminal()) return; // keep old peer/result until this frame is accepted
         }
         s_seq = s.mv_seq; t_ack = 0; s_seen_active = false; s_track_ms = now;
-        s_resolved = false; s_result = MAV_RESULT_IN_PROGRESS;
+        s_resolved = false; s_result = MAV_RESULT_IN_PROGRESS; s_detail = 0;
         s_src_sys = s.mv_src_sys; s_src_comp = s.mv_src_comp;
     }
     if (s_seq == 0 || s_resolved) return;
@@ -639,11 +647,12 @@ static void updateMove(const Snap& s, uint32_t now) {
 
     if (s_result == MAV_RESULT_IN_PROGRESS) {
         if (s.mv_done_seq == s_seq) {
-            s_result = moveResult(s.mv_done_outcome);
+            setOutcome(s.mv_done_outcome);
         } else if (!s_seen_active && s.mode != (uint8_t)FlightMode::AUTO &&
                    (now-s_track_ms) > 500) {
             // Existing refused-AUTO escape hatch, now retried on TX failure too.
             s_result = MAV_RESULT_FAILED;
+            s_detail = SROT_MOVE_DETAIL_NOT_STARTED;
         }
     }
     if (s_result != MAV_RESULT_IN_PROGRESS) { terminal(); return; }
