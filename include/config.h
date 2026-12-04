@@ -55,7 +55,13 @@
 #define MAV_SYSTEM_ID           1           // this vehicle's system id
 #define MAV_COMPONENT_ID        1           // MAV_COMP_ID_AUTOPILOT1
 #define MAVLINK_SERIAL          Serial      // UART0 (TX0/RX0) to companion computer / BlueOS
-#define MAVLINK_BAUD            115200
+#define MAVLINK_BAUD            115200      // Standard USB MAVLink profile.
+#define MAVLINK_BAUD_FAST       1000000     // Optional direct-USB bench profile.
+#ifdef SROT_USB_1MBAUD
+#define MAVLINK_USB_BAUD        MAVLINK_BAUD_FAST
+#else
+#define MAVLINK_USB_BAUD        MAVLINK_BAUD
+#endif
 
 // -----------------------------------------------------------------------------
 // SECTION 2 — HARDWARE PINS  (strictly mapped to avoid flash/boot conflicts)
