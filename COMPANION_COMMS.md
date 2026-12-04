@@ -40,6 +40,29 @@ m.wait_heartbeat()                      # vehicle is sysid 1
 #   m.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID,0,0,0)
 ```
 
+### Disarmed distance-uplink qualification
+
+The optional `esp32-vision-speed-bench` build reports samples from a direct-USB
+`VISION_SPEED_ESTIMATE` (103) stream while the board is disarmed. It uses the
+standard 115200 baud rate. For this test, use the exact companion ID configured
+in `FS_GCS_SYSID` and `FS_GCS_COMPID`, commonly 255/191, with both fields nonzero.
+Run the comparison with propulsion power disconnected. This build reports data
+only. The control loop does not consume the samples.
+
+The sender uses the board's clock for `usec`. The prototype accepts strictly
+increasing captures less than 400 ms old, rejects future captures, and checks
+that horizontal body FRD velocities and their positive variances are finite.
+Absolute velocity is limited to 3 m/s per horizontal axis. The 400 ms window
+matches the proposed DIST change and should be checked with the actual stream.
+
+After the first packet, `NAMED_VALUE_INT` reports cumulative `VEL_OK` and
+`VEL_REJ` counts. `DEBUG_VECT` named `VEL_BENCH` reports the latest newly
+accepted sample at up to 5 Hz. Its `time_usec` is the original capture stamp,
+`x` and `y` are forward and right velocity in m/s, and `z` is capture age
+at receipt in milliseconds. Compare the sender and board logs, repeat with
+delayed and reordered packets, and check that the accepted count stops when
+the feed stops. Bench diagnostics pause during a parameter-list download.
+
 ---
 
 ## 2. Arm / disarm — `MAV_CMD_COMPONENT_ARM_DISARM` (400)
