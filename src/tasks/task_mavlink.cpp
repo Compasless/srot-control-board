@@ -25,18 +25,29 @@ static void inspectBenchVelocity(const mavlink_message_t& msg) {
     const uint64_t rx_us = esp_timer_get_time();
     const int companion_sysid = (int)g_params.fs_gcs_sysid;
     const int companion_compid = (int)g_params.fs_gcs_compid;
-    bool disarmed = false;
+    bool permitted_state = false;
     {
         StateLock lk(g_state.mtx_control, 0);
-        if (lk.ok()) disarmed = !g_state.control.armed;
+        if (lk.ok()) permitted_state = !g_state.control.armed;
+#ifdef SROT_DISTANCE_CONTROL
+        permitted_state = lk.ok();
+#endif
     }
 
     mavlink_vision_speed_estimate_t velocity;
     mavlink_msg_vision_speed_estimate_decode(&msg, &velocity);
-    const bool permitted = disarmed && companion_sysid > 0 && companion_compid > 0 &&
+    const bool permitted = permitted_state && companion_sysid > 0 && companion_compid > 0 &&
         msg.sysid == companion_sysid && msg.compid == companion_compid;
-    s_speed_bench.observe(permitted, rx_us, velocity.usec, velocity.x, velocity.y,
-                          velocity.covariance[0], velocity.covariance[4]);
+    const bool accepted = s_speed_bench.observe(permitted, rx_us, velocity.usec, velocity.x,
+                                                velocity.y, velocity.covariance[0], velocity.covariance[4]);
+#ifdef SROT_DISTANCE_CONTROL
+    if (accepted) {
+        StateLock lk(g_state.mtx_control, 0);
+        if (lk.ok()) g_state.control.companion_velocity = s_speed_bench;
+    }
+#else
+    (void)accepted;
+#endif
 }
 
 static void reportBenchVelocity(uint32_t now_ms) {

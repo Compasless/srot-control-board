@@ -60,6 +60,15 @@
 // Additional detail on SROT_MOVE failures in COMMAND_ACK.result_param2.
 #define SROT_MOVE_DETAIL_TIMED_OUT     1
 #define SROT_MOVE_DETAIL_NOT_STARTED   2
+#define SROT_MOVE_DETAIL_REACHED       4
+#define SROT_MOVE_DETAIL_VELOCITY_LOST 3
+#define SROT_MOVE_MAX_STANDARD_WIRE    9
+#define SROT_MOVE_DIST_WIRE            10
+#ifdef SROT_DISTANCE_CONTROL
+#define SROT_DIST_MAX_M                20.0f
+#define SROT_DIST_MAX_SPEED_MPS        0.5f
+#define SROT_DIST_MAX_TIMEOUT_S        300.0f
+#endif
 
 // -----------------------------------------------------------------------------
 // SECTION 2 — HARDWARE PINS  (strictly mapped to avoid flash/boot conflicts)

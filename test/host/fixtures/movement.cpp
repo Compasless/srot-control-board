@@ -25,6 +25,10 @@ void sendStatusText(uint8_t,const char*) {}
 #include "move_reporting.inc"
 }
 static uint8_t s_cmd_src_sys=255, s_cmd_src_comp=190;
+#ifdef SROT_DISTANCE_CONTROL
+static uint64_t esp_timer_get_time() { return uint64_t(host_millis) * 1000; }
+#endif
+#include "move_command_validation.inc"
 static int command(float p[7]) {
     switch (MAV_CMD_SROT_MOVE) {
 #include "move_command.inc"
@@ -41,6 +45,9 @@ struct MoveInput {
     uint32_t mv_seq=12;
     uint8_t mv_type=(uint8_t)movement::Type::DIVE, mv_submode=0;
     float mv_primary=4, mv_speed=0, mv_aux=0, mv_timeout=2, yaw=0, depth=1;
+#ifdef SROT_DISTANCE_CONTROL
+    vision_speed_bench::Receiver companion_velocity;
+#endif
 };
 static void startNew(const MoveInput& in,uint32_t& prev_mv_seq) {
 #include "move_start.inc"
@@ -145,7 +152,7 @@ int main() {
     assert(ack(0).result==MAV_RESULT_FAILED && ack(0).target_system==255);
     assert(ack(0).result_param2==SROT_MOVE_DETAIL_TIMED_OUT);
     assert(ack(1).result==MAV_RESULT_ACCEPTED && ack(1).target_system==42);
-    assert(ack(1).result_param2==0);
+    assert(ack(1).result_param2==SROT_MOVE_DETAIL_REACHED);
     sent.clear(); updateMove(s,3000); assert(sent.empty()); // terminal is not repeated forever
     s.mv_seq=24; s.mv_active=true; updateMove(s,3400); sent.clear();
     s.mv_seq=25; s.mv_src_sys=43; updateMove(s,3800);
@@ -154,5 +161,34 @@ int main() {
     updateMove(s,4000);
     sent.clear(); updateMove(s,4501);
     assert(ack().result==MAV_RESULT_FAILED && ack().result_param2==SROT_MOVE_DETAIL_NOT_STARTED);
+#ifdef SROT_DISTANCE_CONTROL
+    g_state.control.armed = true;
+    g_state.control.mode = FlightMode::DEPTH_HOLD;
+    float measured[7] = {SROT_MOVE_DIST_WIRE, -0.3f, 0.2f, 1.0f, 5, 0, 0};
+    assert(command(measured)==MAV_RESULT_DENIED);
+    assert(g_state.control.mode==FlightMode::DEPTH_HOLD);
+    auto& velocity = g_state.control.companion_velocity;
+    const uint64_t sample_us = esp_timer_get_time();
+    assert(velocity.observe(true, sample_us, sample_us, 0, -0.05f, 0.01f, 0.01f));
+    assert(command(measured)==MAV_RESULT_IN_PROGRESS);
+    assert(g_state.control.mode==FlightMode::AUTO);
+    movement::enter(1.0f);
+    movement::setDistanceSample(velocity, sample_us);
+    movement::start(movement::Type::DIST, -0.3f, 0.2f, 1, 1, 5, 0, 1);
+    const auto active = tick(1.0f);
+    assert(active.fwd==0 && active.lat<0);
+    movement::setDistanceSample(velocity, sample_us + 400000);
+    const auto expired = tick(1.0f);
+    assert(expired.fwd==0 && expired.lat==0);
+    tick(1.0f);
+    assert(movement::outcome()==MoveOutcome::VELOCITY_LOST);
+    sent.clear(); s.mv_seq=27; s.mv_done_seq=27;
+    s.mv_done_outcome=movement::outcome();
+    updateMove(s,5000);
+    assert(ack().result==MAV_RESULT_FAILED && ack().result_param2==SROT_MOVE_DETAIL_VELOCITY_LOST);
+#else
+    float measured[7] = {SROT_MOVE_DIST_WIRE, -0.3f, 0.2f, 1.0f, 5, 0, 0};
+    assert(command(measured)==MAV_RESULT_DENIED);
+#endif
     puts("movement: heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries");
 }
