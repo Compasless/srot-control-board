@@ -170,7 +170,8 @@ configuration and operator interface; ArduPilot-gated setup pages in QGC/BlueOS
 are not the supported configuration path. See [docs/BLUEOS.md](docs/BLUEOS.md).
 
 - **Transport:** the high-level compute connects directly to the board over USB
-  serial, MAVLink 2 at 115200 baud, sysid/compid 1/1.
+  serial, MAVLink 2 at 115200 baud by default, sysid/compid 1/1. The optional
+  `esp32-usb-1m` bench build requires a matching host rate.
 - **Teleoperation:** `MANUAL_CONTROL` supplies pilot axes and buttons.
 - **Autonomy:** `MAV_CMD_SROT_MOVE` (31000) enters AUTO (23) for on-board primitives
   with progress and terminal results. This is distinct from an ArduSub GUIDED

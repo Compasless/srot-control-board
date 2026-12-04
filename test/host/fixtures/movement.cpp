@@ -130,7 +130,9 @@ int main() {
     Snap s; s.control_valid=true; s.mode=(uint8_t)FlightMode::AUTO;
     s.mv_seq=21; s.mv_done_seq=21; s.mv_done_outcome=MoveOutcome::TIMED_OUT;
     s.mv_src_sys=255; s.mv_src_comp=190;
-    updateMove(s,1000); assert(ack().result==MAV_RESULT_FAILED); sent.clear();
+    updateMove(s,1000);
+    assert(ack().result==MAV_RESULT_FAILED && ack().result_param2==SROT_MOVE_DETAIL_TIMED_OUT);
+    sent.clear();
     s.mv_seq=22; s.mv_active=true; updateMove(s,1500); sent.clear();
     s.control_valid=false; s.mv_active=false; updateMove(s,2000); assert(sent.empty());
     s.control_valid=true; s.mv_done_outcome=MoveOutcome::REACHED; // result belongs to 21
@@ -141,10 +143,16 @@ int main() {
     s.mv_done_seq=23; s.mv_done_outcome=MoveOutcome::REACHED;
     accept_tx=true; updateMove(s,2600);
     assert(ack(0).result==MAV_RESULT_FAILED && ack(0).target_system==255);
+    assert(ack(0).result_param2==SROT_MOVE_DETAIL_TIMED_OUT);
     assert(ack(1).result==MAV_RESULT_ACCEPTED && ack(1).target_system==42);
+    assert(ack(1).result_param2==SROT_MOVE_DETAIL_REACHED);
     sent.clear(); updateMove(s,3000); assert(sent.empty()); // terminal is not repeated forever
     s.mv_seq=24; s.mv_active=true; updateMove(s,3400); sent.clear();
     s.mv_seq=25; s.mv_src_sys=43; updateMove(s,3800);
     assert(ack(0).result==MAV_RESULT_CANCELLED && ack(0).target_system==42);
+    sent.clear(); s.mv_seq=26; s.mv_active=false; s.mode=(uint8_t)FlightMode::STABILIZE;
+    updateMove(s,4000);
+    sent.clear(); updateMove(s,4501);
+    assert(ack().result==MAV_RESULT_FAILED && ack().result_param2==SROT_MOVE_DETAIL_NOT_STARTED);
     puts("movement: heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries");
 }

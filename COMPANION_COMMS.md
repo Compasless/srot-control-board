@@ -24,10 +24,24 @@ The companion does not duplicate the attitude/depth loops or the primitive's bra
 |-----------------|-------------------------------------------------------------|
 | Protocol        | MAVLink 2                                                    |
 | Physical        | ESP32 **UART0** (`Serial`, TX0/RX0) → BlueOS / companion     |
-| Baud            | **115200** (`MAVLINK_BAUD`)                                  |
+| Baud            | **115200** (`MAVLINK_BAUD`) by default                     |
 | Vehicle sysid   | **1** (`MAV_SYSTEM_ID`)                                      |
 | Autopilot compid| **1** = `MAV_COMP_ID_AUTOPILOT1` (`MAV_COMPONENT_ID`)        |
 | GCS failsafe    | No GCS `HEARTBEAT` for **5 s** (`GCS_FAILSAFE_MS = 5000`) → failsafe (surface) |
+
+The optional `esp32-usb-1m` build sets the firmware's UART0 and its PlatformIO
+monitor to 1,000,000 baud. For that build, set Mongla's `SROT_USB_BAUD` to
+`1000000` or select `1000000` in Bondor for a direct USB connection. Leave
+Bondor at 115200 when using its separate USB-to-LoRa bridge. The Pico UART and
+LoRa profile already have their own settings.
+
+Qualify the faster profile while disarmed on the actual USB adapter and
+companion, using one port owner at a time. The September 10 bench measurement
+for PR #17 counted 5,969 bytes/s at idle at 115200. Repeat the receive-rate
+measurement and compare CRC errors, missing frames and heartbeat intervals at
+both rates, including with the intended telemetry and uplink active. A port
+opening successfully only confirms OS access. To roll back, use the standard
+`esp32doit-devkit-v1` build and return the direct-USB host to 115200.
 
 The companion must send its own `HEARTBEAT` at ≥1 Hz or the AUV trips the GCS failsafe. All commands
 target `target_system = 1`, `target_component = 1` (or `0` = broadcast, also accepted).
@@ -209,6 +223,15 @@ confirmation as unknown, rather than successful completion.
 > could never observe the transition: `IN_PROGRESS` at 3 Hz, indefinitely, in exactly the
 > situations where the vehicle was already in trouble. Fixed by ending the move when AUTO is
 > taken away and publishing `mv_*` unconditionally. See `AUDIT.md` R35.
+
+For a `SROT_MOVE` ACK with `result = MAV_RESULT_ACCEPTED`, `result_param2 = 4`
+confirms that the controller reached the target. The companion may accept the
+subsequent armed handoff to DEPTH_HOLD or STABILIZE based on a fresh heartbeat.
+For a `SROT_MOVE` ACK with `result = MAV_RESULT_FAILED`, `result_param2` gives
+the board's reason. `1` means the move timed out before reaching its target.
+`2` means AUTO did not start the move. A missing or zero detail means the
+board reported a failure without a specific reason. The result still belongs
+to the original addressed move, including when the board retries transmission.
 
 - Immediately: `COMMAND_ACK(command=31000, result=MAV_RESULT_IN_PROGRESS)`.
 - While running: `COMMAND_ACK(..., IN_PROGRESS, progress=0..99)` at **~3 Hz** (`progress` = percent),
