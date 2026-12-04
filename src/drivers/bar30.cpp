@@ -24,6 +24,7 @@ static bool s_ok = false;
 // consume that flag never fired.
 static uint8_t  s_fail_n = 0;
 static uint32_t s_last_retry_ms = 0;
+static bool     s_reset_pending = false;
 
 // A sensor that has failed this many reads in a row is not a sensor any more.
 static const uint8_t  FAIL_UNHEALTHY = 3;
@@ -113,6 +114,7 @@ bool begin() {
     // is genuinely corrupt or the sensor is absent, all three fail and we report absent —
     // which is the honest answer and the one that keeps DEPTH_HOLD refused.
     s_ok = false;
+    s_reset_pending = false;
     for (uint8_t attempt = 0; attempt < 3 && !s_ok; ++attempt) {
         if (attempt) delay(20);
         s_ok = tryBegin();
@@ -131,7 +133,7 @@ bool begin() {
 // two per sample, and the old blocking read() spent all of it inside the sensor task,
 // which polls the IMU every 2 ms. A higher OSR "made the read fail outright" for that
 // reason. Here the task starts a conversion, keeps polling the IMU, and collects the
-// result on a later tick: every call does at most one short I2C transaction.
+// result on a later tick. A poll fetches one ADC value and may start D2.
 static const uint8_t  OSR_BITS       = 13;    // OSR 8192, both pressure and temperature
 static const uint32_t FAIL_BACKOFF_MS = 500;  // after a failed step, before the next start
 
@@ -145,40 +147,46 @@ static Poll failStep(uint32_t now) {
     s_step = Step::IDLE;
     s_next_ms = now + FAIL_BACKOFF_MS;
     if (s_fail_n < 255) ++s_fail_n;
-    if (s_fail_n >= FAIL_RETRY && now - s_last_retry_ms >= RETRY_GAP_MS) {
-        s_last_retry_ms = now;
-        s_ok = tryBegin();
-        if (s_ok) s_fail_n = 0;
-    }
+    if (s_fail_n >= FAIL_RETRY) s_ok = false;
     return Poll::FAILED;
+}
+
+static Poll pollRecovery(uint32_t now) {
+    if (!s_reset_pending) {
+        if (now - s_last_retry_ms < RETRY_GAP_MS) return Poll::FAILED;
+        s_last_retry_ms = now;
+        s_reset_pending = s_ms.startReset(MS5837_TYPE_30);
+        return s_reset_pending ? Poll::PENDING : Poll::FAILED;
+    }
+
+    const auto reset = s_ms.pollReset();
+    if (reset == MS5837::ResetStatus::Pending) return Poll::PENDING;
+    s_reset_pending = false;
+    if (reset == MS5837::ResetStatus::Failed) return Poll::FAILED;
+
+    s_ms.setDensity(0.99802f);
+    s_fail_n = 0;
+    s_ok = true;
+    return Poll::PENDING;
 }
 
 Poll poll(Sample& out, float surface_mbar) {
     const uint32_t now = millis();
-
-    if (!s_ok) {
-        // Bounded recovery attempt for a sensor that failed at boot or dropped off later.
-        s_step = Step::IDLE;
-        if (now - s_last_retry_ms >= RETRY_GAP_MS) {
-            s_last_retry_ms = now;
-            if (tryBegin()) { s_ok = true; s_fail_n = 0; }
-        }
-        return s_ok ? Poll::PENDING : Poll::FAILED;
-    }
+    if (!s_ok) return pollRecovery(now);
 
     const uint32_t wait = MS5837::conversionMillis(OSR_BITS);
     switch (s_step) {
     case Step::IDLE:
         if ((int32_t)(now - s_next_ms) < 0) return Poll::PENDING;
         if (s_ms.startConversion(false, OSR_BITS) != 0) return failStep(now);
-        s_step = Step::PRESSURE; s_step_ms = now;
+        s_step = Step::PRESSURE; s_step_ms = millis();
         return Poll::PENDING;
     case Step::PRESSURE:
         if (now - s_step_ms < wait) return Poll::PENDING;
         s_d1 = s_ms.fetchConversion();
         if (s_ms.getLastError() != 0) return failStep(now);
         if (s_ms.startConversion(true, OSR_BITS) != 0) return failStep(now);
-        s_step = Step::TEMPERATURE; s_step_ms = now;
+        s_step = Step::TEMPERATURE; s_step_ms = millis();
         return Poll::PENDING;
     case Step::TEMPERATURE:
         if (now - s_step_ms < wait) return Poll::PENDING;

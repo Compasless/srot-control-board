@@ -19,6 +19,7 @@ struct FakeMs5837 {
     // Instrumentation
     unsigned transactions = 0, early_adc_reads = 0, fail_next = 0;
     std::vector<uint8_t> osr_seen;
+    bool reject_conversion = false;
 
     static uint32_t maxConversionUs(uint8_t osr) {
         static const uint32_t us[6] = {600, 1170, 2280, 4540, 9040, 18080};
@@ -27,6 +28,8 @@ struct FakeMs5837 {
     int command(uint8_t c, uint32_t now) {
         ++transactions;
         if (fail_next) { --fail_next; return 2; }
+        if (reject_conversion && ((c >= 0x40 && c <= 0x4A) ||
+                                  (c >= 0x50 && c <= 0x5A))) return 2;
         cmd = c;
         if (c >= 0x40 && c <= 0x4A) { convert_kind = 0; convert_osr = (c - 0x40) / 2; convert_ms = now; ready_valid = false; osr_seen.push_back(convert_osr); }
         else if (c >= 0x50 && c <= 0x5A) { convert_kind = 1; convert_osr = (c - 0x50) / 2; convert_ms = now; ready_valid = false; osr_seen.push_back(convert_osr); }

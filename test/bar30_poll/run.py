@@ -13,6 +13,6 @@ with tempfile.TemporaryDirectory(prefix="hengla-bar30-") as directory:
         "-I" + str(root / "src"), "-I" + str(root / "lib/MS5837"),
         str(HERE / "bar30_poll.cpp"), str(root / "src/drivers/bar30.cpp"),
         str(root / "lib/MS5837/MS5837.cpp"), "-o", str(binary)], check=True)
-    for scenario in ("steady", "bus_error"):
+    for scenario in ("steady", "bus_error", "recovery"):
         subprocess.run([str(binary), scenario], check=True)
-print("Bar30 poll: 2 scenarios passed; all timings are simulated, no hardware operated")
+print("Bar30 poll: 3 scenarios passed; all timings are simulated, no hardware operated")

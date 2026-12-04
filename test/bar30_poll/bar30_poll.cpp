@@ -62,6 +62,26 @@ int main(int argc, char** argv) {
         assert(std::fabs(r.p - 3999.8f) < 0.5f && std::fabs(r.t - 19.81f) < 0.02f);
         printf("steady: %u samples in 2 s, max %u transactions per tick, %u waits, p=%.2f mbar t=%.2f C PASS\n",
                r.samples, r.max_tx, r.delays, r.p, r.t);
+    } else if (scenario == "recovery") {
+        // Conversion writes fail for long enough to enter the runtime reset
+        // path. A readable but corrupted PROM must keep depth unavailable.
+        g_fake.reject_conversion = true;
+        g_fake.prom[0] ^= 0x1000;
+        const Run bad = tick(5600);
+        assert(bad.failed >= 10 && bad.samples == 0 && !bar30::healthy());
+        assert(bad.delays == 0 && bad.max_tx <= 3);
+
+        g_fake.reject_conversion = false;
+        const Run corrupt = tick(2200);
+        assert(corrupt.samples == 0 && !bar30::healthy());
+        assert(corrupt.delays == 0 && corrupt.max_tx <= 3);
+
+        g_fake.prom[0] ^= 0x1000;
+        const Run recovered = tick(2500);
+        assert(recovered.samples >= 5 && bar30::healthy());
+        assert(recovered.delays == 0 && recovered.max_tx <= 3);
+        printf("recovery: invalid PROM suppressed, then %u samples without a tick wait PASS\n",
+               recovered.samples);
     } else if (scenario == "bus_error") {
         tick(200);
         g_fake.fail_next = 1;                       // the next conversion command fails

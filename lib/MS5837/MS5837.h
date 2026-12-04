@@ -42,6 +42,12 @@ public:
   bool     begin(uint8_t mathMode);
   bool     isConnected();
   bool     reset(uint8_t mathMode);
+
+  //  Start with one RESET command. Poll later to read one PROM word per call
+  //  and accept the calibration only after its CRC has been checked.
+  enum class ResetStatus : uint8_t { Pending, Ready, Failed };
+  bool        startReset(uint8_t mathMode);
+  ResetStatus pollReset();
   uint8_t  getType();
   uint8_t  getAddress();
 
@@ -139,6 +145,11 @@ protected:
   uint32_t readADC();
   int      command(const uint8_t command);
   void     initConstants(uint8_t mathMode);
+  bool     readPromWord(uint8_t index);
+  ResetStatus _resetStatus = ResetStatus::Failed;
+  uint32_t _resetStarted = 0;
+  uint8_t  _resetWord = 0;
+  uint8_t  _resetMathMode = 0;
 
   uint8_t  _address = 0x76;
 
