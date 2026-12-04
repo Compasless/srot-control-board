@@ -915,7 +915,11 @@ void update(uint32_t now) {
         sendNamed(now, "CURR", s.curr);
 #ifdef SROT_DISTANCE_CONTROL
         static constexpr char distance_cap_name[10] = "DIST_CAP";
-        sendNamed(now, distance_cap_name, 1.0f);
+        static uint32_t last_distance_cap_ms = 0;
+        if (now - last_distance_cap_ms >= 1000) {
+            last_distance_cap_ms = now;
+            sendNamed(now, distance_cap_name, 1.0f);
+        }
 #endif
         // Live pilot gain — the gain buttons change this at runtime, so a joystick UI has
         // no other way to know the current value (JS_GAIN_DEFAULT is only the boot value).

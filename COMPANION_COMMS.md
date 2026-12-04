@@ -67,8 +67,9 @@ the feed stops. Bench diagnostics pause during a parameter-list download.
 
 ### Experimental measured distance
 
-The `esp32-distance-test` profile advertises `DIST_CAP = 1` at the named-value
-telemetry rate. Send `SROT_MOVE` p1=10 only with live capability and the paired
+The `esp32-distance-test` profile advertises `DIST_CAP = 1` once per second
+through USB and the LoRa bridge's MAVLink reply path. Velocity samples continue
+to use direct companion USB. Send `SROT_MOVE` p1=10 only with live capability and the paired
 Mongla flow-qualified velocity sender. Start in armed DEPTH_HOLD. Use p2 for
 signed metres (maximum magnitude 20), p3 for the positive velocity-reference
 cap (maximum 0.5 m/s), p4=0 for surge or 1 for sway, and p5 for a positive
