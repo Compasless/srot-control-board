@@ -145,7 +145,7 @@ int main() {
     assert(ack(0).result==MAV_RESULT_FAILED && ack(0).target_system==255);
     assert(ack(0).result_param2==SROT_MOVE_DETAIL_TIMED_OUT);
     assert(ack(1).result==MAV_RESULT_ACCEPTED && ack(1).target_system==42);
-    assert(ack(1).result_param2==0);
+    assert(ack(1).result_param2==SROT_MOVE_DETAIL_REACHED);
     sent.clear(); updateMove(s,3000); assert(sent.empty()); // terminal is not repeated forever
     s.mv_seq=24; s.mv_active=true; updateMove(s,3400); sent.clear();
     s.mv_seq=25; s.mv_src_sys=43; updateMove(s,3800);

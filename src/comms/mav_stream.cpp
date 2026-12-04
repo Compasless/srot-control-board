@@ -617,7 +617,9 @@ static void updateMove(const Snap& s, uint32_t now) {
 
     auto setOutcome = [&](MoveOutcome outcome) {
         s_result = moveResult(outcome);
-        s_detail = outcome == MoveOutcome::TIMED_OUT ? SROT_MOVE_DETAIL_TIMED_OUT : 0;
+        s_detail = 0;
+        if (outcome == MoveOutcome::TIMED_OUT) s_detail = SROT_MOVE_DETAIL_TIMED_OUT;
+        if (outcome == MoveOutcome::REACHED) s_detail = SROT_MOVE_DETAIL_REACHED;
     };
 
     auto terminal = [&]() -> bool {

@@ -60,6 +60,7 @@
 // Additional detail on SROT_MOVE failures in COMMAND_ACK.result_param2.
 #define SROT_MOVE_DETAIL_TIMED_OUT     1
 #define SROT_MOVE_DETAIL_NOT_STARTED   2
+#define SROT_MOVE_DETAIL_REACHED       4
 
 // -----------------------------------------------------------------------------
 // SECTION 2 — HARDWARE PINS  (strictly mapped to avoid flash/boot conflicts)

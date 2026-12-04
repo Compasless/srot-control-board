@@ -210,6 +210,9 @@ confirmation as unknown, rather than successful completion.
 > situations where the vehicle was already in trouble. Fixed by ending the move when AUTO is
 > taken away and publishing `mv_*` unconditionally. See `AUDIT.md` R35.
 
+For a `SROT_MOVE` ACK with `result = MAV_RESULT_ACCEPTED`, `result_param2 = 4`
+confirms that the controller reached the target. The companion may accept the
+subsequent armed handoff to DEPTH_HOLD or STABILIZE based on a fresh heartbeat.
 For a `SROT_MOVE` ACK with `result = MAV_RESULT_FAILED`, `result_param2` gives
 the board's reason. `1` means the move timed out before reaching its target.
 `2` means AUTO did not start the move. A missing or zero detail means the
