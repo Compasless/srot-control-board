@@ -382,7 +382,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             //   p4=turn submode | arc yawrate  p5=timeout_s. Auto-enters AUTO; preempts.
             //   Braking is on-board. See COMPANION_COMMS.md.  (wire type + 1 = movement::Type)
             int wire = (int)p[0];
-            if (wire < 0 || wire > 9) return MAV_RESULT_DENIED;
+            if (wire < 0 || wire > 9 || (wire == 4 && p[3] != 0.0f && p[3] != 1.0f)) return MAV_RESULT_DENIED;
             bool admitted = false;
             {
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
@@ -392,7 +392,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                     c.mv_type     = (uint8_t)(wire + 1);
                     c.mv_primary  = p[1];
                     c.mv_speed    = p[2];
-                    c.mv_submode  = (uint8_t)p[3];
+                    c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
                     c.mv_aux      = p[3];
                     c.mv_timeout  = p[4];
                     c.mv_src_sys  = s_cmd_src_sys;
