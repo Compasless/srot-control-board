@@ -50,6 +50,9 @@ for name, modules in cases.items():
             start=source.index('bool enqueueLoRa(')
             end=source.index('void update(',start)
             (Path(d)/'inbox_dispatch.inc').write_text(source[start:end])
+            start=source.index('static bool setArmed(bool armed) {')
+            end=source.index('// Source of the in-flight', start)
+            (Path(d)/'inbox_arming.inc').write_text(source[start:end])
             source=(root/'src/comms/params.cpp').read_text()
             (Path(d)/'params_set.inc').write_text(source[source.index('bool set('):source.index('bool saveAll(')])
         if name in ('movement', 'movement_distance'):

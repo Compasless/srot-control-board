@@ -22,7 +22,10 @@ static bool      s_ready = false;
 static bool      s_ok = false;
 static SPIClass* s_spi = nullptr;            // stashed so poll() can retry begin()
 static uint32_t  s_last_try = 0;
-static void (*s_uplink_cb)(const uint8_t*, int) = nullptr;   // MAVLink uplink over LoRa
+static void (*s_uplink_cb)(const uint8_t*, int, float) = nullptr;
+static int s_cs = PIN_LORA_CS;
+static bool s_tx = false;
+static uint32_t s_tx_ms = 0;
 
 // Raw SX127x register read (the LoRa lib keeps readRegister private). Read = addr with
 // MSB clear, then clock a dummy byte. Used only for the version-register diagnostic.
@@ -41,15 +44,16 @@ static uint8_t readRegRaw(int cs, uint8_t addr) {
 // success the radio is put into continuous RX. Non-blocking, cheap.
 static bool tryBegin() {
     if (!s_spi) return false;
-    int cs = params::pinOr(g_params.pin_loracs, PIN_LORA_CS, true);
+    s_cs = params::pinOr(g_params.pin_loracs, PIN_LORA_CS, true);
     LoRa.setSPI(*s_spi);
     // LoRa RST is wired to EN (PIN_LORA_RST = -1 → the driver won't toggle a GPIO), so a
     // stuck module can't be soft-reset without rewiring — the retry covers late/loose power.
-    LoRa.setPins(cs, PIN_LORA_RST, params::pinOr(g_params.pin_loradio, PIN_LORA_DIO0));
+    LoRa.setPins(s_cs, PIN_LORA_RST, params::pinOr(g_params.pin_loradio, PIN_LORA_DIO0));
     if (LoRa.begin(LORA_FREQ_HZ) == 1) {
         LoRa.setSignalBandwidth(LORA_BW);     // must match the ground station
         LoRa.setSpreadingFactor(LORA_SF);
         LoRa.setCodingRate4(LORA_CR);
+        LoRa.setPreambleLength(8);
         // Hardware payload CRC. The SX127x powers up with RxPayloadCrcOn = 0, so until this
         // was added the radio handed CORRUPTED packets straight to mavlink_parse_char() and
         // to the telemetry decoder. MAVLink's own CRC rejects the bad message, but the
@@ -68,7 +72,7 @@ static bool tryBegin() {
     //   0x12 = module answers (begin ran early → the retry will catch it)
     //   0x00 = MISO reads low / not driven (MISO / GND / power)
     //   0xFF = MISO floating / no power / MISO not connected
-    uint8_t ver = readRegRaw(cs, REG_VERSION);
+    uint8_t ver = readRegRaw(s_cs, REG_VERSION);
     char b[24]; snprintf(b, sizeof(b), "LoRa? v=0x%02X", ver);
     ui_log::set(b);
     return false;
@@ -82,33 +86,18 @@ bool begin(SPIClass* spi) {
     return s_ok;
 }
 
-void setUplinkHandler(void (*cb)(const uint8_t*, int)) { s_uplink_cb = cb; }
+void setUplinkHandler(void (*cb)(const uint8_t*, int, float)) { s_uplink_cb = cb; }
 
-void sendRaw(const uint8_t* buf, uint16_t len) {
-    if (!s_ok || len == 0) return;
-    LoRa.beginPacket();
+bool sendRaw(const uint8_t* buf, uint16_t len) {
+    if (!s_ok || s_tx || !len || !LoRa.beginPacket()) return false;
     LoRa.write(buf, len);
-    LoRa.endPacket();          // blocks until TX done; leaves the radio in standby.
+    LoRa.endPacket(true);
+    s_tx = true;
+    s_tx_ms = millis();
+    return true;
 }
 
-void sendTelemetry(const LoraTelem& t) {
-    if (!s_ok) return;
-    LoRa.beginPacket();
-    LoRa.write((const uint8_t*)&t, sizeof(t));
-    LoRa.endPacket();          // blocks until TX done; leaves the radio in standby.
-    // NOTE: do NOT call LoRa.receive() (continuous) here — poll() uses parsePacket()
-    // which drives one-shot RX_SINGLE; mixing the two leaves the radio not-listening.
-    // The caller opens an RX window (repeated poll()) right after this to catch the
-    // ground station's uplink reply (TDM slot).
-}
-
-static void sendAck(uint8_t seq) {
-    LoRa.beginPacket();
-    LoRa.write(0xA5);
-    LoRa.write(seq);
-    LoRa.endPacket();
-    LoRa.receive();   // back to RX
-}
+bool transmitting() { return s_tx; }
 
 void poll() {
     if (!s_ok) {
@@ -121,18 +110,30 @@ void poll() {
         }
         return;
     }
-    int sz = LoRa.parsePacket();
-    if (sz <= 0) return;
+    // Poll IRQ flags without calling parsePacket on an idle radio. That library call
+    // would change RX_CONTINUOUS to RX_SINGLE and leave gaps between poll iterations.
+    const uint8_t irq = readRegRaw(s_cs, 0x12);
+    if (s_tx) {
+        if (!(irq & 0x08) && millis() - s_tx_ms < LORA_SLOT_MS) return;
+        s_tx = false;
+        LoRa.receive();
+        return;
+    }
+    if (!(irq & 0x40)) return;
+    const int sz = LoRa.parsePacket();
 
-    uint8_t buf[64];
+    uint8_t buf[LORA_UPLINK_MAX];
     int n = 0;
     for (; n < sz && n < (int)sizeof(buf) && LoRa.available(); ++n) buf[n] = (uint8_t)LoRa.read();
-    if (n <= 0) return;
+    const float snr = LoRa.packetSnr();
+    LoRa.receive();
+    if (n <= 0 || n != sz) return;
 
     // Classify by the first byte: 0xFD = MAVLink v2 uplink (commands / joystick from the
     // ground station) → hand to the uplink handler; 0xC5 = our own telemetry class (ignore);
     // otherwise a 14-byte mission chunk.
-    if (buf[0] == 0xFD) { if (s_uplink_cb) s_uplink_cb(buf, n); return; }
+    if (buf[0] == LORA_UPLINK_MAGIC) { if (s_uplink_cb) s_uplink_cb(buf, n, snr); return; }
+    if (buf[0] == 0xFD) return;  // v1 ground firmware must be updated with the board
     if (buf[0] == LORA_TELEM_MAGIC0) return;
     if (n < 14) return;
 
@@ -148,7 +149,8 @@ void poll() {
     s_have[seq] = true;
     s_total = total;
 
-    sendAck(seq);
+    const uint8_t ack[] = {0xA5, seq};
+    sendRaw(ack, sizeof(ack));
 
     // Mission complete when every chunk 0..total-1 has arrived.
     bool all = true;
