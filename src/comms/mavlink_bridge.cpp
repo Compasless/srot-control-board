@@ -45,10 +45,11 @@ static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t 
     switch (msg.msgid) {
 #ifdef SROT_DISTANCE_CONTROL
         case MAVLINK_MSG_ID_NAMED_VALUE_FLOAT: {
-            char name[10];
-            mavlink_msg_named_value_float_get_name(&msg, name);
+            // Decode only the payload bytes. MAVLink 2 trims trailing zeros.
+            mavlink_named_value_float_t named;
+            mavlink_msg_named_value_float_decode(&msg, &named);
             static constexpr char distance_cap_name[10] = "DIST_CAP";
-            if (memcmp(name, distance_cap_name, sizeof(name)) == 0) ringPush(buf, len);
+            if (memcmp(named.name, distance_cap_name, sizeof(named.name)) == 0) ringPush(buf, len);
             break;
         }
 #endif
