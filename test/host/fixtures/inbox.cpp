@@ -5,6 +5,8 @@
 #include <cstdio>
 #include "comms/command_inbox.h"
 #include "config.h"
+#include "state_types.h"
+SystemState g_state;
 static std::function<void()> preempt;
 class Preferences {
     bool opened=false;
@@ -29,7 +31,12 @@ static int indexOf(const char* n) { return !strcmp(n,"A") ? 0 : -1; }
 static bool calSet(uint8_t,float) { assert(false); return false; }
 #include "params_set.inc"
 }
-namespace mav_stream { static unsigned notices=0; void sendStatusText(uint8_t,const char*) { ++notices; } }
+namespace mav_stream {
+static unsigned notices = 0, heartbeats = 0;
+void sendStatusText(uint8_t, const char*) { ++notices; }
+void sendHeartbeatNow() { ++heartbeats; }
+}
+namespace arming { bool canArm(const char**) { return true; } }
 namespace mav_commands {
 static std::vector<uint32_t> handled;
 static uint32_t gcs_stamp=0;
@@ -51,6 +58,7 @@ static void handle(const mavlink_message_t& m,uint32_t received) {
     if (refill) assert(command_inbox::push(m,received,command_inbox::Origin::LORA));
 }
 #include "inbox_dispatch.inc"
+#include "inbox_arming.inc"
 }
 int main() {
     host_millis=100;
@@ -104,5 +112,24 @@ int main() {
     assert(mav_commands::enqueueLoRa(m,host_millis));
     mav_commands::serviceInbox();
     assert(mav_commands::cancelled.size()==1 && mav_commands::cancelled[0]==MAV_CMD_COMPONENT_ARM_DISARM);
-    puts("inbox: no Preferences reentry; full/retry, bounded drain, source IDs and receive-age retained");
+    mavlink_msg_heartbeat_pack(255, 190, &m, 0, 0, 0, 0, 0);
+    for (unsigned i = 0; i < command_inbox::CAPACITY; ++i)
+        assert(mav_commands::enqueueLoRa(m, host_millis));
+    mavlink_msg_command_long_pack(255, 190, &m, 1, 1, MAV_CMD_COMPONENT_ARM_DISARM,
+                                  0, 0, NAN, 0, 0, 0, 0, 0);
+    assert(!mav_commands::enqueueLoRa(m, host_millis));
+    mavlink_msg_command_int_pack(255, 190, &m, 1, 1, 0, MAV_CMD_COMPONENT_ARM_DISARM,
+                                 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    assert(mav_commands::enqueueLoRa(m, host_millis));
+    mav_commands::serviceInbox();
+    mav_commands::serviceInbox();
+
+    g_state.initMutexes();
+    g_state.control.armed = true;
+    g_state.mtx_control->fail_next = 1;
+    assert(mav_commands::dispatchArmingCommand(false) == MAV_RESULT_TEMPORARILY_REJECTED);
+    assert(g_state.control.armed && mav_stream::heartbeats == 0);
+    assert(mav_commands::dispatchArmingCommand(false) == MAV_RESULT_ACCEPTED);
+    assert(!g_state.control.armed && mav_stream::heartbeats == 1);
+    puts("inbox: bounded drain, freshness, DISARM priority and truthful lock-miss result");
 }

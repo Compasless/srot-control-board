@@ -188,7 +188,7 @@ static void ackCommand(uint16_t command, uint8_t result) {
     mav::txReliable(m);   // a dropped ACK makes QGC retry → looks like a hang
 }
 
-static void setArmed(bool armed);   // forward decl (defined below)
+static bool setArmed(bool armed);   // forward decl (defined below)
 
 // Gate for commands that are only safe on a DISARMED vehicle. Returns MAV_RESULT_ACCEPTED
 // ("go ahead") only when the vehicle is positively known to be disarmed; otherwise says why
@@ -317,9 +317,30 @@ static void runButtonFunction(int func) {
     }
 }
 
-static void setArmed(bool armed) {
+static bool setArmed(bool armed) {
     StateLock lk(g_state.mtx_control);
-    if (lk.ok()) g_state.control.armed = armed;
+    if (!lk.ok()) return false;
+    g_state.control.armed = armed;
+    return true;
+}
+
+static uint8_t dispatchArmingCommand(bool arm) {
+    if (arm) {
+        const char* reason = nullptr;
+        if (!arming::canArm(&reason)) {
+            char buf[50];
+            snprintf(buf, sizeof(buf), "PreArm: %s", reason ? reason : "check failed");
+            mav_stream::sendStatusText(MAV_SEVERITY_ERROR, buf);
+            return MAV_RESULT_FAILED;
+        }
+    }
+    if (!setArmed(arm)) {
+        mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "Arm/disarm state busy, retry");
+        return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
+    mav_stream::sendStatusText(MAV_SEVERITY_INFO, arm ? "SROT: Armed" : "SROT: Disarmed");
+    mav_stream::sendHeartbeatNow();
+    return MAV_RESULT_ACCEPTED;
 }
 
 // Source of the in-flight COMMAND_LONG/INT (captured before dispatch) so a
@@ -355,25 +376,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         }
     }
     switch (command) {
-        case MAV_CMD_COMPONENT_ARM_DISARM: {
-            bool want = p[0] > 0.5f;
-            if (want) {
-                const char* reason = nullptr;
-                if (!arming::canArm(&reason)) {
-                    char buf[50];
-                    snprintf(buf, sizeof(buf), "PreArm: %s", reason ? reason : "check failed");
-                    mav_stream::sendStatusText(MAV_SEVERITY_ERROR, buf);
-                    return MAV_RESULT_FAILED;
-                }
-                setArmed(true);
-                mav_stream::sendStatusText(MAV_SEVERITY_INFO, "SROT: Armed");
-            } else {
-                setArmed(false);
-                mav_stream::sendStatusText(MAV_SEVERITY_INFO, "SROT: Disarmed");
-            }
-            mav_stream::sendHeartbeatNow();
-            return MAV_RESULT_ACCEPTED;
-        }
+        case MAV_CMD_COMPONENT_ARM_DISARM:
+            return dispatchArmingCommand(p[0] > 0.5f);
 
         case MAV_CMD_DO_SET_MODE:
             if (!setMode((uint8_t)p[1])) return MAV_RESULT_DENIED;  // param2 = custom_mode

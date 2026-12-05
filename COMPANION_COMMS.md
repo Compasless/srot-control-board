@@ -556,7 +556,8 @@ selector to a different actuator.
   profile. The ground bridge and vehicle must run matching v2 firmware. The link
   acknowledges radio admission separately from terminal `COMMAND_ACK`. Slower ESC and
   power data run every fourth slot and bounded LoRa reply fragments share other slots.
-  The companion USB MAVLink contract is unchanged.
+  The companion USB MAVLink contract is unchanged. For the paired update and
+  rollback procedure, see the [ground-station rollout notes](https://github.com/Compasless/srot-ground-station/blob/main/tests/bridge/README.md#paired-lora-v2-rollout).
 - LoRa messages enter a bounded queue and dispatch only on Task_MAVLink. DISARM has a
   reserved entry and cancels earlier pending actuation. Full or
   expired requests are not acknowledged as accepted. Their original receive time

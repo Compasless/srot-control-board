@@ -1,5 +1,6 @@
 #include "comms/command_inbox.h"
 #include "config.h"
+#include "lora_disarm.h"
 #include <freertos/FreeRTOS.h>
 
 namespace command_inbox {
@@ -9,25 +10,9 @@ static uint8_t s_head = 0, s_count = 0;
 static Entry s_disarm;
 static bool s_disarm_pending = false;
 
-static bool isDisarm(const mavlink_message_t& m) {
-    if (m.msgid == MAVLINK_MSG_ID_COMMAND_LONG) {
-        const uint8_t target = mavlink_msg_command_long_get_target_system(&m);
-        return (!target || target == MAV_SYSTEM_ID) &&
-               mavlink_msg_command_long_get_command(&m) == MAV_CMD_COMPONENT_ARM_DISARM &&
-               mavlink_msg_command_long_get_param1(&m) == 0.0f;
-    }
-    if (m.msgid == MAVLINK_MSG_ID_COMMAND_INT) {
-        const uint8_t target = mavlink_msg_command_int_get_target_system(&m);
-        return (!target || target == MAV_SYSTEM_ID) &&
-               mavlink_msg_command_int_get_command(&m) == MAV_CMD_COMPONENT_ARM_DISARM &&
-               mavlink_msg_command_int_get_param1(&m) == 0.0f;
-    }
-    return false;
-}
-
 bool push(const mavlink_message_t& message, uint32_t received_ms, Origin origin) {
     bool accepted = false;
-    const bool disarm = isDisarm(message);
+    const bool disarm = is_lora_disarm(message, MAV_SYSTEM_ID);
     // Copy a bounded record only. Never dispatch, wait for I/O, or take a state
     // mutex while holding the spinlock. Static storage cannot fail at startup.
     portENTER_CRITICAL(&s_mux);
