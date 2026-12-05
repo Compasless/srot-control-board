@@ -97,7 +97,7 @@ void setup() {
     // stream. Must be set before begin().
     MAVLINK_SERIAL.setRxBufferSize(1024);
     MAVLINK_SERIAL.setTxBufferSize(1024);
-    MAVLINK_SERIAL.begin(MAVLINK_BAUD);
+    MAVLINK_SERIAL.begin(MAVLINK_USB_BAUD);
 
 #if SROT_DEBUG
     // Bench bring-up only (no GCS attached): confirm identity on the wire.

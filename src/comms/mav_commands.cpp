@@ -392,6 +392,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #endif
             if (!integerInRange(p[0], 0, last_wire_type)) return MAV_RESULT_DENIED;
             const int wire = (int)p[0];
+            if (wire == 4 && p[3] != 0.0f && p[3] != 1.0f) return MAV_RESULT_DENIED;
             bool admitted = false;
 #ifdef SROT_DISTANCE_CONTROL
             const bool measured = wire == SROT_MOVE_DIST_WIRE;
@@ -419,7 +420,11 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                         c.mv_type     = (uint8_t)(wire + 1);
                         c.mv_primary  = p[1];
                         c.mv_speed    = p[2];
-                        c.mv_submode  = (uint8_t)p[3];
+#ifdef SROT_DISTANCE_CONTROL
+                        c.mv_submode  = ((wire == 4 || measured) && p[3] == 1.0f) ? 1u : 0u;
+#else
+                        c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
+#endif
                         c.mv_aux      = p[3];
                         c.mv_timeout  = p[4];
                         c.mv_src_sys  = s_cmd_src_sys;
