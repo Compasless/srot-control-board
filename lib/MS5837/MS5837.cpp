@@ -39,12 +39,13 @@ bool MS5837::isConnected()
 bool MS5837::reset(uint8_t mathMode)
 {
   if (!startReset(mathMode)) return false;
-  ResetStatus status;
-  while ((status = pollReset()) == ResetStatus::Pending)
+  while (millis() - _resetStarted < 20)
   {
     yield();
     delay(1);
   }
+  ResetStatus status;
+  do { status = pollReset(); } while (status == ResetStatus::Pending);
   return status == ResetStatus::Ready;
 }
 
@@ -114,16 +115,25 @@ int MS5837::read(uint8_t bits)
     return -1;
   }
   //  SROT DEVIATION 3 of 5 lives in conversionMillis(): its +1 ms is the old `<= wait`.
-  //  delay(n) can return up to one tick early, which the +1 also covers.
   const uint8_t wait = conversionMillis(bits);
   if (startConversion(false, bits) != 0) return -2;
-  delay(wait);
+  uint32_t started = millis();
+  while (millis() - started < wait)
+  {
+    yield();
+    delay(1);
+  }
   //  NOTE: names D1 and D2 are reserved in MBED (NANO BLE)
-  uint32_t _D1 = fetchConversion();
+  uint32_t _D1 = readADC();
   if (_error != MS5837_OK) return -3;
   if (startConversion(true, bits) != 0) return -4;
-  delay(wait);
-  uint32_t _D2 = fetchConversion();
+  started = millis();
+  while (millis() - started < wait)
+  {
+    yield();
+    delay(1);
+  }
+  uint32_t _D2 = readADC();
   if (_error != MS5837_OK) return -5;
   return compute(_D1, _D2);
 }

@@ -620,7 +620,7 @@
 #define DEF_DEPTH_I             0.1f
 #define DEF_DEPTH_D             0.01f
 
-// Depth sensor (Bar30/MS5837) health. Samples arrive ~25 Hz (OSR 8192); if none arrives for
+// Depth sensor (Bar30/MS5837) health. Standard samples arrive at ~20 Hz; if none arrives for
 // this long the depth reading is treated as INVALID, which blocks DEPTH_HOLD/AUTO and
 // switches the SURFACE failsafe to a fixed open-loop ascent (see task_control_loop).
 #define DEPTH_STALE_MS          1500

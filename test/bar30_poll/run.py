@@ -9,7 +9,7 @@ root = HERE.parents[1]
 with tempfile.TemporaryDirectory(prefix="hengla-bar30-") as directory:
     binary = Path(directory) / "bar30_poll"
     subprocess.run([
-        "g++", "-std=c++17", "-O0", "-g", "-I" + str(HERE / "shim"),
+        "g++", "-std=c++17", "-O0", "-g", "-DSROT_BAR30_OSR8192", "-I" + str(HERE / "shim"),
         "-I" + str(root / "src"), "-I" + str(root / "lib/MS5837"),
         str(HERE / "bar30_poll.cpp"), str(root / "src/drivers/bar30.cpp"),
         str(root / "lib/MS5837/MS5837.cpp"), "-o", str(binary)], check=True)

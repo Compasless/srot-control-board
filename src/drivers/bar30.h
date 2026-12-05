@@ -19,7 +19,8 @@ struct Sample {
 // Init the MS5837 in 30BA (Bar30) mode on Wire. Returns false if not connected.
 bool begin();
 
-// Advance the conversion by at most one I2C transaction; call it every sensor tick.
+#ifdef SROT_BAR30_OSR8192
+// Advance one conversion or recovery step per sensor tick.
 // SAMPLE: `out` holds a new reading (pressure, temperature, and depth against
 // `surface_mbar`, from calibration / CalState.baro_zero_mbar, 1013.25 if uncalibrated).
 // PENDING: a conversion is under way, `out` is untouched. FAILED: a bus error, an
@@ -29,6 +30,10 @@ Poll poll(Sample& out, float surface_mbar);
 
 // Depth of the last SAMPLE against another surface reference (after an auto-zero).
 float depthAt(float surface_mbar);
+#else
+// Standard OSR 256 read against the current surface reference.
+bool read(Sample& out, float surface_mbar);
+#endif
 
 // LIVE health, not a boot-time constant: false when begin() failed (including a PROM CRC
 // mismatch) and after consecutive read failures or implausible samples. This is what backs

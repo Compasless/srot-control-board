@@ -63,6 +63,11 @@ Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeR
 ```
 
 ### Sensing
+
+The optional `esp32-bar30-osr8192` build advances pressure conversion and PROM
+recovery across sensor ticks. Use this profile for the still-pressure and
+output-isolated timing checks. The standard profile retains the OSR 256 path.
+
 Attitude comes from the **BNO085's onboard sensor fusion** (accel+gyro, **mag never fused**) —
 a ready GAME_ROTATION_VECTOR quaternion at 400 Hz over I2C, read **INT-gated** (only when the
 sensor signals a full packet). SROT does not run its own EKF. Quaternion→euler clamps the
