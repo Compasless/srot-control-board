@@ -6,6 +6,9 @@
 #include "control/stunt.h"
 #include "comms/params.h"
 #include <math.h>
+#ifdef SROT_DISTANCE_CONTROL
+#include "control/distance_leg.h"
+#endif
 
 namespace movement {
 
@@ -31,6 +34,16 @@ static MoveOutcome s_outcome = MoveOutcome::NONE;
 // Pending one-shot heading lock, emitted on the next update() and then cleared.
 static float    s_yaw_lock = 0;
 static bool     s_yaw_lock_pending = false;
+#ifdef SROT_DISTANCE_CONTROL
+static distance_leg::Controller s_distance;
+static vision_speed_bench::Receiver s_velocity;
+static uint64_t s_velocity_now = 0;
+
+void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_us) {
+    s_velocity = sample;
+    s_velocity_now = now_us;
+}
+#endif
 
 static float wrapPi(float e) {
     if (!isfinite(e)) return 0.0f;
@@ -87,6 +100,9 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     switch (t) {
         case Type::FWD: case Type::BACK: case Type::LEFT: case Type::RIGHT:
         case Type::HOLD: case Type::STOP: case Type::DIVE:
+#ifdef SROT_DISTANCE_CONTROL
+        case Type::DIST:
+#endif
             s_yaw_lock = cur_yaw; s_yaw_lock_pending = true;
             break;
         default:
@@ -94,6 +110,18 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     }
 
     switch (t) {
+#ifdef SROT_DISTANCE_CONTROL
+        case Type::DIST:
+            if (!s_distance.start(primary, speed, submode == 1, s_velocity_now, s_velocity)) {
+                s_outcome = MoveOutcome::VELOCITY_LOST;
+                s_phase = PH_DONE;
+                return;
+            }
+            s_span = fabsf(primary);
+            s_remain = s_span;
+            s_phase = PH_CRUISE;
+            return;
+#endif
         case Type::FWD:   s_uf = +1; break;
         case Type::BACK:  s_uf = -1; break;
         case Type::LEFT:  s_ul = -1; break;
@@ -196,7 +224,14 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         (now - s_start_ms) > s_timeout_ms) {
         s_outcome = MoveOutcome::TIMED_OUT;
         stopDepthGoal(depth, depth_valid);
-        s_phase = PH_BRAKE; s_start_ms = now; s_brake_ms = brakeMs(s_cur_speed);
+#ifdef SROT_DISTANCE_CONTROL
+        if (s_type == Type::DIST) {
+            s_phase = PH_DONE;
+        } else
+#endif
+        {
+            s_phase = PH_BRAKE; s_start_ms = now; s_brake_ms = brakeMs(s_cur_speed);
+        }
     }
 
     // Smooth depth-target ramp toward the goal (no splash / lurch).
@@ -207,6 +242,27 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
 
     switch (s_phase) {
         case PH_CRUISE: {
+#ifdef SROT_DISTANCE_CONTROL
+            if (s_type == Type::DIST) {
+                float thrust = 0;
+                const auto result = s_distance.update(s_velocity_now, s_velocity, dt,
+                                                       constrain(g_params.move_cruise_max, 0.0f, 1.0f),
+                                                       thrust);
+                s_remain = fabsf(s_distance.remaining());
+                if (result != distance_leg::Controller::Status::RUNNING) {
+                    s_outcome = result == distance_leg::Controller::Status::REACHED
+                        ? MoveOutcome::REACHED : MoveOutcome::VELOCITY_LOST;
+                    s_phase = PH_DONE;
+                    break;
+                }
+                if (s_distance.sway()) d.lat = thrust;
+                else d.fwd = thrust;
+                s_cur_speed = fabsf(thrust);
+                s_uf = s_distance.sway() ? 0.0f : copysignf(1.0f, thrust);
+                s_ul = s_distance.sway() ? copysignf(1.0f, thrust) : 0.0f;
+                break;
+            }
+#endif
             if (s_cur_speed < s_speed) s_cur_speed = min(s_cur_speed + g_params.move_accel * dt, s_speed);
             d.fwd = s_uf * s_cur_speed;
             d.lat = s_ul * s_cur_speed;
@@ -283,7 +339,11 @@ float progress() {
     if (!s_running) return 1.0f;
     const uint32_t now = millis();
     switch (s_phase) {
-        case PH_CRUISE: return s_dur_ms ? constrain((float)(now - s_start_ms) / (float)s_dur_ms, 0.0f, 0.9f) : 0.5f;
+        case PH_CRUISE:
+#ifdef SROT_DISTANCE_CONTROL
+            if (s_type == Type::DIST) return constrain(1.0f - s_remain / s_span, 0.0f, 0.99f);
+#endif
+            return s_dur_ms ? constrain((float)(now - s_start_ms) / (float)s_dur_ms, 0.0f, 0.9f) : 0.5f;
         case PH_BRAKE:  return 0.9f + (s_brake_ms ? 0.1f * constrain((float)(now - s_start_ms) / (float)s_brake_ms, 0.0f, 1.0f) : 0.1f);
         case PH_STYLE:  return stunt::progress();
         case PH_HOLD:   return s_dur_ms ? constrain((float)(now - s_start_ms) / (float)s_dur_ms, 0.0f, 0.99f) : 0.5f;

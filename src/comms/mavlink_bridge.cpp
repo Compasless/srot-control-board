@@ -43,6 +43,15 @@ static void ringPush(const uint8_t* buf, uint16_t len) {
 static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t len) {
     if (!s_lora_tap) return;
     switch (msg.msgid) {
+#ifdef SROT_DISTANCE_CONTROL
+        case MAVLINK_MSG_ID_NAMED_VALUE_FLOAT: {
+            char name[10];
+            mavlink_msg_named_value_float_get_name(&msg, name);
+            static constexpr char distance_cap_name[10] = "DIST_CAP";
+            if (memcmp(name, distance_cap_name, sizeof(name)) == 0) ringPush(buf, len);
+            break;
+        }
+#endif
         case MAVLINK_MSG_ID_PARAM_VALUE:
         case MAVLINK_MSG_ID_COMMAND_ACK:
         case MAVLINK_MSG_ID_STATUSTEXT:

@@ -16,6 +16,9 @@
 #include "drivers/analog_mon.h"   // voltMultLooksStale() — PM1_VMULT advisory on set
 #include "config.h"
 #include "state_types.h"
+#ifdef SROT_DISTANCE_CONTROL
+#include <esp_timer.h>
+#endif
 
 // Custom high-level move command (COMMAND_LONG, no dialect regen). See COMPANION_COMMS.md.
 #ifndef MAV_CMD_SROT_MOVE
@@ -381,26 +384,63 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             // High-level Jetson move. p1=type(0..9) p2=primary p3=speed|yawrate
             //   p4=turn submode | arc yawrate  p5=timeout_s. Auto-enters AUTO; preempts.
             //   Braking is on-board. See COMPANION_COMMS.md.  (wire type + 1 = movement::Type)
-            int wire = (int)p[0];
-            if (wire < 0 || wire > 9 || (wire == 4 && p[3] != 0.0f && p[3] != 1.0f)) return MAV_RESULT_DENIED;
+            constexpr int last_wire_type =
+#ifdef SROT_DISTANCE_CONTROL
+                SROT_MOVE_DIST_WIRE;
+#else
+                SROT_MOVE_MAX_STANDARD_WIRE;
+#endif
+            if (!integerInRange(p[0], 0, last_wire_type)) return MAV_RESULT_DENIED;
+            const int wire = (int)p[0];
+            if (wire == 4 && p[3] != 0.0f && p[3] != 1.0f) return MAV_RESULT_DENIED;
             bool admitted = false;
+#ifdef SROT_DISTANCE_CONTROL
+            const bool measured = wire == SROT_MOVE_DIST_WIRE;
+            if (measured && (p[1] == 0 || fabsf(p[1]) > SROT_DIST_MAX_M ||
+                             p[2] <= 0 || p[2] > SROT_DIST_MAX_SPEED_MPS ||
+                             !integerInRange(p[3], 0, 1) ||
+                             p[4] <= 0 || p[4] > SROT_DIST_MAX_TIMEOUT_S)) {
+                return MAV_RESULT_DENIED;
+            }
+            bool waiting_for_distance = false;
+            const uint64_t now_us = esp_timer_get_time();
+#endif
             {
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
                 if (lk.ok() && g_state.control.armed) {
                     auto& c = g_state.control;
-                    c.mode        = FlightMode::AUTO;
-                    c.mv_type     = (uint8_t)(wire + 1);
-                    c.mv_primary  = p[1];
-                    c.mv_speed    = p[2];
-                    c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
-                    c.mv_aux      = p[3];
-                    c.mv_timeout  = p[4];
-                    c.mv_src_sys  = s_cmd_src_sys;
-                    c.mv_src_comp = s_cmd_src_comp;
-                    c.mv_seq++;
-                    admitted = true;
+#ifdef SROT_DISTANCE_CONTROL
+                    if (measured && (c.mode != FlightMode::DEPTH_HOLD ||
+                                     !c.companion_velocity.fresh(now_us))) {
+                        waiting_for_distance = true;
+                    } else
+#endif
+                    {
+                        c.mode        = FlightMode::AUTO;
+                        c.mv_type     = (uint8_t)(wire + 1);
+                        c.mv_primary  = p[1];
+                        c.mv_speed    = p[2];
+#ifdef SROT_DISTANCE_CONTROL
+                        c.mv_submode  = ((wire == 4 || measured) && p[3] == 1.0f) ? 1u : 0u;
+#else
+                        c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
+#endif
+                        c.mv_aux      = p[3];
+                        c.mv_timeout  = p[4];
+                        c.mv_src_sys  = s_cmd_src_sys;
+                        c.mv_src_comp = s_cmd_src_comp;
+                        c.mv_seq++;
+                        admitted = true;
+                    }
                 }
             } // release before snapshot()/UART; neither may run under mtx_control
+#ifdef SROT_DISTANCE_CONTROL
+            if (waiting_for_distance) {
+                mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
+                                           "DIST needs DEPTH_HOLD and fresh velocity");
+                return MAV_RESULT_DENIED;
+            }
+#endif
             if (!admitted) {
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
                                            "SROT_MOVE refused: arm first / state busy");

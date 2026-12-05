@@ -79,6 +79,32 @@ the feed stops. Bench diagnostics pause during a parameter-list download.
 
 ---
 
+### Experimental measured distance
+
+The `esp32-distance-test` profile advertises `DIST_CAP = 1` once per second
+through USB and the LoRa bridge's MAVLink reply path. Velocity samples continue
+to use direct companion USB. Send `SROT_MOVE` p1=10 only with live capability and the paired
+Mongla flow-qualified velocity sender. Start in armed DEPTH_HOLD. Use p2 for
+signed metres (maximum magnitude 20), p3 for the positive velocity-reference
+cap (maximum 0.5 m/s), p4=0 for surge or 1 for sway, and p5 for a positive
+timeout in seconds (maximum 300). The standard firmware continues to accept
+existing p1 values 0 through 9.
+
+The distance controller holds starting yaw and integrates projected horizontal
+velocity once per strictly ordered capture. It requires a stream with capture
+gaps below 400 ms. A move succeeds after new captures stay within 3 cm of
+target and below 3 cm/s for 400 ms. Distance timeout or loss of velocity drops
+horizontal demand and retains the existing mode-safety precedence. The terminal
+failure detail is 3 for velocity unavailable or stale. The path keeps the
+existing sequence-bound completion and cancellation rules.
+
+The velocity-only controller is a candidate for the rig. The historic #23
+controller also used BNO acceleration, which still has a four-pose axis check
+pending in the Mongla evidence. This candidate needs measured stopping and
+sign verification on the final installed frame before a water mission.
+
+---
+
 ## 2. Arm / disarm — `MAV_CMD_COMPONENT_ARM_DISARM` (400)
 
 `param1` = `1` arm / `0` disarm. Arming runs the pre-arm checks; a rejection comes back as a
