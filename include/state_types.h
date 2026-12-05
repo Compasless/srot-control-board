@@ -20,6 +20,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "config.h"
+#ifdef SROT_DISTANCE_CONTROL
+#include "comms/vision_speed_bench.h"
+#endif
 
 // -----------------------------------------------------------------------------
 // Enums
@@ -76,7 +79,9 @@ enum class CalResult : uint8_t { NONE = 0, SUCCESS = 1, FAIL = 2, ABORT = 3 };
 
 // Internal movement outcome, stored beside its completion sequence. MV_STATE
 // remains the existing phase enum; MAVLink ACK translates this explicit result.
-enum class MoveOutcome : uint8_t { NONE = 0, REACHED = 1, TIMED_OUT = 2, CANCELLED = 3 };
+enum class MoveOutcome : uint8_t {
+    NONE = 0, REACHED = 1, TIMED_OUT = 2, CANCELLED = 3, VELOCITY_LOST = 4
+};
 
 // PCA9685 per-channel role (mirrors PCA_* macros in config.h).
 // NOTE: members are prefixed AUX_ because the ESP32 HAL #defines DISABLED/etc.
@@ -186,6 +191,9 @@ struct ControlState {
     uint8_t     mv_submode = 0;      // turn: 0 relative / 1 absolute
     float       mv_timeout = 0;
     uint32_t    mv_seq = 0;          // rising edge = new command to start
+#ifdef SROT_DISTANCE_CONTROL
+    vision_speed_bench::Receiver companion_velocity;
+#endif
     uint8_t     mv_src_sys = 0, mv_src_comp = 0;  // for the COMMAND_ACK target
     uint8_t     mv_state = 0;        // active phase (movement state), 0 = idle
     float       mv_progress = 0;     // 0..1

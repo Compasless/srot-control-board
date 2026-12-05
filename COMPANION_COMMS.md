@@ -54,6 +54,55 @@ m.wait_heartbeat()                      # vehicle is sysid 1
 #   m.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID,0,0,0)
 ```
 
+### Disarmed distance-uplink qualification
+
+The optional `esp32-vision-speed-bench` build reports samples from a direct-USB
+`VISION_SPEED_ESTIMATE` (103) stream while the board is disarmed. It uses the
+standard 115200 baud rate. For this test, use the exact companion ID configured
+in `FS_GCS_SYSID` and `FS_GCS_COMPID`, commonly 255/191, with both fields nonzero.
+Run the comparison with propulsion power disconnected. This build reports data
+only. The control loop does not consume the samples.
+
+The sender uses the board's clock for `usec`. The prototype accepts strictly
+increasing captures less than 400 ms old, rejects future captures, and checks
+that horizontal body FRD velocities and their positive variances are finite.
+Absolute velocity is limited to 3 m/s per horizontal axis. The 400 ms window
+matches the proposed DIST change and should be checked with the actual stream.
+
+After the first packet, `NAMED_VALUE_INT` reports cumulative `VEL_OK` and
+`VEL_REJ` counts. `DEBUG_VECT` named `VEL_BENCH` reports the latest newly
+accepted sample at up to 5 Hz. Its `time_usec` is the original capture stamp,
+`x` and `y` are forward and right velocity in m/s, and `z` is capture age
+at receipt in milliseconds. Compare the sender and board logs, repeat with
+delayed and reordered packets, and check that the accepted count stops when
+the feed stops. Bench diagnostics pause during a parameter-list download.
+
+---
+
+### Experimental measured distance
+
+The `esp32-distance-test` profile advertises `DIST_CAP = 1` once per second
+through USB and the LoRa bridge's MAVLink reply path. Velocity samples continue
+to use direct companion USB. Send `SROT_MOVE` p1=10 only with live capability and the paired
+Mongla flow-qualified velocity sender. Start in armed DEPTH_HOLD. Use p2 for
+signed metres (maximum magnitude 20), p3 for the positive velocity-reference
+cap (maximum 0.5 m/s), p4=0 for surge or 1 for sway, and p5 for a positive
+timeout in seconds (maximum 300). The standard firmware continues to accept
+existing p1 values 0 through 9.
+
+The distance controller holds starting yaw and integrates projected horizontal
+velocity once per strictly ordered capture. It requires a stream with capture
+gaps below 400 ms. A move succeeds after new captures stay within 3 cm of
+target and below 3 cm/s for 400 ms. Distance timeout or loss of velocity drops
+horizontal demand and retains the existing mode-safety precedence. The terminal
+failure detail is 3 for velocity unavailable or stale. The path keeps the
+existing sequence-bound completion and cancellation rules.
+
+The velocity-only controller is a candidate for the rig. The historic #23
+controller also used BNO acceleration, which still has a four-pose axis check
+pending in the Mongla evidence. This candidate needs measured stopping and
+sign verification on the final installed frame before a water mission.
+
 ---
 
 ## 2. Arm / disarm — `MAV_CMD_COMPONENT_ARM_DISARM` (400)

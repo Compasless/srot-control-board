@@ -24,6 +24,9 @@
 #include "comms/params.h"
 #include "comms/mav_commands.h"
 #include "comms/mav_stream.h"   // queueStatusText: Core-1-safe disarm/failsafe notices
+#ifdef SROT_DISTANCE_CONTROL
+#include <esp_timer.h>
+#endif
 
 // The translation demand actually handed to the mixer this tick, in the same
 // [-1, 1] units as MANUAL_CONTROL x/y, BEFORE FRAME_REVERSE (so it reads in the
@@ -75,6 +78,9 @@ struct LoopIn {
     // AUTO-mode move command (from Task_MAVLink)
     uint8_t    mv_type; float mv_primary, mv_speed, mv_aux; uint8_t mv_submode; float mv_timeout;
     uint32_t   mv_seq;
+#ifdef SROT_DISTANCE_CONTROL
+    vision_speed_bench::Receiver companion_velocity;
+#endif
 };
 
 static void readInputs(LoopIn& in) {
@@ -92,6 +98,9 @@ static void readInputs(LoopIn& in) {
             in.mv_type = c.mv_type; in.mv_primary = c.mv_primary; in.mv_speed = c.mv_speed;
             in.mv_aux = c.mv_aux; in.mv_submode = c.mv_submode; in.mv_timeout = c.mv_timeout;
             in.mv_seq = c.mv_seq;
+#ifdef SROT_DISTANCE_CONTROL
+            in.companion_velocity = c.companion_velocity;
+#endif
 
             // Age out the pilot sticks. Applied HERE, once, so every mode downstream sees
             // decayed intent without needing to know about it — rather than adding a
@@ -251,6 +260,9 @@ static void computeDemands(const LoopIn& in, float dt,
             // Jetson-offloaded movement: heading + smoothed depth hold, translation/turn from
             // the movement primitive (which brakes on-board). STYLE spins via the demand directly.
             bool running = false;
+#ifdef SROT_DISTANCE_CONTROL
+            movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
+#endif
             movement::Demand md = movement::update(in.roll, in.pitch, in.yaw,
                                                    in.gx, in.gy, in.gz, in.depth, in.rpm, dt, running,
                                                    in.depth_ok);
@@ -555,6 +567,9 @@ void Task_ControlLoop(void* pv) {
             // A new start resets the module's terminal outcome. If its prior
             // publication missed the lock, retry before consuming the new seq.
             if (prior_result_saved) {
+#ifdef SROT_DISTANCE_CONTROL
+                movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
+#endif
                 movement::start((movement::Type)in.mv_type, in.mv_primary, in.mv_speed,
                                 in.mv_submode, in.mv_aux, in.mv_timeout, in.yaw, in.depth);
                 prev_mv_seq = in.mv_seq;

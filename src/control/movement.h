@@ -24,7 +24,8 @@
 namespace movement {
 
 enum class Type : uint8_t {
-    NONE = 0, FWD, BACK, LEFT, RIGHT, TURN, DIVE, STOP, HOLD, STYLE, ARC
+    NONE = 0, FWD, BACK, LEFT, RIGHT, TURN, DIVE, STOP, HOLD, STYLE, ARC,
+    DIST = SROT_MOVE_DIST_WIRE + 1
 };
 
 // Demand produced each control cycle.
@@ -44,6 +45,9 @@ struct Demand {
 
 // Call on entry to AUTO to latch the depth setpoint to the current depth.
 void enter(float cur_depth);
+#ifdef SROT_DISTANCE_CONTROL
+void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_us);
+#endif
 
 // Start a command. `primary` = duration_s | degrees | depth_m | style-count; `speed` = 0..1
 // (translation/arc fwd) | yaw-rate deg/s (turn); `aux` = arc signed yaw-rate / dive descent

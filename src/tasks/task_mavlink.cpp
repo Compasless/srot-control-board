@@ -15,6 +15,67 @@
 #include "drivers/bno085.h"     // calConfigOk() — is dynamic cal actually running?
 #include "drivers/analog_mon.h" // voltMultLooksStale() — PM1_VMULT units-change warning
 
+#ifdef SROT_VISION_SPEED_BENCH
+#include "comms/vision_speed_bench.h"
+#include <esp_timer.h>
+
+static vision_speed_bench::Receiver s_speed_bench;
+
+static void inspectBenchVelocity(const mavlink_message_t& msg) {
+    const uint64_t rx_us = esp_timer_get_time();
+    const int companion_sysid = (int)g_params.fs_gcs_sysid;
+    const int companion_compid = (int)g_params.fs_gcs_compid;
+    bool permitted_state = false;
+    {
+        StateLock lk(g_state.mtx_control, 0);
+        if (lk.ok()) permitted_state = !g_state.control.armed;
+#ifdef SROT_DISTANCE_CONTROL
+        permitted_state = lk.ok();
+#endif
+    }
+
+    mavlink_vision_speed_estimate_t velocity;
+    mavlink_msg_vision_speed_estimate_decode(&msg, &velocity);
+    const bool permitted = permitted_state && companion_sysid > 0 && companion_compid > 0 &&
+        msg.sysid == companion_sysid && msg.compid == companion_compid;
+    const bool accepted = s_speed_bench.observe(permitted, rx_us, velocity.usec, velocity.x,
+                                                velocity.y, velocity.covariance[0], velocity.covariance[4]);
+#ifdef SROT_DISTANCE_CONTROL
+    if (accepted) {
+        StateLock lk(g_state.mtx_control, 0);
+        if (lk.ok()) g_state.control.companion_velocity = s_speed_bench;
+    }
+#else
+    (void)accepted;
+#endif
+}
+
+static void reportBenchVelocity(uint32_t now_ms) {
+    static uint32_t last_report_ms = 0;
+    static uint32_t last_reported_sample = 0;
+    if ((s_speed_bench.accepted == 0 && s_speed_bench.rejected == 0) ||
+        now_ms - last_report_ms < 200) return;
+    last_report_ms = now_ms;
+    static constexpr char ok_name[10] = "VEL_OK";
+    static constexpr char reject_name[10] = "VEL_REJ";
+    mavlink_message_t msg;
+    mavlink_msg_named_value_int_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
+                                     now_ms, ok_name, s_speed_bench.accepted);
+    mav::tx(msg);
+    mavlink_msg_named_value_int_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
+                                     now_ms, reject_name, s_speed_bench.rejected);
+    mav::tx(msg);
+    if (s_speed_bench.accepted != last_reported_sample &&
+        s_speed_bench.fresh(esp_timer_get_time())) {
+        mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
+                                    "VEL_BENCH", s_speed_bench.capture_us,
+                                    s_speed_bench.x, s_speed_bench.y,
+                                    s_speed_bench.receive_age_us / 1000.0f);
+        if (mav::tx(msg)) last_reported_sample = s_speed_bench.accepted;
+    }
+}
+#endif
+
 // Reset reason captured in main.cpp setup().
 extern const char* g_reset_reason;
 
@@ -154,12 +215,21 @@ void Task_MAVLink(void* pv) {
         // the LoRa inbox, reporting or housekeeping on this single owner.
         mavlink_message_t msg;
         for (uint8_t n=0; n<4 && mav::poll(msg); ++n) {
+#ifdef SROT_VISION_SPEED_BENCH
+            if (msg.msgid == MAVLINK_MSG_ID_VISION_SPEED_ESTIMATE) {
+                inspectBenchVelocity(msg);
+                continue;
+            }
+#endif
             mav_commands::handle(msg);
         }
 
         uint32_t now = millis();
         mav_commands::update(now);
         mav_stream::update(now);
+#ifdef SROT_VISION_SPEED_BENCH
+        if (!mav_commands::paramDownloadActive()) reportBenchVelocity(now);
+#endif
 
         vTaskDelayUntil(&last, period);
     }

@@ -42,6 +42,12 @@ public:
   bool     begin(uint8_t mathMode);
   bool     isConnected();
   bool     reset(uint8_t mathMode);
+
+  //  Start with one RESET command. Poll later to read one PROM word per call
+  //  and accept the calibration only after its CRC has been checked.
+  enum class ResetStatus : uint8_t { Pending, Ready, Failed };
+  bool        startReset(uint8_t mathMode);
+  ResetStatus pollReset();
   uint8_t  getType();
   uint8_t  getAddress();
 
@@ -56,6 +62,16 @@ public:
   //  returns 0 on success
   int      read(uint8_t bits = 8);
   uint32_t lastRead();
+
+  //  SROT DEVIATION 5 of 5: read() in steps that never wait (see MS5837.cpp).
+  //  startConversion() sends one conversion command (D2 when `temperature`), returns 0.
+  //  After conversionMillis(bits), fetchConversion() returns the 24-bit result, or 0
+  //  with getLastError() set. compute() turns one D1 and one D2 into pressure and
+  //  temperature exactly as read() does.
+  static uint8_t conversionMillis(uint8_t bits);
+  int      startConversion(bool temperature, uint8_t bits);
+  uint32_t fetchConversion();
+  int      compute(uint32_t D1, uint32_t D2);
 
   //  see https://github.com/RobTillaart/temperature for conversions.
   //  returns Celsius
@@ -129,6 +145,11 @@ protected:
   uint32_t readADC();
   int      command(const uint8_t command);
   void     initConstants(uint8_t mathMode);
+  bool     readPromWord(uint8_t index);
+  ResetStatus _resetStatus = ResetStatus::Failed;
+  uint32_t _resetStarted = 0;
+  uint8_t  _resetWord = 0;
+  uint8_t  _resetMathMode = 0;
 
   uint8_t  _address = 0x76;
 
