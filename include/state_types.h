@@ -186,6 +186,8 @@ struct ControlState {
     uint8_t     mv_submode = 0;      // turn: 0 relative / 1 absolute
     float       mv_timeout = 0;
     uint32_t    mv_seq = 0;          // rising edge = new command to start
+    float       mv_token = 0;        // host request id (SROT_MOVE param6), 0 = none; echoed as
+                                     // MV_TOKEN before every ACK of this request
     uint8_t     mv_src_sys = 0, mv_src_comp = 0;  // for the COMMAND_ACK target
     uint8_t     mv_state = 0;        // active phase (movement state), 0 = idle
     float       mv_progress = 0;     // 0..1

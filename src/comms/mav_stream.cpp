@@ -52,6 +52,7 @@ struct Snap {
     uint8_t  mv_type = 0, mv_state = 0, mv_src_sys = 0, mv_src_comp = 0;
     float    mv_progress = 0;
     uint32_t mv_seq = 0, mv_done_seq = 0;
+    float    mv_token = 0;
     MoveOutcome mv_done_outcome = MoveOutcome::NONE;
 };
 
@@ -88,7 +89,7 @@ static void snapshot(Snap& s) {
             s.atune = c.autotune_active;
             s.mv_active = c.mv_active; s.mv_type = c.mv_type; s.mv_state = c.mv_state;
             s.mv_progress = c.mv_progress;
-            s.mv_seq = c.mv_seq; s.mv_done_seq = c.mv_done_seq;
+            s.mv_seq = c.mv_seq; s.mv_done_seq = c.mv_done_seq; s.mv_token = c.mv_token;
             s.mv_done_outcome = c.mv_done_outcome;
             s.mv_src_sys = c.mv_src_sys; s.mv_src_comp = c.mv_src_comp;
         }
@@ -595,6 +596,15 @@ static bool sendMoveAck(uint8_t sys, uint8_t comp, uint8_t result, uint8_t progr
     return mav::txReliable(m);
 }
 
+// The request token, sent reliably immediately before each ACK of that request:
+// the host pairs a terminal ACK with the MV_TOKEN just before it on this link.
+// Reliable on purpose: a dropped token would pair the ACK with an older one.
+static bool sendMoveToken(uint32_t t, float token) {
+    mavlink_message_t m;
+    mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t, "MV_TOKEN", token);
+    return mav::txReliable(m);
+}
+
 static uint8_t moveResult(MoveOutcome outcome) {
     switch (outcome) {
         case MoveOutcome::REACHED: return MAV_RESULT_ACCEPTED;
@@ -612,6 +622,7 @@ static void updateMove(const Snap& s, uint32_t now) {
     static uint32_t s_seq = 0, t_ack = 0, s_track_ms = 0;
     static bool s_seen_active = false, s_resolved = false;
     static uint8_t s_src_sys = 0, s_src_comp = 0;
+    static float s_token = 0;
     static uint8_t s_result = MAV_RESULT_IN_PROGRESS;
     static int32_t s_detail = 0;
 
@@ -624,6 +635,7 @@ static void updateMove(const Snap& s, uint32_t now) {
 
     auto terminal = [&]() -> bool {
         const uint8_t pct = s_result == MAV_RESULT_ACCEPTED ? 100 : 0;
+        if (!sendMoveToken(now, s_token)) return false;   // no ACK without its token
         if (!sendMoveAck(s_src_sys, s_src_comp, s_result, pct, s_detail)) return false;
         sendNamed(now, "MV_STATE", 0); // phase values are unchanged
         sendNamed(now, "MV_PROG", s_result == MAV_RESULT_ACCEPTED ? 1.0f : 0.0f);
@@ -640,7 +652,7 @@ static void updateMove(const Snap& s, uint32_t now) {
         }
         s_seq = s.mv_seq; t_ack = 0; s_seen_active = false; s_track_ms = now;
         s_resolved = false; s_result = MAV_RESULT_IN_PROGRESS; s_detail = 0;
-        s_src_sys = s.mv_src_sys; s_src_comp = s.mv_src_comp;
+        s_src_sys = s.mv_src_sys; s_src_comp = s.mv_src_comp; s_token = s.mv_token;
     }
     if (s_seq == 0 || s_resolved) return;
     if (s.mv_active) s_seen_active = true;
@@ -659,7 +671,8 @@ static void updateMove(const Snap& s, uint32_t now) {
     if (now-t_ack >= 300) {
         t_ack = now;
         const uint8_t pct = (uint8_t)constrain(s.mv_progress*100.0f, 0.0f, 99.0f);
-        sendMoveAck(s_src_sys, s_src_comp, MAV_RESULT_IN_PROGRESS, pct);
+        if (sendMoveToken(now, s_token))
+            sendMoveAck(s_src_sys, s_src_comp, MAV_RESULT_IN_PROGRESS, pct);
         sendNamed(now, "MV_STATE", (float)s.mv_state);
         sendNamed(now, "MV_PROG", s.mv_progress);
         sendNamed(now, "MV_TYPE", (float)s.mv_type);

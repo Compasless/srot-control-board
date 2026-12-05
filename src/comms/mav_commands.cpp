@@ -379,7 +379,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 
         case MAV_CMD_SROT_MOVE: {
             // High-level Jetson move. p1=type(0..9) p2=primary p3=speed|yawrate
-            //   p4=turn submode | arc yawrate  p5=timeout_s. Auto-enters AUTO; preempts.
+            //   p4=turn submode | arc yawrate  p5=timeout_s  p6=host request token.
+            //   Auto-enters AUTO; preempts.
             //   Braking is on-board. See COMPANION_COMMS.md.  (wire type + 1 = movement::Type)
             int wire = (int)p[0];
             if (wire < 0 || wire > 9 || (wire == 4 && p[3] != 0.0f && p[3] != 1.0f)) return MAV_RESULT_DENIED;
@@ -395,6 +396,9 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                     c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
                     c.mv_aux      = p[3];
                     c.mv_timeout  = p[4];
+                    // Host request id, echoed before each ACK so a late terminal ACK
+                    // cannot complete the next request. Not finite: no token (0).
+                    c.mv_token    = isfinite(p[5]) ? p[5] : 0.0f;
                     c.mv_src_sys  = s_cmd_src_sys;
                     c.mv_src_comp = s_cmd_src_comp;
                     c.mv_seq++;

@@ -1,6 +1,7 @@
 #include <vector>
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include "state_types.h"
 #include "comms/params.h"
 #include "comms/mavlink_bridge.h"
@@ -52,6 +53,12 @@ static movement::Demand tick(float depth,bool valid=true) {
 static mavlink_command_ack_t ack(size_t i=0) {
     assert(i<sent.size() && sent[i].msgid==MAVLINK_MSG_ID_COMMAND_ACK);
     mavlink_command_ack_t a; mavlink_msg_command_ack_decode(&sent[i],&a); return a;
+}
+// The MV_TOKEN value sent immediately before message i; -1 if it is not a token.
+static float tokenBefore(size_t i) {
+    if (i==0 || sent[i-1].msgid!=MAVLINK_MSG_ID_NAMED_VALUE_FLOAT) return -1;
+    mavlink_named_value_float_t n; mavlink_msg_named_value_float_decode(&sent[i-1],&n);
+    return strncmp(n.name,"MV_TOKEN",10)==0 ? n.value : -1;
 }
 int main() {
     g_state.initMutexes(); host_millis=100;
@@ -131,28 +138,52 @@ int main() {
     s.mv_seq=21; s.mv_done_seq=21; s.mv_done_outcome=MoveOutcome::TIMED_OUT;
     s.mv_src_sys=255; s.mv_src_comp=190;
     updateMove(s,1000);
-    assert(ack().result==MAV_RESULT_FAILED && ack().result_param2==SROT_MOVE_DETAIL_TIMED_OUT);
+    assert(ack(1).result==MAV_RESULT_FAILED && ack(1).result_param2==SROT_MOVE_DETAIL_TIMED_OUT);
     sent.clear();
     s.mv_seq=22; s.mv_active=true; updateMove(s,1500); sent.clear();
     s.control_valid=false; s.mv_active=false; updateMove(s,2000); assert(sent.empty());
     s.control_valid=true; s.mv_done_outcome=MoveOutcome::REACHED; // result belongs to 21
-    updateMove(s,2400); assert(ack().result==MAV_RESULT_IN_PROGRESS); sent.clear();
+    updateMove(s,2400); assert(ack(1).result==MAV_RESULT_IN_PROGRESS); sent.clear();
     s.mv_done_seq=22; s.mv_done_outcome=MoveOutcome::TIMED_OUT;
     accept_tx=false; updateMove(s,2500); assert(sent.empty());
     s.mv_seq=23; s.mv_active=true; s.mv_src_sys=42; s.mv_src_comp=195;
     s.mv_done_seq=23; s.mv_done_outcome=MoveOutcome::REACHED;
     accept_tx=true; updateMove(s,2600);
-    assert(ack(0).result==MAV_RESULT_FAILED && ack(0).target_system==255);
-    assert(ack(0).result_param2==SROT_MOVE_DETAIL_TIMED_OUT);
-    assert(ack(1).result==MAV_RESULT_ACCEPTED && ack(1).target_system==42);
-    assert(ack(1).result_param2==SROT_MOVE_DETAIL_REACHED);
+    assert(ack(1).result==MAV_RESULT_FAILED && ack(1).target_system==255);
+    assert(ack(1).result_param2==SROT_MOVE_DETAIL_TIMED_OUT);
+    assert(ack(3).result==MAV_RESULT_ACCEPTED && ack(3).target_system==42);
+    assert(ack(3).result_param2==SROT_MOVE_DETAIL_REACHED);
     sent.clear(); updateMove(s,3000); assert(sent.empty()); // terminal is not repeated forever
     s.mv_seq=24; s.mv_active=true; updateMove(s,3400); sent.clear();
     s.mv_seq=25; s.mv_src_sys=43; updateMove(s,3800);
-    assert(ack(0).result==MAV_RESULT_CANCELLED && ack(0).target_system==42);
+    assert(ack(1).result==MAV_RESULT_CANCELLED && ack(1).target_system==42);
     sent.clear(); s.mv_seq=26; s.mv_active=false; s.mode=(uint8_t)FlightMode::STABILIZE;
     updateMove(s,4000);
     sent.clear(); updateMove(s,4501);
-    assert(ack().result==MAV_RESULT_FAILED && ack().result_param2==SROT_MOVE_DETAIL_NOT_STARTED);
-    puts("movement: heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries");
+    assert(ack(1).result==MAV_RESULT_FAILED && ack(1).result_param2==SROT_MOVE_DETAIL_NOT_STARTED);
+    // Each ACK is preceded by the token of the request it answers (MV_TOKEN),
+    // so a host can tell move N's late terminal ACK from move N+1's.
+    g_state.control.armed=true;
+    float pa[7]={0,2,.3f,0,5,7,0};
+    assert(command(pa)==MAV_RESULT_IN_PROGRESS && g_state.control.mv_token==7);
+    float pnan[7]={0,2,.3f,0,5,NAN,0};
+    assert(command(pnan)==MAV_RESULT_IN_PROGRESS && g_state.control.mv_token==0);
+    sent.clear();
+    s=Snap{}; s.control_valid=true; s.mode=(uint8_t)FlightMode::AUTO;
+    s.mv_src_sys=255; s.mv_src_comp=190;
+    s.mv_seq=31; s.mv_token=7; s.mv_active=true; updateMove(s,5000);    // A runs
+    assert(ack(1).result==MAV_RESULT_IN_PROGRESS && tokenBefore(1)==7);
+    sent.clear();
+    s.mv_seq=32; s.mv_token=9; updateMove(s,5400);                       // B preempts A
+    assert(ack(1).result==MAV_RESULT_CANCELLED && tokenBefore(1)==7);    // A's terminal
+    assert(ack(3).result==MAV_RESULT_IN_PROGRESS && tokenBefore(3)==9);  // B's progress
+    sent.clear(); s.mv_done_seq=32; s.mv_done_outcome=MoveOutcome::REACHED;
+    updateMove(s,5800);
+    assert(ack(1).result==MAV_RESULT_ACCEPTED && tokenBefore(1)==9);     // B's terminal
+    // A token the link refused withholds its ACK; both go out together next tick.
+    sent.clear(); s.mv_seq=33; s.mv_token=11; s.mv_done_seq=33;
+    accept_tx=false; updateMove(s,6000); assert(sent.empty());
+    accept_tx=true; updateMove(s,6100);
+    assert(ack(1).result==MAV_RESULT_ACCEPTED && tokenBefore(1)==11);
+    puts("movement: heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries, request tokens");
 }

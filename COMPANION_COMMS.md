@@ -172,7 +172,8 @@ heading- and depth-hold are all on the ESP32.
 | **p3** | **speed 0..1** (translation & arc forward) · **yaw rate deg/s** (turn) · *ignored for dive* |
 | **p4** | **turn**: `0` relative / `1` absolute-shortest-path · **arc**: signed **yaw rate deg/s** (+right / −left) · else 0 |
 | **p5** | **timeout_s** (safety cap; ESP32 brakes out if exceeded, `0` → 60 s default)               |
-| p6,p7  | reserved (0)                                                                              |
+| p6     | **request token**, optional: any finite value the host chooses (`0` = none). Echoed as `MV_TOKEN` immediately before every `COMMAND_ACK` of this request, so a late terminal ACK of one move cannot complete the next |
+| p7     | reserved (0)                                                                              |
 
 ### p1 — type codes
 
@@ -403,6 +404,7 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 |------------|---------------------------------------------------------------------|
 | `MV_STATE` | movement phase: 0 idle · 1 cruise · 2 brake · 3 turn · 4 dive · 5 style · **6 hold** · **7 done** |
 | `MV_PROG`  | move progress 0..1                                                   |
+| `MV_TOKEN` | the `SROT_MOVE` p6 token of the request the **next** `COMMAND_ACK` answers; sent reliably just before it, and an ACK is never sent without it |
 | `MV_TYPE`  | active `movement::Type` (1 fwd … 10 arc; 0 = idle)                  |
 | `LEAK`     | leak detected (1/0)                                                  |
 | `WTEMP`    | water temp °C                                                       |

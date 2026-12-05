@@ -41,7 +41,10 @@ No depth threshold, gain or braking constant changed.
 ## Remaining limits
 
 UART acceptance is not receiver acknowledgement. The state and ACK protocol still
-carry one current request rather than a queue of caller-supplied transaction IDs.
+carry one current request rather than a queue of transaction IDs, but each request
+may carry a caller token (`SROT_MOVE` p6), echoed as `MV_TOKEN` immediately before
+every ACK of that request; a client pairs a terminal ACK with the token just before
+it on the same link.
 Multiple preemptions between communications observations cannot all be retained.
 A received command that is disarmed before the control task starts it is part of
 the broader queued-arming problem in upstream #75; this result repair does not
