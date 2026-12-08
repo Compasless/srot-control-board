@@ -150,6 +150,7 @@ struct SensorState {
 // -----------------------------------------------------------------------------
 struct ControlState {
     bool        armed = false;
+    bool        failsafe_surface = false; // control-loop latch, released after disarm
     FlightMode  mode = FlightMode::MANUAL;
 
     // Pilot setpoints (normalized -1..1, or rate/depth targets depending on mode)
@@ -193,6 +194,7 @@ struct ControlState {
     float       mv_aux = 0;          // arc: signed yaw-rate; dive: descent speed
     uint8_t     mv_submode = 0;      // turn: 0 relative / 1 absolute
     float       mv_timeout = 0;
+    uint32_t    mv_retired_seq = 0; // mode selection and disarm retire pending MOVE intent
     uint32_t    mv_seq = 0;          // rising edge = new command to start
 #ifdef SROT_DISTANCE_CONTROL
     vision_speed_bench::Receiver companion_velocity;

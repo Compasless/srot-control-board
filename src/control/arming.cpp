@@ -36,6 +36,10 @@ bool canArm(const char** reason) {
     {
         StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
         if (!lk.ok()) { if (reason) *reason = "state busy"; return false; }
+        if (g_state.control.failsafe_surface) {
+            if (reason) *reason = "surface failsafe latched";
+            return false;
+        }
         const char* why = modeRefusal(g_state.control.mode, g_state.control.autotune_active);
         if (why) { if (reason) *reason = why; return false; }
     }
