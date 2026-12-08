@@ -564,6 +564,12 @@ selector to a different actuator.
   is retained; waiting in the queue does not refresh pilot/link liveness. See
   [`docs/COMMAND_DISPATCH.md`](docs/COMMAND_DISPATCH.md).
 
+During a failsafe SURFACE the board retains surface authority until disarm.
+Ordinary mode changes, MOVE, motor test, stunts and tuning cannot take it over.
+Joystick arm and disarm use the same admission path as the MAVLink arm command.
+An explicit mode transition or disarm retires pending MOVE intent. Re-entering
+AUTO starts idle until a fresh MOVE arrives.
+
 ### Flare order receive time and retries
 
 `MAV_CMD_SROT_FLARE_ORDER` (31020) accepts 1 to 4 distinct colour codes in
