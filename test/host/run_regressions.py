@@ -48,6 +48,7 @@ cases = {
     'flare_order': [],
     'named_value': [],
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
+    'authority_mongla7': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'manual_axes': [],
 }
 failed = []
@@ -149,7 +150,7 @@ for name, modules in cases.items():
             start=source.index('        {\n            bool now_active =')
             end=source.index('        vTaskDelayUntil(',start)
             (Path(d)/'move_publish.inc').write_text(source[start:end])
-        if name=='authority':
+        if name in ('authority', 'authority_mongla7'):
             # The flight loop's own lines, so a loop that stops handing the mixer's
             # answer back to the controllers fails here and not in the water.
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
@@ -208,7 +209,9 @@ for name, modules in cases.items():
              str(HERE/'fixtures'/f'{name}.cpp')]
         if name in ('motor_tune', 'motor_tune_mongla7'):
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
-        if name == 'motor_tune_mongla7':
+        if name == 'authority_mongla7':
+            cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
+        if name in ('motor_tune_mongla7', 'authority_mongla7'):
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
         if name == 'movement_distance':
             cmd[-1] = str(HERE/'fixtures'/'movement.cpp')

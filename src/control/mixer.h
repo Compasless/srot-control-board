@@ -60,9 +60,12 @@ int16_t dutyToDshot(float duty);
 
 // Feed the THRUSTER-battery voltage (volts) for the open-loop thrust linearisation, with
 // the seconds elapsed since the last call. Pass 0 volts when no fresh source exists — the
-// compensation then does nothing. Internally low-passed at ~0.5 Hz. Must be the thruster
-// pack (2nd board / ESP-NOW), NOT the SBC battery on the local ADC.
-void setBatteryVoltage(float volts, float dt_s);
+// compensation then does nothing, unless `hold` is set and a value was already held:
+// then the last filtered value stands until a source returns (pass the armed state).
+// Non-finite voltage follows the missing-source rule. Invalid voltage bounds disable it.
+// Internally low-passed at ~0.5 Hz. Must be the thruster pack (2nd board / ESP-NOW),
+// NOT the SBC battery on the local ADC.
+void setBatteryVoltage(float volts, float dt_s, bool hold = false);
 
 // Normalised filtered pack voltage (V/V_max), or 0 when compensation is unavailable.
 float batteryScale();

@@ -737,8 +737,9 @@ void Task_ControlLoop(void* pv) {
         }
 
         // Feed the thruster-pack voltage to the mixer's open-loop thrust linearisation.
-        // 0 volts (no fresh ESP-NOW source) leaves the output uncompensated.
-        mixer::setBatteryVoltage(in.thr_volts, dt);
+        // 0 volts (no fresh ESP-NOW source) leaves the output uncompensated when
+        // disarmed; armed, the mixer keeps the value it had.
+        mixer::setBatteryVoltage(in.thr_volts, dt, in.armed);
 
         // --- Failsafes → controlled SURFACE ascent. ---
         // Declared OUTSIDE the mode guard so it can be cleared while already surfacing —
