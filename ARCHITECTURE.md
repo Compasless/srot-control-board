@@ -33,8 +33,9 @@ Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeR
 - **No flash write ever happens on the flight loop** — calibration- and autotune-complete
   set a pending flag; Task_MAVLink on Core 0 performs the NVS write and is the single
   command-dispatch owner for UART and queued LoRa requests. This prevents overlapping
-  `Preferences` transactions. On the classic ESP32, flash operations can still pause
-  both CPUs; moving the caller to Core 0 does not remove that control-loop stall.
+  `Preferences` transactions. Runtime parameter and calibration saves require a
+  confirmed disarmed state. A busy state lock retains the request. PARAM_SET keeps
+  its latest requested value per key, allowing live tuning while flash waits.
 - `g_params` is written from both cores. Readers rely on aligned 32-bit hardware
   accesses; there is no coherent multi-field snapshot or language-level
   synchronization for the whole object. This remains a separate concurrency limit.
@@ -185,7 +186,8 @@ are not the supported configuration path. See [docs/BLUEOS.md](docs/BLUEOS.md).
   The additional service and mission modes are listed above.
 - **Persistence:** NVS (`Preferences`), parameters in `srot_prm` and calibration in
   `srot_cal`. Saves run under the single comms owner on Core 0, outside state-lock
-  scopes. Both CPUs can still be paused by flash operations; see upstream issue #47.
+  scopes and after confirming disarm. Both CPUs can pause during these disarmed
+  writes. Startup migrations and defaults resets retain their existing behavior.
 
 Start with [High-level Compute Integration](HIGH_LEVEL_COMPUTE_INTEGRATION.md);
 [COMPANION_COMMS.md](COMPANION_COMMS.md) remains the authoritative wire contract.

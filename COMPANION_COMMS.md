@@ -64,6 +64,26 @@ roll or pitch drift above 0.035 rad during sampling. Barometer zero requires
 fresh, finite pressure. A sensor calibration commits its result and flags it
 for persistence in the same state update that records success.
 
+### Parameter and calibration persistence
+
+Runtime flash saves require a confirmed disarmed state. PARAM_SET still applies
+the live value and echoes PARAM_VALUE. Scalar requests received while armed or
+with a busy control state retain the latest requested value per key for saving
+after disarm. CAL_* values retain their calibration-save request. These queued
+changes remain volatile until a completion message arrives.
+
+`<NAME> live, flash save queued` reports a deferred parameter write. A bulk
+PREFLIGHT_STORAGE write is ACKed on admission and reports `Params save queued
+until disarmed` when deferred. Completion reports `Queued parameter writes saved`,
+`Calibration saved + verified on flash` or `Params saved to flash` for the
+corresponding operation. A failed attempt reports SAVE FAILED or the existing
+single-parameter error and requires an explicit retry. Existing NVS values,
+parameter units and wire command numbers are preserved.
+
+Bondor's paired persistence-feedback change displays the queued bulk-save state.
+Companion clients must preserve the distinction between a live echo, an accepted
+save request and completed persistence.
+
 ### Disarmed distance-uplink qualification
 
 The optional `esp32-vision-speed-bench` build reports samples from a direct-USB

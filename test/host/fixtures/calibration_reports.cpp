@@ -9,6 +9,9 @@
 #include "control/mixer.h"
 SystemState g_state;
 Params g_params{};
+namespace params {
+#include "persistence_gate.inc"
+}
 static std::vector<std::string> status;
 static bool accept_tx=true;
 namespace ui_log { void set(const char*) {} }
