@@ -29,6 +29,8 @@ and may not compile against an older API.
 | disarm | Actual publisher/backend/override blocks: disarm dominance, lock miss, armed test and expiry wrap. |
 | channel_selectors | Actual command cases: fractional/huge/non-finite/range rejection before casts and valid edge actuator selection. |
 | flare_order | Actual latch and complete command case: first receive time, identical retry across a mission boundary, new nonce, invalid order and clock wrap. |
+| named_value | The actual `sendNamed`: a name shorter than ten characters is zero-padded on the wire and nothing after its terminator is read; ten characters use every byte; a longer one is cut at ten. |
+| manual_axes | The actual `MANUAL_CONTROL` mapping, through pack and decode: stick axes and gain unchanged, pitch (`s`) and roll (`t`) only when their extension bit is set, never scaled by the gain, clamped. |
 
 The mutex shim can inject acquisition failure and rejects recursive acquisition.
 It does not schedule FreeRTOS tasks. `portMUX` operations are inert in this

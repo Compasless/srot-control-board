@@ -34,6 +34,8 @@ cases = {
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'channel_selectors': [],
     'flare_order': [],
+    'named_value': [],
+    'manual_axes': [],
 }
 failed = []
 for name, modules in cases.items():
@@ -80,7 +82,7 @@ for name, modules in cases.items():
             helper_end=source.index('// p[0..6]',helper_start)
             (Path(d)/'move_command_validation.inc').write_text(source[helper_start:helper_end])
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
-            start=source.index('        if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq) {')
+            start=source.index('        if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq &&\n            in.mv_seq != in.mv_retired_seq) {')
             end=source.index('        // Tune modes.',start)
             (Path(d)/'move_start.inc').write_text(source[start:end])
             start=source.index('        {\n            bool now_active =')
@@ -108,6 +110,11 @@ for name, modules in cases.items():
                 start=source.index('        case '+begin+':')
                 chunks.append(source[start:source.index('        case '+end+':',start)])
             (Path(d)/'selector_cases.inc').write_text('\n'.join(chunks))
+        if name=='named_value':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('static void sendNamed(')
+            end=source.index('static bool trySendStatusText(',start)
+            (Path(d)/'send_named.inc').write_text(source[start:end])
         if name=='flare_order':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('        case MAV_CMD_SROT_FLARE_ORDER:')

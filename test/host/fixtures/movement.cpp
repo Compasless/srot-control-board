@@ -43,7 +43,7 @@ static void publish(uint32_t prev_mv_seq, FlightMode mode = FlightMode::AUTO,
 }
 struct MoveInput {
     FlightMode mode=FlightMode::AUTO;
-    uint32_t mv_seq=12;
+    uint32_t mv_seq=12, mv_retired_seq=0;
     uint8_t mv_type=(uint8_t)movement::Type::DIVE, mv_submode=0;
     float mv_primary=4, mv_speed=0, mv_aux=0, mv_timeout=2, yaw=0, depth=1;
 #ifdef SROT_DISTANCE_CONTROL
@@ -63,6 +63,11 @@ static mavlink_command_ack_t ack(size_t i=0) {
 }
 int main() {
     g_state.initMutexes(); host_millis=100;
+    MoveInput retired;
+    retired.mv_retired_seq = retired.mv_seq;
+    uint32_t consumed = 0;
+    startNew(retired, consumed);
+    assert(consumed == 0 && movement::type() == movement::Type::NONE);
     g_state.control.armed=true;
     float p[7]={5,3,0,0,1,0,0};
     assert(command(p)==MAV_RESULT_IN_PROGRESS);

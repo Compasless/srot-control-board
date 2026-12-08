@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "comms/mav_stream.h"
+#include "comms/manual_axes.h"
 #include "tasks/tasks.h"
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_commands.h"
@@ -359,8 +360,12 @@ static void sendPowerStatus(const Snap& s) {
 }
 
 static void sendNamed(uint32_t t, const char* name, float v) {
+    // The pack copies all ten name bytes whatever the string's length. Pad here, so a
+    // shorter name is not read past its terminator and onto the wire.
+    char padded[MAVLINK_MSG_NAMED_VALUE_FLOAT_FIELD_NAME_LEN] = {};
+    strncpy(padded, name, sizeof(padded));
     mavlink_message_t m;
-    mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t, name, v);
+    mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t, padded, v);
     mav::tx(m);
 }
 
@@ -930,6 +935,16 @@ void update(uint32_t now) {
         if (now - last_move_cap_ms >= 1000) {
             last_move_cap_ms = now;
             sendMoveCapability(now);
+        }
+        // Which MANUAL_CONTROL extension axes this board reads (manual_axes.h), once
+        // a second. A board that does not send it drops s and t without a word, so a
+        // companion must hear this before it believes a commanded pitch or roll.
+        static constexpr char manual_ext_name[10] = "MC_EXT";
+        static uint32_t last_manual_ext_ms = 0;
+        if (now - last_manual_ext_ms >= 1000) {
+            last_manual_ext_ms = now;
+            sendNamed(now, manual_ext_name,
+                      (float)(manual_axes::EXT_PITCH | manual_axes::EXT_ROLL));
         }
 #ifdef SROT_DISTANCE_CONTROL
         static constexpr char distance_cap_name[10] = "DIST_CAP";
