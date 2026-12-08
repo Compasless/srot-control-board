@@ -66,7 +66,7 @@ static const uint32_t PRESENT_TIMEOUT_MS = 500;    // no telemetry this long -> 
 // Fixed output/telemetry cadence. This period is ALSO the settle time the ESC gets to
 // answer, because bidir telemetry is read at the top of the NEXT cycle (see loop()).
 // DShot300 needs ~200 us for frame + reply, and the library wants sends > 500 Hz.
-static const uint32_t OUT_PERIOD_US = 500;         // 2 kHz
+static const uint32_t OUT_PERIOD_US = TL_OUT_PERIOD_US; // 2 kHz
 
 // ---- DShot instances (created + used only on core0) -------------------------
 // Two output modes, user-selectable at runtime (DSHOT_BIDIR param):

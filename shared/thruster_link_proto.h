@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #define TL_NUM_THRUSTERS   8
+#define TL_OUT_PERIOD_US  500  // Pico RPM_KI is an integral step per output cycle.
 
 #define TL_MAGIC_CMD_0     0xAA
 #define TL_MAGIC_CMD_1     0x55

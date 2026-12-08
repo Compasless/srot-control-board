@@ -75,6 +75,7 @@ struct LoopIn {
     bool       direction_snapshot_valid;
     // per-thruster RPM (Pico telemetry) — used by MOTOR_TUNE + the safety monitor
     int16_t    rpm[NUM_THRUSTERS];
+    uint32_t   rpm_stamp_ms[NUM_THRUSTERS];
     // AUTO-mode move command (from Task_MAVLink)
     uint8_t    mv_type; float mv_primary, mv_speed, mv_aux; uint8_t mv_submode; float mv_timeout;
     uint32_t   mv_seq, mv_retired_seq;
@@ -166,7 +167,10 @@ static void readInputs(LoopIn& in) {
             in.test_motor    = g_state.thrusters.test_motor;
             in.test_throttle = g_state.thrusters.test_throttle;
             in.test_expire   = g_state.thrusters.test_expire_ms;
-            for (int i = 0; i < NUM_THRUSTERS; ++i) in.rpm[i] = g_state.thrusters.rpm[i];
+            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                in.rpm[i] = g_state.thrusters.rpm[i];
+                in.rpm_stamp_ms[i] = g_state.thrusters.rpm_stamp_ms[i];
+            }
         }
     }
     {
@@ -969,16 +973,17 @@ void Task_ControlLoop(void* pv) {
         } else if (mt_active) {
             // MOTOR_TUNE: drive ONE motor's raw throttle (the tuner picks it), rest stopped.
             int am = -1; float mtthr = 0;
-            bool running = motor_tune::update(in.rpm, dt, millis(), am, mtthr);
+            bool running = motor_tune::update(in.rpm, in.rpm_stamp_ms, dt, millis(), am, mtthr);
             for (int i = 0; i < NUM_THRUSTERS; ++i) dshot[i] = DSHOT_DISARMED;
-            if (armed && am >= 0 && am < NUM_THRUSTERS) dshot[am] = mixer::oneToDshot(mtthr, 1);
+            if (armed && am >= 0 && am < NUM_THRUSTERS) dshot[am] = mixer::dutyToDshot(mtthr);
             StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
             if (lk.ok()) {
                 g_state.control.stunt_progress = motor_tune::progress();
                 if (!running) { g_state.control.armed = false;         // done → safe, disarmed
                                 g_state.control.mode = FlightMode::STABILIZE;
-                                mav_stream::queueStatusText(MAV_SEVERITY_INFO,
-                                                            "Disarmed: motor tune finished"); }
+                                const char* failure = motor_tune::failureReason();
+                                mav_stream::queueStatusText(failure ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO,
+                                    failure ? failure : "Disarmed: motor tune finished"); }
             }
         } else {
             float roll, pitch, yaw, thr, fwd, lat;

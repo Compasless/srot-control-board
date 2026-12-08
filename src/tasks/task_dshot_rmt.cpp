@@ -168,6 +168,7 @@ void Task_DShot_RMT(void* pv) {
                     uint8_t present = 0;
                     for (int i = 0; i < NUM_THRUSTERS; ++i) {
                         g_state.thrusters.rpm[i] = rpm[i];
+                        if (st[i] & TL_ST_RPM_VALID) g_state.thrusters.rpm_stamp_ms[i] = millis();
                         g_state.thrusters.esc_status[i] = st[i];
                         if (st[i] & TL_ST_PRESENT) present |= (1 << i);
                     }

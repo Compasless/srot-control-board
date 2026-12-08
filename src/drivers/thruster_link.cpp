@@ -64,6 +64,7 @@ void sendConfig(float kp, float ki, float ff_a, float idle_rpm, float max_rpm,
 bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fault) {
     static uint8_t  buf[sizeof(tl_tlm_t)];
     bool got = false;
+    uint8_t rpm_updated = 0;
 
     while (s_uart.available()) {
         uint8_t b = (uint8_t)s_uart.read();
@@ -77,13 +78,20 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
                 tl_tlm_t t;
                 memcpy(&t, buf, sizeof(t));
                 if (t.crc != tl_tlm_crc(&t)) { s_crc_errs++; continue; }   // corrupt -> resync
-                for (int i = 0; i < TL_NUM_THRUSTERS; ++i) { rpm[i] = t.rpm[i]; status[i] = t.status[i]; }
+                for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+                    rpm[i] = t.rpm[i]; status[i] = t.status[i];
+                    if (t.status[i] & TL_ST_RPM_VALID) rpm_updated |= 1u << i;
+                }
                 fault = t.fault_mask;
                 s_pico_uptime = t.uptime_ms;
                 s_last_tlm_ms = millis();
                 got = true;
             }
         }
+    }
+    if (got) {
+        for (int i = 0; i < TL_NUM_THRUSTERS; ++i)
+            if (rpm_updated & (1u << i)) status[i] |= TL_ST_RPM_VALID;
     }
     return got;
 }
