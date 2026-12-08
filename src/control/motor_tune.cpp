@@ -88,11 +88,13 @@ static void finishAndSave() {
         char b[64];
         const bool complete = s_spin_n == s_motor_count &&
                               s_ff_n_motors == s_motor_count && s_pi_n == s_motor_count;
+        if (!complete) s_failure = "Disarmed: motor tune partial measurements";
         snprintf(b, sizeof(b), "MTune measured: spin %d/%d FF %d PI %d",
                  s_spin_n, s_motor_count, s_ff_n_motors, s_pi_n);
         ui_log::set(complete ? "MTune complete" : "MTune partial");
         mav_stream::queueStatusText(complete ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING, b);
     } else {
+        s_failure = "Disarmed: motor tune no valid measurements";
         ui_log::set("MTune: no data");
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
                                     "MTune: no motor spun - check ESCs/arming");

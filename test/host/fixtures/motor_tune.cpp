@@ -82,6 +82,7 @@ int main() {
     assert(fabsf(g_params.rpm_ki - .0005f) < 1e-8f);
     assert(g_params.rpm_idle == 0 && saves == 1);
     assert(notices.back().find("PI 1") != std::string::npos);
+    assert(std::string(motor_tune::failureReason()).find("partial") != std::string::npos);
 
     const auto retained = g_params;
     motor_tune::start();
