@@ -41,10 +41,11 @@ bool update(float meas_roll, float meas_pitch,
     out_pitch = attitude::rateAxis(1, pitch_rate, gy, dt);
     out_yaw   = attitude::rateAxis(2, yaw_rate, gz, dt);
 
-    // Accumulate actual rotation from the measured rate on the active axis.
+    // Reverse motion must undo progress so oscillation cannot complete a spin.
     float axis_rate = (s_axis == StuntAxis::ROLL) ? gx
                     : (s_axis == StuntAxis::PITCH) ? gy : gz;
-    s_done_deg += fabsf(axis_rate) * dt * RAD2DEG;
+    const float directed_rate = (s_rate_dps < 0) ? -axis_rate : axis_rate;
+    s_done_deg += directed_rate * dt * RAD2DEG;
 
     return s_done_deg < s_target_deg;
 }

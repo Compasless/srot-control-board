@@ -469,7 +469,9 @@ continues through settlement. `ARC` combines forward translation with a signed
 yaw-rate target.
 
 ### 11.5 Style, preemption, safety, feedback
-`STYLE` delegates to the spin controller (§ stunt: N×360° roll) then re-levels. Every command has a
+`STYLE` delegates to the spin controller (§ stunt: N×360° roll) then re-levels. The shared
+STUNT/STYLE controller integrates signed body rotation in the commanded direction, so reverse
+motion undoes progress and oscillation cannot satisfy a full turn. Every command has a
 **timeout** (brakes out) and is **preemptible** — a new command takes over directly;
 an explicit STOP uses the preceding travel axis and speed for its brake.
 The safety monitor (tumble > `ST_ANGLE_MAX`, rate > `ST_RATE_MAX`, RPM/NaN) aborts + disarms; dives

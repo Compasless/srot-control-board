@@ -5,7 +5,7 @@
 //
 //  Spins the active axis at a commanded rate (its angle limit bypassed) while
 //  the two passive axes stay angle-stabilized. Rotation is accumulated from the
-//  measured body rate on the active axis.
+//  signed measured body rate on the active axis in the commanded direction.
 // =============================================================================
 
 #include <Arduino.h>

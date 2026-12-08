@@ -24,6 +24,7 @@ and may not compile against an older API.
 | velocity_receiver | Actual MAVLink camera receiver and publication blocks. Busy locks retain accepted samples, publication retries between reports, bursts coalesce to the latest sample and delayed publication preserves capture-time expiry. |
 | pico_usb | Actual Pico diagnostic block. A full transmit FIFO causes no write, available capacity bounds every chunk, short writes retry and the complete eight-motor line survives backpressure. |
 | arming | Actual firmware pre-arm admission. Fresh Hall power cut refuses with invalid voltage, source expiry and unknown states are distinguished, and mutex, bench and mode checks remain exercised. |
+| stunt | Actual spin controller across all axes and both rate signs. Oscillation and wrong-way motion cannot complete a turn, reversals undo progress, and abort/restart clears accumulated rotation. |
 | trim | Actual attitude/depth/feedforward modules: nonunit/zero Ki, signed transfers, clamps and current/next-cycle effort conservation. |
 | dshot | Actual RMT driver: initial and repeated stop frames, valid bit timing/CRC, nonzero-to-stop and restart. |
 | mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |

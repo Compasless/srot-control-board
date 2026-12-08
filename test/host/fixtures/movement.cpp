@@ -214,6 +214,23 @@ int main() {
     checkTurn(-360, false, 0, -360);
     checkTurn(270, false, 170, 270);
     checkTurn(270, true, 0, -90);
+    movement::enter(1);
+    movement::start(movement::Type::STYLE, 1, 0, 0, 0, 30, 0, 1);
+    int16_t style_rpm[8]{};
+    bool style_running = false;
+    for (int i = 0; i < 600; ++i) {
+        host_millis += 20;
+        movement::update(0, 0, 0, i % 2 ? -1.5707963f : 1.5707963f,
+            0, 0, 1, style_rpm, .02f, style_running, true, true, host_millis);
+        assert(style_running && movement::outcome() == MoveOutcome::NONE);
+    }
+    assert(movement::progress() < .001f);
+    for (int i = 0; i < 220 && movement::outcome() == MoveOutcome::NONE; ++i) {
+        host_millis += 20;
+        movement::update(0, 0, 0, 1.5707963f, 0, 0, 1,
+            style_rpm, .02f, style_running, true, true, host_millis);
+    }
+    assert(movement::outcome() == MoveOutcome::REACHED);
     movement::enter(1); movement::start(movement::Type::DIVE,4,0,0,0,2,0,1);
     tick(1.1f); movement::cancel(1.1f,true);
     assert(movement::outcome()==MoveOutcome::CANCELLED);

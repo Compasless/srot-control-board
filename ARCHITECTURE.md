@@ -233,6 +233,8 @@ NVS and resets `ATUNE`. Abort by disarming / `ATUNE=0`. A phase with no motion i
 ### E. Stunt / pattern
 `STUNT_SPIN_CNT`, `STUNT_RATE` (default 1 × 90°/s), `HEADROOM_DEPTH` (0.5 m). During a stunt
 the active axis bypasses the angle limit; the passive axes stay in STABILIZE — tune those first.
+STUNT and AUTO STYLE complete from net gyro-integrated rotation in the commanded direction.
+Reverse rotation subtracts from progress, including motion behind the starting angle.
 
 ---
 
