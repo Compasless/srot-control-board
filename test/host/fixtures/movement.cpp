@@ -68,6 +68,27 @@ static mavlink_command_ack_t ack(size_t i=0) {
 }
 int main() {
     g_state.initMutexes(); host_millis=100;
+    g_state.control.armed = true;
+    g_state.control.mode = FlightMode::DEPTH_HOLD;
+    const float invalid[][7] = {
+        {0, -1, .3f, 0, 5, 0, 0}, {0, 601, .3f, 0, 5, 0, 0},
+        {0, 1, -.1f, 0, 5, 0, 0}, {0, 1, 1.1f, 0, 5, 0, 0},
+        {0, 1, .3f, 0, -1, 0, 0}, {0, 1, .3f, 0, 1e20f, 0, 0},
+        {4, 361, 0, 0, 5, 0, 0}, {4, 90, -1, 0, 5, 0, 0},
+        {4, 90, .5f, 0, 5, 0, 0}, {4, 90, 361, 0, 5, 0, 0},
+        {5, -1, 0, 0, 5, 0, 0}, {5, 11, 0, 0, 5, 0, 0},
+        {7, -1, 0, 0, 5, 0, 0}, {7, 1e20f, 0, 0, 5, 0, 0},
+        {8, 0, 0, 0, 5, 0, 0}, {8, 1.5f, 0, 0, 5, 0, 0},
+        {8, 151, 0, 0, 5, 0, 0}, {8, 1e20f, 0, 0, 5, 0, 0},
+        {9, 1, .3f, 361, 5, 0, 0}, {9, 1, .3f, -361, 5, 0, 0}
+    };
+    for (const auto& request : invalid) {
+        float params[7];
+        for (int i=0; i<7; ++i) params[i] = request[i];
+        assert(command(params) == MAV_RESULT_DENIED);
+        assert(g_state.control.mode == FlightMode::DEPTH_HOLD);
+        assert(g_state.control.mv_seq == 0 && sent.empty());
+    }
     MoveInput retired;
     retired.mv_retired_seq = retired.mv_seq;
     uint32_t consumed = 0;
@@ -236,5 +257,22 @@ int main() {
                             arc.yaw_rate_rad_s);
         assert(fabsf(yaw - arc.yaw_rate_rad_s) < 1e-6f);
     }
-    puts("movement: heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries and signed ARC yaw rate");
+    const float limits[][7] = {
+        {0, 0, 0, 0, 0, 0, 0}, {0, 600, 1, 0, 600, 0, 0},
+        {4, -360, 0, 0, 600, 0, 0}, {4, 360, 360, 1, 600, 0, 0},
+        {5, 0, 1, 0, 600, 0, 0}, {5, 10, 0, 0, 600, 0, 0},
+        {7, 600, 0, 0, 600, 0, 0}, {8, 150, 0, 0, 600, 0, 0},
+        {9, 600, 1, -360, 600, 0, 0}
+    };
+    for (const auto& request : limits) {
+        auto& control = g_state.control;
+        control.armed = true;
+        control.mv_tracked_seq = control.mv_seq;
+        const uint32_t previous_seq = control.mv_seq;
+        float params[7];
+        for (int i=0; i<7; ++i) params[i] = request[i];
+        assert(command(params) == MAV_RESULT_IN_PROGRESS);
+        assert(control.mv_seq == previous_seq + 1);
+    }
+    puts("movement: command bounds, heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries and signed ARC yaw rate");
 }

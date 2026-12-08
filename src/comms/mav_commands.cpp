@@ -487,6 +487,32 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             // A param6 that is neither 0 nor a token would be answered without one.
             const int32_t token = srotMoveToken(p[5]);
             if (p[5] != 0.0f && token == 0) return MAV_RESULT_DENIED;
+            // Validate before publishing a request or converting seconds/counts.
+            if (p[4] < 0.0f || p[4] > SROT_MOVE_MAX_DURATION_S) return MAV_RESULT_DENIED;
+            switch (wire) {
+                case 0: case 1: case 2: case 3: case 9:
+                    if (p[1] < 0.0f || p[1] > SROT_MOVE_MAX_DURATION_S ||
+                        p[2] < 0.0f || p[2] > 1.0f ||
+                        (wire == 9 && fabsf(p[3]) > SROT_MOVE_MAX_YAW_RATE_DPS))
+                        return MAV_RESULT_DENIED;
+                    break;
+                case 4:
+                    if (fabsf(p[1]) > SROT_MOVE_MAX_TURN_DEG || p[2] < 0.0f ||
+                        p[2] > SROT_MOVE_MAX_YAW_RATE_DPS || (p[2] > 0.0f && p[2] <= 1.0f))
+                        return MAV_RESULT_DENIED;
+                    break;
+                case 5:
+                    if (p[1] < 0.0f || p[1] > SROT_MOVE_MAX_DEPTH_M) return MAV_RESULT_DENIED;
+                    break;
+                case 7:
+                    if (p[1] < 0.0f || p[1] > SROT_MOVE_MAX_DURATION_S) return MAV_RESULT_DENIED;
+                    break;
+                case 8:
+                    if (!integerInRange(p[1], 1, SROT_MOVE_MAX_STYLE_COUNT)) return MAV_RESULT_DENIED;
+                    break;
+                default:
+                    break;
+            }
             bool admitted = false;
             bool tracking_busy = false;
 #ifdef SROT_DISTANCE_CONTROL

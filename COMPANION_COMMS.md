@@ -282,6 +282,16 @@ heading- and depth-hold are all on the ESP32.
 heading `p2` (0–360°) taking the **shortest** direction — this is the same yaw you read on the BNO /
 OLED, so "turn to 90°" lands where the display shows 90°.
 
+MOVE admission uses Mongla's existing request envelope. Durations and timeouts
+are 0–600 s, timed translation demand is 0–1, DIVE depth is 0–10 m,
+and TURN targets are within ±360°. A TURN rate is 0 for the default or greater
+than 1 and at most 360 deg/s. ARC rates are within ±360 deg/s. STYLE counts
+are whole numbers 1–150, the number possible in 600 s at its fixed 90 deg/s.
+Out-of-range requests return DENIED before changing the mode, command sequence,
+or active move. Zero duration and the zero-timeout default retain their existing
+meaning. DIST retains its tighter limits described above. The depth bound is
+the request envelope and requires separately established hull operating limits.
+
 **Distance repeatability.** At the end of a translation the ESP32 applies **reverse thrust scaled by
 the cruise speed** to null momentum, so it stops in place rather than coasting.
 
