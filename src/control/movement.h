@@ -74,7 +74,7 @@ void cancel(float cur_depth = NAN, bool depth_valid = false);
 // One control step. Sets `running` true while a command executes (false = idle station-keep).
 Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
               float depth, const int16_t rpm[NUM_THRUSTERS], float dt, bool& running,
-              bool depth_valid = true);
+              bool attitude_valid, bool depth_valid, uint32_t depth_stamp_ms);
 
 Type    type();       // active command type (NONE when idle)
 float   progress();   // 0..1

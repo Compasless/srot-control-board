@@ -322,6 +322,13 @@ After a completed or timed-out move, armed AUTO hands back pilot input in
 DEPTH_HOLD with fresh depth or STABILIZE without it. The operator sees the
 handoff in STATUSTEXT and the next heartbeat. A newer move, operator mode change
 or failsafe takes precedence. The terminal ACK still identifies the move result.
+The automatic handoff to DEPTH_HOLD keeps the active heading and depth targets.
+Pilot axes take effect on the first input received after the handoff.
+
+TURN completes after 300 ms within 0.03 rad of the target and 5 deg/s of zero
+yaw rate. DIVE completes after 300 ms within 0.15 m of the target with a fresh
+pressure-derived vertical speed under 0.08 m/s and the target ramp complete.
+The original command deadline still applies through settlement.
 
 Behaviour revision 15 binds a terminal outcome to `mv_done_seq`. Idle telemetry or
 a missed state snapshot cannot establish success. DIVE timeout stops advancing the
@@ -585,6 +592,9 @@ selector to a different actuator.
   [`docs/COMMAND_DISPATCH.md`](docs/COMMAND_DISPATCH.md).
 
 During a failsafe SURFACE the board retains surface authority until disarm.
+If a failsafe condition appears during operator-selected SURFACE, the board
+starts the same latched failsafe and begins the shallow-water disarm hold.
+Direct motor tests are accepted only while armed in MANUAL or STABILIZE.
 Ordinary mode changes, MOVE, motor test, stunts and tuning cannot take it over.
 Joystick arm and disarm use the same admission path as the MAVLink arm command.
 An explicit mode transition or disarm retires pending MOVE intent. Re-entering
