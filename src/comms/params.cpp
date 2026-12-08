@@ -342,6 +342,8 @@ static const int  N_SERVO = N_SERVO_CH * 5;
 
 // (SROT-native: the QGC ArduSub-compat dummy params were removed — Bondor is the GCS.)
 static Desc  s_table[N_SCALARS + N_SERVO];
+static bool s_pending_write[sizeof(s_table) / sizeof(s_table[0])] = {};
+static float s_pending_value[sizeof(s_table) / sizeof(s_table[0])] = {};
 static char  s_names[N_SERVO][17];
 static char  s_keys[N_SERVO][16];
 static uint8_t s_type[N_SCALARS + N_SERVO];   // MAV_PARAM_TYPE per row
@@ -592,6 +594,7 @@ bool espnowWanted() {
 }
 
 void resetAllToDefaults() {
+    memset(s_pending_write, 0, sizeof(s_pending_write));
     s_prefs.begin(NVS_NS_PARAMS, false);
     for (uint16_t i = 0; i < s_n; ++i) {
         // Calibration is deliberately NOT reset here — the caller
@@ -632,8 +635,41 @@ bool getByName(const char* name, float& value_out) {
     return true;
 }
 
-bool set(const char* name, float value, bool* persisted) {
+bool persistenceAllowed() {
+    // Core 0 owns arming and all runtime saves. Release the lock before flash I/O.
+    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
+    return lk.ok() && !g_state.control.armed;
+}
+
+static bool persistOne(int i, float value) {
+    if (!s_prefs.begin(NVS_NS_PARAMS, false)) return false;
+    const float have = s_prefs.getFloat(s_table[i].nvskey, NAN);
+    const bool saved = memcmp(&have, &value, sizeof(float)) == 0 ||
+                       s_prefs.putFloat(s_table[i].nvskey, value) != 0;
+    s_prefs.end();
+    return saved;
+}
+
+bool writesPending() {
+    for (uint16_t i = 0; i < s_n; ++i)
+        if (s_pending_write[i]) return true;
+    return false;
+}
+
+bool servicePendingWrites() {
+    if (!persistenceAllowed()) return false;
+    bool ok = true;
+    for (uint16_t i = 0; i < s_n; ++i) {
+        if (!s_pending_write[i]) continue;
+        s_pending_write[i] = false;
+        if (!persistOne(i, s_pending_value[i])) ok = false;
+    }
+    return ok;
+}
+
+bool set(const char* name, float value, bool* persisted, bool* deferred) {
     if (persisted) *persisted = false;
+    if (deferred) *deferred = false;
     int i = indexOf(name);
     if (i < 0) return false;
     if (strcmp(name, "FRAME_CLASS") == 0 &&
@@ -643,36 +679,25 @@ bool set(const char* name, float value, bool* persisted) {
     // comms task; they own no key in NVS_NS_PARAMS.
     if (s_table[i].cal_id != CALP_NONE) {
         bool ok = calSet(s_table[i].cal_id, value);
-        if (persisted) *persisted = ok;   // cal rows persist via calibration::saveToNVS()
+        if (deferred) *deferred = ok;
         return ok;
     }
     *s_table[i].ptr = value;
-    s_prefs.begin(NVS_NS_PARAMS, false);
-    // Already stored? Skip the write. Re-writing an identical value costs ~3 NVS entries of
-    // garbage for no benefit, and a GCS that re-sends the whole table would churn the
-    // partition needlessly. Persisted is still true — the value IS in flash.
-    {
-        float have = s_prefs.getFloat(s_table[i].nvskey, NAN);
-        if (memcmp(&have, &value, sizeof(float)) == 0) {
-            s_prefs.end();
-            if (persisted) *persisted = true;
-            return true;
-        }
+    if (!persistenceAllowed()) {
+        // Preserve this request's value without saving unrelated in-progress tuning.
+        s_pending_value[i] = value;
+        s_pending_write[i] = true;
+        if (deferred) *deferred = true;
+        return true;
     }
-    // Check the write, like saveAll() does. putFloat returns 0 on failure, and this NVS
-    // namespace is only 0x5000 — a full or worn one would take the value in RAM, echo
-    // PARAM_VALUE (so the GCS shows it accepted), then lose it on the next boot with
-    // nothing said. Reported SEPARATELY from the return value: the value IS applied and
-    // live for this session, so "accepted" is correct; the operator just needs to know it
-    // will not survive a reboot.
-    bool wrote = (s_prefs.putFloat(s_table[i].nvskey, value) != 0);
-    s_prefs.end();
+    s_pending_write[i] = false;
+    const bool wrote = persistOne(i, value);
     if (persisted) *persisted = wrote;
     return true;
 }
 
-bool saveAll() {
-    s_prefs.begin(NVS_NS_PARAMS, false);
+static bool saveAll() {
+    if (!s_prefs.begin(NVS_NS_PARAMS, false)) return false;
     bool ok = true;
     for (uint16_t i = 0; i < s_n; ++i) {
         if (s_table[i].cal_id != CALP_NONE) continue;   // lives in NVS_NS_CAL
@@ -696,8 +721,7 @@ bool saveAll() {
 }
 
 // Deferred save: the flight loop requests; the comms owner services it outside
-// state locks. Classic ESP32 flash operations can still pause both CPUs; this
-// ownership rule alone does not make an armed flash write real-time safe (#47).
+// state locks after confirming disarm, since classic ESP32 flash pauses both CPUs.
 //
 // serviceSaveAll() RETURNS the outcome. It used to discard it — `if (s_save_req) {
 // s_save_req = false; saveAll(); }` — which made every bulk save unconditionally silent.
@@ -713,6 +737,7 @@ void requestSaveAll() { s_save_req = true; }
 bool saveAllPending() { return s_save_req; }
 bool serviceSaveAll() {
     if (!s_save_req) return true;
+    if (!persistenceAllowed()) return false;
     s_save_req = false;
     return saveAll();
 }

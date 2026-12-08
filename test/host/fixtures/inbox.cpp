@@ -26,10 +26,12 @@ namespace params {
 static float live=0;
 struct Desc { const char* name; const char* nvskey; float* ptr; float def; uint8_t cal_id; };
 static Desc s_table[]={{"A","A",&live,0,0}};
+static constexpr uint16_t s_n = sizeof(s_table) / sizeof(s_table[0]);
 static constexpr uint8_t CALP_NONE=0;
 static Preferences s_prefs;
 static int indexOf(const char* n) { return !strcmp(n,"A") ? 0 : -1; }
 static bool calSet(uint8_t,float) { assert(false); return false; }
+#include "params_pending.inc"
 #include "params_set.inc"
 }
 namespace mav_stream {
@@ -55,7 +57,7 @@ static void handle(const mavlink_message_t& m,uint32_t received) {
     if (m.msgid==MAVLINK_MSG_ID_PARAM_SET) {
         mavlink_param_set_t p; mavlink_msg_param_set_decode(&m,&p);
         assert(p.target_system==1 && p.target_component==1);
-        bool persisted=false; assert(params::set("A",p.param_value,&persisted) && persisted);
+        bool persisted=false; assert(params::set("A",p.param_value,&persisted,nullptr) && persisted);
     }
     if (refill) assert(command_inbox::push(m,received,command_inbox::Origin::LORA));
 }
@@ -63,6 +65,7 @@ static void handle(const mavlink_message_t& m,uint32_t received) {
 #include "inbox_arming.inc"
 }
 int main() {
+    g_state.initMutexes();
     host_millis=100;
     mavlink_message_t m;
     mavlink_msg_param_set_pack(255,190,&m,1,1,"A",2.0f,MAV_PARAM_TYPE_REAL32);
@@ -73,7 +76,7 @@ int main() {
         assert(mav_commands::handled.empty());
     };
     bool persisted=false;
-    assert(params::set("A",1.0f,&persisted) && persisted);
+    assert(params::set("A",1.0f,&persisted,nullptr) && persisted);
     assert(params::live==1 && Preferences::stored["A"]==1);
     mav_commands::serviceInbox();
     assert(params::live==2 && Preferences::stored["A"]==2);
@@ -126,7 +129,6 @@ int main() {
     mav_commands::serviceInbox();
     mav_commands::serviceInbox();
 
-    g_state.initMutexes();
     g_state.control.armed = true;
     g_state.mtx_control->fail_next = 1;
     assert(mav_commands::dispatchArmingCommand(false) == MAV_RESULT_TEMPORARILY_REJECTED);

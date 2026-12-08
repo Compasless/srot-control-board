@@ -28,8 +28,9 @@ uint16_t    nvsFailCount();
 const char* nvsFailKey();     // first key that failed, or nullptr
 uint32_t    nvsSaveOkCount();
 
-// Persist g_state.cal results to NVS.
-void saveToNVS();
+// Core-0 only, disarmed. Returns false when deferred, retaining persist_pending.
+// True means a save was attempted, whose result is exposed by nvsFailCount().
+bool saveToNVS();
 
 // Control-loop owner only. Stops a running detect and publishes ABORT; a lock
 // miss is retried by update(), so a one-cycle mode/disarm edge cannot lose it.

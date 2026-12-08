@@ -1,0 +1,152 @@
+#include <cassert>
+#include <cstdio>
+#include <string>
+#include <vector>
+#include "Preferences.h"
+#include "state_types.h"
+#include "comms/params.h"
+#include "comms/mavlink_bridge.h"
+#include "control/calibration.h"
+#include "control/frames.h"
+
+SystemState g_state;
+Params g_params{};
+
+namespace params {
+static float first = 1, second = 2;
+struct Desc { const char* name; const char* nvskey; float* ptr; float def; uint8_t cal_id; };
+static Desc s_table[] = {{"A", "A", &first, 1, 0}, {"B", "B", &second, 2, 0},
+                         {"CAL", "CAL", nullptr, 0, 1}};
+static constexpr uint16_t s_n = sizeof(s_table) / sizeof(s_table[0]);
+static constexpr uint8_t CALP_NONE = 0;
+static Preferences s_prefs;
+int indexOf(const char* name) {
+    for (uint16_t i = 0; i < s_n; ++i)
+        if (!strcmp(name, s_table[i].name)) return i;
+    return -1;
+}
+static bool calSet(uint8_t, float value) {
+    StateLock lock(g_state.mtx_cal);
+    if (!lock.ok()) return false;
+    g_state.cal.level_roll_off = value;
+    g_state.cal.persist_pending = true;
+    return true;
+}
+#include "params_pending.inc"
+#include "params_reset.inc"
+#include "params_set.inc"
+#include "params_save.inc"
+}
+
+static std::vector<std::string> status;
+namespace mav_stream {
+void sendStatusText(uint8_t, const char* text) { status.emplace_back(text); }
+}
+#include "persistence_service.inc"
+static uint8_t disarmedGate(const char*) {
+    return params::persistenceAllowed() ? MAV_RESULT_ACCEPTED : MAV_RESULT_DENIED;
+}
+static uint8_t storage(float action) {
+    const float p[] = {action};
+    switch (MAV_CMD_PREFLIGHT_STORAGE) {
+#include "storage_command.inc"
+        default: return MAV_RESULT_UNSUPPORTED;
+    }
+}
+
+int main() {
+    g_state.initMutexes();
+    Preferences::on_begin = [] {
+        assert(!g_state.control.armed);
+        assert(!g_state.mtx_control->held && !g_state.mtx_cal->held);
+    };
+    bool saved = false, deferred = false;
+    g_state.control.armed = true;
+    assert(params::set("A", 3, &saved, &deferred) && !saved && deferred);
+    assert(params::set("A", 4, &saved, &deferred));
+    assert(params::set("B", 5, &saved, &deferred));
+    assert(params::set("CAL", 0.25f, &saved, &deferred) && !saved && deferred);
+    servicePersistence();
+    assert(!params::servicePendingWrites() && params::writesPending());
+    assert(!calibration::saveToNVS() && g_state.cal.persist_pending);
+    assert(Preferences::begins == 0 && Preferences::writes == 0);
+
+    // A tuner may change live RAM after a PARAM_SET. Persist only the queued intent.
+    params::first = 99;
+    g_state.control.armed = false;
+    g_state.mtx_control->fail_next = 1;
+    assert(!params::servicePendingWrites() && params::writesPending());
+    assert(Preferences::begins == 0);
+    g_state.mtx_cal->fail_next = 1;
+    assert(!calibration::saveToNVS() && g_state.cal.persist_pending);
+    assert(Preferences::begins == 0);
+    servicePersistence();
+    assert(Preferences::data["A"] == 4 && Preferences::data["B"] == 5);
+    assert(params::first == 99 && !params::writesPending());
+    assert(!g_state.cal.persist_pending && calibration::nvsFailCount() == 0);
+    assert(Preferences::data["lvl_r"] == 0.25f);
+    g_state.mtx_cal->fail_next = 1;
+    assert(storage(1) == MAV_RESULT_TEMPORARILY_REJECTED);
+    assert(!params::saveAllPending() && !g_state.cal.persist_pending);
+
+    // A newer disarmed write replaces its older pending request.
+    g_state.control.armed = true;
+    assert(params::set("A", 6));
+    g_state.control.armed = false;
+    assert(params::set("A", 7, &saved, &deferred) && saved && !deferred);
+    assert(!params::writesPending() && Preferences::data["A"] == 7);
+    const unsigned unchanged = Preferences::writes;
+    assert(params::set("A", 7, &saved) && saved && Preferences::writes == unchanged);
+
+    // Queued bulk saves remain pending and truthful until disarm.
+    g_state.control.armed = true;
+    const unsigned beforeBulk = Preferences::begins;
+    assert(storage(1) == MAV_RESULT_ACCEPTED);
+    assert(status.back() == "Params save queued until disarmed");
+    assert(!params::serviceSaveAll() && params::saveAllPending());
+    servicePersistence();
+    assert(Preferences::begins == beforeBulk);
+    g_state.control.armed = false;
+    g_state.mtx_cal->fail_next = 1;
+    servicePersistence();
+    assert(params::saveAllPending() && g_state.cal.persist_pending);
+    assert(Preferences::begins == beforeBulk);
+    servicePersistence();
+    assert(!params::saveAllPending() && status.back() == "Params saved to flash");
+
+    // A busy calibration snapshot retains its request without claiming success.
+    g_state.cal.persist_pending = true;
+    g_state.mtx_cal->fail_next = 1;
+    assert(!calibration::saveToNVS() && g_state.cal.persist_pending);
+    assert(calibration::saveToNVS() && !g_state.cal.persist_pending);
+
+    g_state.control.armed = true;
+    assert(params::set("A", 8));
+    g_state.control.armed = false;
+    Preferences::fail_write = true;
+    status.clear();
+    servicePersistence();
+    assert(!params::writesPending() && Preferences::data["A"] == 7);
+    assert(status.back() == "PARAM SAVE FAILED - queued changes lost");
+    const unsigned failed = Preferences::begins;
+    servicePersistence();
+    assert(Preferences::begins == failed);
+    params::requestSaveAll();
+    servicePersistence();
+    assert(!params::saveAllPending() && status.back().find("SAVE FAILED") == 0);
+    Preferences::fail_write = false;
+
+    Preferences::fail_open = true;
+    assert(params::set("A", 9, &saved, &deferred) && !saved && !deferred);
+    g_state.cal.persist_pending = true;
+    assert(calibration::saveToNVS() && calibration::nvsFailCount() == 1);
+    Preferences::fail_open = false;
+
+    // Reset supersedes queued values, so a later flush cannot undo the reset.
+    g_state.control.armed = true;
+    assert(params::set("A", 10));
+    g_state.control.armed = false;
+    assert(storage(2) == MAV_RESULT_ACCEPTED);
+    assert(!params::writesPending() && Preferences::data["A"] == 1);
+    puts("persistence: armed deferral, exact/latest values, unlocked saves, lock retries and failures PASS");
+}

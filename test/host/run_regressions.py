@@ -32,6 +32,7 @@ cases = {
     'espnow': ['drivers/espnow_link.cpp'],
     'calibration_reports': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'inbox': ['comms/command_inbox.cpp'],
+    'persistence': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'move_token': ['comms/mavlink_bridge.cpp'],
@@ -78,13 +79,32 @@ for name, modules in cases.items():
         if name=='inbox':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('bool enqueueLoRa(')
-            end=source.index('void update(',start)
+            end=source.index('static void servicePersistence(',start)
             (Path(d)/'inbox_dispatch.inc').write_text(source[start:end])
             start=source.index('static bool setArmed(bool armed) {')
             end=source.index('// Source of the in-flight', start)
             (Path(d)/'inbox_arming.inc').write_text(source[start:end])
+        if name in ('inbox', 'persistence'):
             source=(root/'src/comms/params.cpp').read_text()
-            (Path(d)/'params_set.inc').write_text(source[source.index('bool set('):source.index('bool saveAll(')])
+            start=source.index('static bool s_pending_write[')
+            (Path(d)/'params_pending.inc').write_text(source[start:source.index('static char  s_names',start)])
+            start=source.index('bool persistenceAllowed(')
+            (Path(d)/'params_set.inc').write_text(source[start:source.index('static bool saveAll(')])
+        if name == 'persistence':
+            source=(root/'src/comms/params.cpp').read_text()
+            start=source.index('void resetAllToDefaults(')
+            (Path(d)/'params_reset.inc').write_text(source[start:source.index('uint16_t count(',start)])
+            start=source.index('static bool saveAll(')
+            (Path(d)/'params_save.inc').write_text(source[start:source.index('}  // namespace params',start)])
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('static void servicePersistence(')
+            (Path(d)/'persistence_service.inc').write_text(source[start:source.index('void update(',start)])
+            start=source.index('        case MAV_CMD_PREFLIGHT_STORAGE:')
+            (Path(d)/'storage_command.inc').write_text(source[start:source.index('        case MAV_CMD_DO_SET_SERVO:',start)])
+        if name == 'calibration_reports':
+            source=(root/'src/comms/params.cpp').read_text()
+            start=source.index('bool persistenceAllowed(')
+            (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
         if name=='move_token':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static void ackCommand(')

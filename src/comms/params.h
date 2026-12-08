@@ -241,27 +241,26 @@ uint8_t paramType(uint16_t i);
 int  indexOf(const char* name);
 bool getByName(const char* name, float& value_out);
 
-// Set by name; updates the live field AND persists to NVS. False if unknown.
-// Apply a value by name. Returns true if the parameter exists and was APPLIED (it is live
-// immediately). `persisted`, if given, reports separately whether the NVS write succeeded —
-// a full or worn namespace can accept the value in RAM and silently lose it on reboot, and
-// the operator needs to be told that rather than discovering it after a power cycle.
-bool set(const char* name, float value, bool* persisted = nullptr);
+// Apply a live value. Unknown/unsupported parameters return false. Scalar writes
+// persist immediately when disarmed, otherwise the latest request per key is queued.
+// CAL_* writes queue their separate calibration save. persisted reports an actual
+// completed scalar save, deferred reports an accepted save still awaiting service.
+bool set(const char* name, float value, bool* persisted = nullptr, bool* deferred = nullptr);
 
-// Persist every parameter to NVS (used by PREFLIGHT_STORAGE). Blocking flash I/O —
-// call only from a comms/Core-0 context, never the flight loop.
-// Returns false if any write failed (NVS full/worn) so the caller can say so.
-bool saveAll();
+// Core-0 runtime persistence gate. A busy control lock defers the operation.
+bool persistenceAllowed();
+bool writesPending();
+// Flush only queued PARAM_SET values. A deferred flush retains its requests.
+// An attempted failed write is consumed and reported, so retries require a new request.
+bool servicePendingWrites();
 
 // Deferred save: requestSaveAll() sets a flag (safe from the flight loop);
 // serviceSaveAll() performs the actual saveAll() if pending (call from Core 0).
-// Returns false ONLY when a pending save was attempted and failed — true when it
-// succeeded and true when there was nothing to do. The caller must report a false:
-// this is the only chance any bulk save (GCS "Save to flash", autotune, motor_tune)
-// gets to admit that a whole tune did not persist.
+// A deferred save returns false and remains pending. Once consumed, false means
+// the attempted save failed. True means success or no pending request.
 void requestSaveAll();
-// True while a requested saveAll() has not yet been serviced. Check BEFORE
-// serviceSaveAll() to distinguish a real write from a no-op -- both return true.
+// True until serviced. Check after a false serviceSaveAll() result to distinguish
+// a retained deferred request from an attempted failed save.
 bool saveAllPending();
 bool serviceSaveAll();
 

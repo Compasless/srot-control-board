@@ -715,9 +715,15 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             // cycle on a command that asked for nothing — pointless wear on a namespace the
             // code elsewhere notes is already tight.
             if (p[0] == 1) {
+                {
+                    StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(5));
+                    if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+                    g_state.cal.persist_pending = true;
+                }
                 params::requestSaveAll();
-                StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(5));
-                if (lk.ok()) g_state.cal.persist_pending = true;
+                if (!params::persistenceAllowed())
+                    mav_stream::sendStatusText(MAV_SEVERITY_INFO,
+                                               "Params save queued until disarmed");
             }
             return MAV_RESULT_ACCEPTED;
 
@@ -918,9 +924,13 @@ static void onParamSet(const mavlink_message_t& msg) {
         mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "PARAM_SET rejected: non-finite value");
         return;
     }
-    bool persisted = false;
-    if (params::set(name, ps.param_value, &persisted)) {
-        if (!persisted) {
+    bool persisted = false, deferred = false;
+    if (params::set(name, ps.param_value, &persisted, &deferred)) {
+        if (deferred) {
+            char queued[64];
+            snprintf(queued, sizeof(queued), "%s live, flash save queued", name);
+            mav_stream::sendStatusText(MAV_SEVERITY_INFO, queued);
+        } else if (!persisted) {
             // Applied and live, but it will NOT survive a reboot. Silence here meant the
             // operator tuned in the pool, power-cycled, and lost it with no clue why.
             // ERROR, not WARNING. A companion has no other way to observe a failed write —
@@ -1112,23 +1122,18 @@ static void serviceInbox() {
         "LoRa queued request expired - retry");
 }
 
-void update(uint32_t now) {
-    (void)now;
-    serviceInbox();
-    // One comms owner performs deferred NVS operations outside state locks.
-    // This avoids Preferences re-entry; it does NOT isolate Core 1 from flash
-    // stalls. Classic ESP32 flash writes can pause both CPUs (upstream #47).
+static void servicePersistence() {
+    if (!params::persistenceAllowed()) return;
+    // The comms owner cannot dispatch a new arm while it services flash.
     {
         bool cal_pending = false;
         {   // scope the lock so it releases BEFORE the flash write
             StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(5));
-            if (lk.ok() && g_state.cal.persist_pending) {
-                g_state.cal.persist_pending = false;
-                cal_pending = true;
-            }
+            if (!lk.ok()) return;
+            cal_pending = g_state.cal.persist_pending;
         }
         if (cal_pending) {
-            calibration::saveToNVS();
+            if (!calibration::saveToNVS()) return;
             // A save that silently did nothing is the failure mode this vehicle already
             // lived through once (R14). Say so, loudly, naming the key that failed.
             if (calibration::nvsFailCount() != 0) {
@@ -1143,6 +1148,13 @@ void update(uint32_t now) {
             }
         }
     }
+    if (params::writesPending()) {
+        const bool saved = params::servicePendingWrites();
+        if (params::writesPending()) return;
+        mav_stream::sendStatusText(saved ? MAV_SEVERITY_INFO : MAV_SEVERITY_ERROR,
+            saved ? "Queued parameter writes saved"
+                  : "PARAM SAVE FAILED - queued changes lost");
+    }
     // A bulk save that failed must not pass in silence. PREFLIGHT_STORAGE already ACKed
     // ACCEPTED (the request WAS accepted; the write is deferred to here), so this message
     // is the only signal that the tune did not persist — it is what the GCS Save button,
@@ -1155,11 +1167,17 @@ void update(uint32_t now) {
     if (params::saveAllPending()) {
         if (params::serviceSaveAll()) {
             mav_stream::sendStatusText(MAV_SEVERITY_INFO, "Params saved to flash");
-        } else {
+        } else if (!params::saveAllPending()) {
             mav_stream::sendStatusText(MAV_SEVERITY_CRITICAL,
                                        "SAVE FAILED - params NOT written (NVS full?)");
         }
     }
+}
+
+void update(uint32_t now) {
+    (void)now;
+    serviceInbox();
+    servicePersistence();
 
     // Stream the parameter list with NON-BLOCKING tx so a full TX buffer never
     // stalls RX draining (a blocking send here can drop inbound QGC commands).
