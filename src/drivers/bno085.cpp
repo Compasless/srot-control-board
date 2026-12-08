@@ -97,6 +97,10 @@ static bool enableReportsChecked() {
     if (!s_bno.enableReport(SH2_GAME_ROTATION_VECTOR, REPORT_FAST_US)) ok = false;
     if (!s_bno.enableReport(SH2_GYROSCOPE_CALIBRATED, REPORT_FAST_US)) ok = false;
     if (!s_bno.enableReport(SH2_GRAVITY, REPORT_SLOW_US))              ok = false;
+#ifdef SROT_FUSED_DISTANCE
+    // Separate low-rate report, with independent freshness, for the bench estimator.
+    if (!s_bno.enableReport(SH2_LINEAR_ACCELERATION, 40000))           ok = false;
+#endif
 #if BNO_USE_MAG
     if (!s_bno.enableReport(SH2_MAGNETIC_FIELD_CALIBRATED, REPORT_SLOW_US)) ok = false;
 #endif
@@ -302,7 +306,25 @@ bool poll(Sample& out) {
                 out.acc_accuracy = s_val.status & 0x03;
                 s_attitude_ever = true;
                 s_last_attitude_ms = millis();
+#ifdef SROT_FUSED_DISTANCE
+                out.attitude_stamp_ms = s_last_attitude_ms;
+#endif
                 break;
+#ifdef SROT_FUSED_DISTANCE
+            case SH2_LINEAR_ACCELERATION:
+                if (in_recovery || !(s_val.status & 0x03)) break;
+#if BNO_SWAP_ROLL_PITCH
+                out.lin_x = s_val.un.linearAcceleration.y;
+                out.lin_y = s_val.un.linearAcceleration.x;
+                out.lin_z = -s_val.un.linearAcceleration.z;
+#else
+                out.lin_x = s_val.un.linearAcceleration.x;
+                out.lin_y = s_val.un.linearAcceleration.y;
+                out.lin_z = s_val.un.linearAcceleration.z;
+#endif
+                out.linear_stamp_ms = s_last_event_ms;
+                break;
+#endif
             case SH2_GRAVITY:
                 out.grav_x = s_val.un.gravity.x;
                 out.grav_y = s_val.un.gravity.y;

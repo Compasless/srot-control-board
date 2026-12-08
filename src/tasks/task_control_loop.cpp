@@ -80,6 +80,10 @@ struct LoopIn {
     uint32_t   mv_seq, mv_retired_seq;
 #ifdef SROT_DISTANCE_CONTROL
     vision_speed_bench::Receiver companion_velocity;
+#ifdef SROT_FUSED_DISTANCE
+    uint32_t imu_attitude_stamp_ms, imu_linear_stamp_ms;
+    Vec3f linear_accel;
+#endif
 #endif
 };
 
@@ -138,6 +142,11 @@ static void readInputs(LoopIn& in) {
                           isfinite(s.depth_m) && (millis() - s.baro_stamp_ms < DEPTH_STALE_MS);
             in.depth_stamp_ms = s.baro_stamp_ms;
             in.imu_ok   = s.imu_valid;
+#ifdef SROT_FUSED_DISTANCE
+            in.imu_attitude_stamp_ms = s.imu_attitude_stamp_ms;
+            in.imu_linear_stamp_ms = s.imu_linear_stamp_ms;
+            in.linear_accel = s.lin_accel;
+#endif
             in.imu_ever_valid = s.imu_ever_valid;
             in.grav_x = s.gravity.x; in.grav_y = s.gravity.y; in.grav_z = s.gravity.z;
             in.mx = s.mag.x; in.my = s.mag.y; in.mz = s.mag.z;
@@ -320,6 +329,21 @@ void Task_ControlLoop(void* pv) {
 
     for (;;) {
         readInputs(in);
+#ifdef SROT_FUSED_DISTANCE
+        {
+            const uint64_t now_us = esp_timer_get_time();
+            const uint32_t now_ms = static_cast<uint32_t>(now_us / 1000);
+            auto toBootUs = [&](uint32_t stamp, uint32_t max_age_ms) -> uint64_t {
+                const uint32_t age_ms = now_ms - stamp;
+                return stamp && age_ms <= max_age_ms ? (now_us / 1000 - age_ms) * 1000 : 0;
+            };
+            movement::setDistancePose({
+                in.imu_ok ? toBootUs(in.imu_attitude_stamp_ms, 60) : 0,
+                toBootUs(in.imu_linear_stamp_ms, 100),
+                in.roll, in.pitch, in.yaw, in.linear_accel.x, in.linear_accel.y, in.linear_accel.z
+            });
+        }
+#endif
         if (s_fs_surface) {
             StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
             if (lk.ok()) {

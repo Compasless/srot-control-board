@@ -81,6 +81,34 @@ the feed stops. Bench diagnostics pause during a parameter-list download.
 
 ### Experimental measured distance
 
+The opt-in `esp32-mongla7-fused-distance` build connects the variance-aware
+estimator to DIST. It uses direct-USB camera velocity, gyro-derived heading
+at camera capture, and fresh gravity-free BNO085 acceleration. The BNO085
+linear-acceleration report is enabled at 25 Hz only in that build. The
+controller predicts and holds the path in the heading frame established at
+the start of the leg. The surrounding AUTO mode requires a valid pressure
+sample for depth hold. Bottom clearance for optical-flow scale is a separate
+companion measurement.
+
+The fused build also advertises `FLOW_CAP = 1`. For that capability, message
+103 carries an independent metric flow measurement whose source is the
+configured companion system ID and `MAV_COMP_ID_CAMERA` (100). Publish body
+FRD velocity in m/s, its positive horizontal variances, and the effective
+camera capture time on the board boot clock. A companion odometry estimate
+from the usual companion component is not accepted by the fused build.
+
+DIST on this build requires active `FRAME_CLASS=3`, a fresh pressure/heading
+solution and a valid camera capture within 250 ms. The controller can predict
+through a short camera gap with fresh acceleration. It ends on attitude loss,
+an excessive tilt or heading departure, capture age reaching 400 ms, or an
+uncertain or excessive blind displacement. Settling requires recent camera
+evidence, low velocity on both axes, and cross-track error under 5 cm.
+The combined surge and sway demand is limited to the configured cruise
+authority. Thrust-model coefficients remain disabled until measured on the
+installed hull. Commission geometry, direction and the acceleration/flow signs
+with propulsion isolated before measured-motion trials.
+
+
 The `esp32-distance-test` profile advertises `DIST_CAP = 1` once per second
 through USB and the LoRa bridge's MAVLink reply path. Velocity samples continue
 to use direct companion USB. Send `SROT_MOVE` p1=10 only with live capability and the paired

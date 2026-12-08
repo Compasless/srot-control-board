@@ -135,6 +135,9 @@ struct SensorState {
     bool     kill_encoder_fault = false; // explicit ESP-NOW fault reason; aux_valid gates it
 
     // Validity / freshness
+#ifdef SROT_FUSED_DISTANCE
+    uint32_t imu_attitude_stamp_ms = 0, imu_linear_stamp_ms = 0;
+#endif
     bool     imu_valid = false;      // fresh attitude right now (false during a reset)
     bool     imu_ever_valid = false; // has EVER had a fix (false only at cold start)
     bool     baro_valid = false;

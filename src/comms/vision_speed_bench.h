@@ -16,6 +16,7 @@ struct Receiver {
     int32_t rejected = 0;
     float x = 0.0f;
     float y = 0.0f;
+    float variance_x = 0.0f, variance_y = 0.0f;
 
     bool fresh(uint64_t now_us) const {
         return capture_us != 0 && now_us >= capture_us && now_us - capture_us < maxAgeUs;
@@ -35,6 +36,8 @@ struct Receiver {
         receive_age_us = static_cast<uint32_t>(now_us - stamp_us);
         x = vx;
         y = vy;
+        variance_x = var_x;
+        variance_y = var_y;
         if (accepted < INT32_MAX) ++accepted;
         return true;
     }

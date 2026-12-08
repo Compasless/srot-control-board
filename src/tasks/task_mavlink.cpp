@@ -24,7 +24,13 @@ static vision_speed_bench::Receiver s_speed_bench;
 static void inspectBenchVelocity(const mavlink_message_t& msg) {
     const uint64_t rx_us = esp_timer_get_time();
     const int companion_sysid = (int)g_params.fs_gcs_sysid;
+#ifdef SROT_FUSED_DISTANCE
+    // Independent downward-camera measurement. Reject the legacy companion
+    // component's fused odometry, which can coast on the same IMU used here.
+    const int companion_compid = MAV_COMP_ID_CAMERA;
+#else
     const int companion_compid = (int)g_params.fs_gcs_compid;
+#endif
     bool permitted_state = false;
     {
         StateLock lk(g_state.mtx_control, 0);

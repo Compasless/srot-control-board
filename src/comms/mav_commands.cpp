@@ -20,6 +20,10 @@
 #include "move_token.h"
 #ifdef SROT_DISTANCE_CONTROL
 #include <esp_timer.h>
+#ifdef SROT_FUSED_DISTANCE
+#include "control/frames.h"
+#include "control/mixer.h"
+#endif
 #endif
 
 // Custom high-level move command (COMMAND_LONG, no dialect regen). See COMPANION_COMMS.md.
@@ -465,6 +469,12 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             bool tracking_busy = false;
 #ifdef SROT_DISTANCE_CONTROL
             const bool measured = wire == SROT_MOVE_DIST_WIRE;
+#ifdef SROT_FUSED_DISTANCE
+            if (measured && mixer::activeFrameClass() != frames::CLASS_MONGLA7) {
+                mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "DIST needs Mongla FRAME_CLASS 3");
+                return MAV_RESULT_DENIED;
+            }
+#endif
             if (measured && (p[1] == 0 || fabsf(p[1]) > SROT_DIST_MAX_M ||
                              p[2] <= 0 || p[2] > SROT_DIST_MAX_SPEED_MPS ||
                              !integerInRange(p[3], 0, 1) ||
