@@ -238,7 +238,7 @@ success *and* refusal — is announced over `STATUSTEXT`.
 | `FS_GCS_ENABLE` **[R]** | 1 | GCS-loss failsafe → controlled SURFACE ascent. |
 | `FS_BAT_ENABLE` **[R]** | 1 | Low-battery failsafe enable (PM1). |
 | `FS_BAT_VOLTAGE` **[R]** | 13.2 | **THRUSTER**-pack low-battery threshold (V) — see the note below. For a 4S LiPo use **13.6** (3.4 V/cell). |
-| `ARMING_CHECK` **[R]** | 1 | 0 = skip the sensor pre-arm checks, 1 = enforce. The mode check is **not** skipped: arming is always refused in STUNT / PATTERN / AUTOTUNE / MOTOR_TUNE / MOTOR_DETECT or with an autotune pending — arm, then select those. |
+| `ARMING_CHECK` **[R]** | 1 | 1 enforces sensor, leak, low-pack and fresh Hall power-cut pre-arm checks. 0 skips these bench checks. Mode admission always refuses STUNT / PATTERN / AUTOTUNE / MOTOR_TUNE / MOTOR_DETECT and pending autotune. Arm in a flight mode, then select a manoeuvre. |
 | `ATUNE` **[R]** | 0 | Momentary trigger: set 1 → relay auto-tune of all PID loops (auto-resets to 0; NVS save deferred to the comms core). |
 | `ESPNOW_EN` **[R]** | 0 | Start the WiFi/ESP-NOW 2nd-board link (thruster-kill + thruster-pack voltage). Live within ~50 ms; **setting it back to 0 does not stop the radio** — that needs a reboot. |
 

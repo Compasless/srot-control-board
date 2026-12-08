@@ -162,9 +162,11 @@ arm. A task stall is not a measured physical stop bound. See
 RMT build selection and the independent hardware qualification still required.
 
 ### Safety & housekeeping
-Failsafes (leak / low-batt / GCS-loss → SURFACE); arming enforcement (the 2nd-board
-thruster-kill is display-only, never gates arming); motor-test 2 Hz keep-alive with
-auto-disarm; deferred NVS writes on Core 0; stack high-water for all six tasks as `STK_*`.
+Leak, low-battery and GCS-loss failsafes request SURFACE. With `ARMING_CHECK=1`,
+fresh Hall power-cut telemetry refuses arming with `PreArm: thruster power cut`.
+The C3 Hall board owns the physical power cut. The motor-test keep-alive runs at
+2 Hz with auto-disarm. NVS writes are deferred to Core 0 while disarmed.
+All six task stack high-water marks are streamed as `STK_*`.
 
 ---
 

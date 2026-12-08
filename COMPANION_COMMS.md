@@ -540,8 +540,9 @@ magic `0x53`, one-byte kill flag (0 live, 1 power cut), and little-endian float3
 thruster-pack volts. It broadcasts on channel 1 at 4 Hz; the receiver expires
 data after 2000 ms. It keeps reporting the kill flag with 0 V when its voltage
 input is invalid; 0 V means no battery measurement and disables battery
-compensation/low-voltage checks. The kill flag is indication only; the C3's
-local Hall switch and MOSFET perform the physical power cut. Use only one
+compensation/low-voltage checks. With `ARMING_CHECK=1`, a fresh asserted kill
+refuses arming with `PreArm: thruster power cut`, including when voltage is 0 V.
+The C3's local Hall switch and MOSFET perform the physical power cut. Use only one
 power-board sender at a time to prevent interleaved readings. No wire constants,
 parameter units or existing receiver tuning change; calibrate the C3 divider
 and verify `PM2_VMULT`/low-battery thresholds before relying on its voltage.

@@ -28,6 +28,7 @@ cases = {
     'rpm_freshness': [],
     'velocity_receiver': [],
     'pico_usb': [],
+    'arming': ['control/arming.cpp'],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],

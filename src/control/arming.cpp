@@ -47,7 +47,7 @@ bool canArm(const char** reason) {
     // ARMING_CHECK == 0 → skip the remaining (sensor) pre-arm checks.
     if (g_params.arming_check < 0.5f) return true;
 
-    bool imu_ok = false, leak = false, aux_fresh = false;
+    bool imu_ok = false, leak = false, aux_fresh = false, power_cut = false;
     float thr_v = 0.0f;
     {
         StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(5));
@@ -60,8 +60,10 @@ bool canArm(const char** reason) {
         aux_fresh = s.aux_valid && (s.aux_stamp_ms != 0) &&
                     (millis() - s.aux_stamp_ms < ESPNOW_STALE_MS);
         thr_v = aux_fresh ? s.aux_voltage : 0.0f;
+        power_cut = aux_fresh && s.kill_switch;
     }
     if (!imu_ok) { if (reason) *reason = "IMU not healthy"; return false; }
+    if (power_cut) { if (reason) *reason = "thruster power cut"; return false; }
 
     // Refuse to arm into an active leak. The leak failsafe would catch it a moment later and
     // surface the vehicle, so this is not new protection — but "arm refused: leak" is a
