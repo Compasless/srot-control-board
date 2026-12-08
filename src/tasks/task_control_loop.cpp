@@ -363,7 +363,8 @@ void Task_ControlLoop(void* pv) {
         // test-override hook, honoured below).
         calibration::update(in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz,
                             in.grav_x, in.grav_y, in.grav_z, in.mx, in.my, in.mz,
-                            in.pressure, millis());
+                            in.pressure, millis(), in.imu_ok,
+                            in.depth_ok && millis() - in.depth_stamp_ms <= 250);
 
         // On the DISARMED -> ARMED edge, reset the controllers. While disarmed the PID
         // integrators, the feedforward trim (s_trim_*) and the yaw-hold latch keep

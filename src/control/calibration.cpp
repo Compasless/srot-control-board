@@ -119,6 +119,7 @@ static uint32_t   s_start = 0;
 static uint32_t   s_count = 0;
 static double      s_ax = 0, s_ay = 0, s_az = 0;    // generic accumulators
 static float       s_gyro_off0[3];                  // offsets at routine start
+static float       s_level_off0[2], s_level_first[2];
 static float       s_min[3], s_max[3];              // mag / accel extents
 static float       s_grav6[6][3];                   // accel 6-point samples
 static uint8_t     s_face_mask = 0;
@@ -132,6 +133,7 @@ static float       s_md_peak[3] = {0, 0, 0};
 static bool        s_md_inconclusive = false;
 static bool        s_md_abort_requested = false;
 static bool        s_clear_override_pending = false;
+static bool        s_sensor_failed = false;
 
 static bool beginRoutine(CalRoutine r, uint32_t now) {
     StateLock lk(g_state.mtx_cal);
@@ -146,6 +148,7 @@ static bool beginRoutine(CalRoutine r, uint32_t now) {
         s_md_abort_requested = false;
     }
     s_active = r; s_start = now; s_count = 0;
+    s_sensor_failed = false;
     s_ax = s_ay = s_az = 0;
     for (int i = 0; i < 3; ++i) { s_min[i] = 1e9f; s_max[i] = -1e9f; }
     s_face_mask = 0; s_last_step = 0xFF; s_motor_idx = 0;
@@ -155,6 +158,8 @@ static bool beginRoutine(CalRoutine r, uint32_t now) {
     s_gyro_off0[0] = g_state.cal.gyro_offset.x;
     s_gyro_off0[1] = g_state.cal.gyro_offset.y;
     s_gyro_off0[2] = g_state.cal.gyro_offset.z;
+    s_level_off0[0] = g_state.cal.level_roll_off;
+    s_level_off0[1] = g_state.cal.level_pitch_off;
     return true;
 }
 
@@ -165,7 +170,8 @@ static void setProgress(float pr) {
 
 // Complete the active routine: record result, auto-persist to NVS, and bump the
 // result sequence so the comms core can report success/failure to the GCS.
-static void finish(CalResult result = CalResult::SUCCESS) {
+template <typename Apply>
+static void finish(CalResult result, Apply apply) {
     CalRoutine done = s_active;
     {
         StateLock lk(g_state.mtx_cal);
@@ -188,10 +194,22 @@ static void finish(CalResult result = CalResult::SUCCESS) {
             g_state.cal.result_seq++;
             // Persist every successful calibration — but flag it for the COMMS core
             // to write (NVS flash from this Core-1 flight loop would stall it).
-            if (result == CalResult::SUCCESS) g_state.cal.persist_pending = true;
+            if (result == CalResult::SUCCESS) {
+                apply(g_state.cal);
+                g_state.cal.persist_pending = true;
+            }
         }
     }
     s_active = CalRoutine::NONE;
+}
+
+static void finish(CalResult result = CalResult::SUCCESS) {
+    finish(result, [](CalState&) {});
+}
+
+static void failSensorCalibration() {
+    s_sensor_failed = true;
+    finish(CalResult::FAIL);
 }
 
 static void driveTestMotor(int8_t motor, float thr, uint32_t dur_ms) {
@@ -236,7 +254,7 @@ void update(float roll, float pitch, float yaw,
             float gx, float gy, float gz,
             float grav_x, float grav_y, float grav_z,
             float mx, float my, float mz,
-            float pressure_mbar, uint32_t now) {
+            float pressure_mbar, uint32_t now, bool imu_fresh, bool pressure_fresh) {
     clearCancelledOverride();
     if (s_clear_override_pending) return;
     // Detect a newly-requested routine. (NVS persistence is handled off-core by the
@@ -257,11 +275,16 @@ void update(float roll, float pitch, float yaw,
     }
     if (req == CalRoutine::NONE) { s_active = CalRoutine::NONE; return; }
     if (req != s_active && !beginRoutine(req, now)) return;
+    if (s_sensor_failed) { finish(CalResult::FAIL); return; }
 
     uint32_t elapsed = now - s_start;
+    // The corrected gyro must remain below 2.9 degrees/s throughout the
+    // stationary routines. Non-finite samples fail the same gate.
+    const bool still = imu_fresh && (gx * gx + gy * gy + gz * gz) <= 0.05f * 0.05f;
 
     switch (s_active) {
         case CalRoutine::GYRO: {
+            if (!still) { failSensorCalibration(); break; }
             // Accumulate raw gyro (published + prior offset) while still.
             s_ax += gx + s_gyro_off0[0];
             s_ay += gy + s_gyro_off0[1];
@@ -269,73 +292,76 @@ void update(float roll, float pitch, float yaw,
             s_count++;
             setProgress(constrain(elapsed / 1500.0f, 0.0f, 1.0f));
             if (elapsed >= 1500 && s_count > 0) {
-                {   // scope the lock — finish() re-locks mtx_cal, must not nest
-                    StateLock lk(g_state.mtx_cal);
-                    if (lk.ok()) g_state.cal.gyro_offset = {
+                finish(CalResult::SUCCESS, [](CalState& cal) {
+                    cal.gyro_offset = {
                         (float)(s_ax / s_count), (float)(s_ay / s_count), (float)(s_az / s_count) };
-                }
-                finish();
+                });
             }
             break;
         }
 
         case CalRoutine::BARO_ZERO: {
+            if (!pressure_fresh || !isfinite(pressure_mbar) || pressure_mbar <= 0.0f) {
+                failSensorCalibration();
+                break;
+            }
             s_ax += pressure_mbar; s_count++;
             setProgress(constrain(elapsed / 1000.0f, 0.0f, 1.0f));
             if (elapsed >= 1000 && s_count > 0) {
-                {
-                    StateLock lk(g_state.mtx_cal);
-                    if (lk.ok()) g_state.cal.baro_zero_mbar = (float)(s_ax / s_count);
-                }
-                finish();
+                finish(CalResult::SUCCESS, [](CalState& cal) {
+                    cal.baro_zero_mbar = (float)(s_ax / s_count);
+                });
             }
             break;
         }
 
         case CalRoutine::LEVEL: {
             // Reconstruct raw attitude and average it as the mounting trim.
-            float rr, pp;
-            { StateLock lk(g_state.mtx_cal); rr = lk.ok() ? g_state.cal.level_roll_off : 0;
-              pp = lk.ok() ? g_state.cal.level_pitch_off : 0; }
-            s_ax += roll + rr; s_ay += pitch + pp; s_count++;
+            if (s_count == 0) { s_level_first[0] = roll; s_level_first[1] = pitch; }
+            const float max_drift = 0.035f;  // about 2 degrees
+            if (!still || !(fabsf(roll - s_level_first[0]) <= max_drift) ||
+                !(fabsf(pitch - s_level_first[1]) <= max_drift)) {
+                failSensorCalibration();
+                break;
+            }
+            s_ax += roll + s_level_off0[0]; s_ay += pitch + s_level_off0[1]; s_count++;
             setProgress(constrain(elapsed / 1000.0f, 0.0f, 1.0f));
             if (elapsed >= 1000 && s_count > 0) {
-                {
-                    StateLock lk(g_state.mtx_cal);
-                    if (lk.ok()) { g_state.cal.level_roll_off = (float)(s_ax / s_count);
-                                   g_state.cal.level_pitch_off = (float)(s_ay / s_count); }
-                }
-                finish();
+                finish(CalResult::SUCCESS, [](CalState& cal) {
+                    cal.level_roll_off = (float)(s_ax / s_count);
+                    cal.level_pitch_off = (float)(s_ay / s_count);
+                });
             }
             break;
         }
 
         case CalRoutine::MAG: {
 #if !BNO_USE_MAG
-            // Magnetometer is ignored on this vehicle — compass cal is a no-op.
             (void)mx; (void)my; (void)mz;
-            finish(CalResult::SUCCESS);
+            failSensorCalibration();
             break;
 #else
             float v[3] = { mx, my, mz };
+            if (!imu_fresh || !isfinite(mx) || !isfinite(my) || !isfinite(mz)) {
+                failSensorCalibration();
+                break;
+            }
             for (int i = 0; i < 3; ++i) { s_min[i] = min(s_min[i], v[i]); s_max[i] = max(s_max[i], v[i]); }
             setProgress(constrain(elapsed / 15000.0f, 0.0f, 1.0f));   // 15 s rotate
             if (elapsed >= 15000) {
                 float rng[3], avg = 0;
                 for (int i = 0; i < 3; ++i) { rng[i] = (s_max[i] - s_min[i]) * 0.5f; avg += rng[i]; }
-                avg /= 3.0f;
-                {
-                    StateLock lk(g_state.mtx_cal);
-                    if (lk.ok()) {
-                        g_state.cal.mag_offset = { (s_max[0] + s_min[0]) * 0.5f,
-                                                   (s_max[1] + s_min[1]) * 0.5f,
-                                                   (s_max[2] + s_min[2]) * 0.5f };
-                        g_state.cal.mag_scale = { rng[0] > 0 ? avg / rng[0] : 1.0f,
-                                                  rng[1] > 0 ? avg / rng[1] : 1.0f,
-                                                  rng[2] > 0 ? avg / rng[2] : 1.0f };
-                    }
+                if (rng[0] < 1.0f || rng[1] < 1.0f || rng[2] < 1.0f) {
+                    failSensorCalibration();
+                    break;
                 }
-                finish();
+                avg /= 3.0f;
+                finish(CalResult::SUCCESS, [&](CalState& cal) {
+                    cal.mag_offset = { (s_max[0] + s_min[0]) * 0.5f,
+                                       (s_max[1] + s_min[1]) * 0.5f,
+                                       (s_max[2] + s_min[2]) * 0.5f };
+                    cal.mag_scale = { avg / rng[0], avg / rng[1], avg / rng[2] };
+                });
             }
             break;
 #endif  // BNO_USE_MAG
@@ -355,20 +381,16 @@ void update(float roll, float pitch, float yaw,
                 float mn[3] = { 1e9f, 1e9f, 1e9f }, mx3[3] = { -1e9f, -1e9f, -1e9f };
                 for (int f = 0; f < 6; ++f)
                     for (int a = 0; a < 3; ++a) { mn[a] = min(mn[a], s_grav6[f][a]); mx3[a] = max(mx3[a], s_grav6[f][a]); }
-                {
-                    StateLock lk(g_state.mtx_cal);
-                    if (lk.ok()) {
-                        for (int a = 0; a < 3; ++a) {
-                            float off = (mx3[a] + mn[a]) * 0.5f;
-                            float half = (mx3[a] - mn[a]) * 0.5f;
-                            float sc = (half > 0.1f) ? (GRAV / half) : 1.0f;
-                            if (a == 0) { g_state.cal.accel_offset.x = off; g_state.cal.accel_scale.x = sc; }
-                            if (a == 1) { g_state.cal.accel_offset.y = off; g_state.cal.accel_scale.y = sc; }
-                            if (a == 2) { g_state.cal.accel_offset.z = off; g_state.cal.accel_scale.z = sc; }
-                        }
+                finish(CalResult::SUCCESS, [&](CalState& cal) {
+                    float off[3], scale[3];
+                    for (int a = 0; a < 3; ++a) {
+                        off[a] = (mx3[a] + mn[a]) * 0.5f;
+                        const float half = (mx3[a] - mn[a]) * 0.5f;
+                        scale[a] = (half > 0.1f) ? (GRAV / half) : 1.0f;
                     }
-                }
-                finish();
+                    cal.accel_offset = {off[0], off[1], off[2]};
+                    cal.accel_scale = {scale[0], scale[1], scale[2]};
+                });
             }
             break;
         }

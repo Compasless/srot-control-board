@@ -244,6 +244,28 @@ static uint8_t disarmedGate(const char* what) {
     return MAV_RESULT_TEMPORARILY_REJECTED;
 }
 
+static uint8_t startSensorCalibration(CalRoutine routine) {
+    if (routine == CalRoutine::NONE) return MAV_RESULT_DENIED;
+#if !BNO_USE_MAG
+    if (routine == CalRoutine::MAG) return MAV_RESULT_UNSUPPORTED;
+#endif
+    const uint8_t gate = disarmedGate("Calibration");
+    if (gate != MAV_RESULT_ACCEPTED) return gate;
+    {
+        StateLock lk(g_state.mtx_cal);
+        if (!lk.ok() || g_state.cal.routine != CalRoutine::NONE)
+            return MAV_RESULT_TEMPORARILY_REJECTED;
+        auto& cal = g_state.cal;
+        cal.routine = routine;
+        // Wait for the first ACCELCAL_VEHICLE_POS before capturing a face.
+        cal.step = routine == CalRoutine::ACCEL_6PT ? 255 : 0;
+        cal.progress = 0;
+        cal.result = CalResult::NONE;
+    }
+    if (routine == CalRoutine::ACCEL_6PT) sendAccelPrompt(1);
+    return MAV_RESULT_ACCEPTED;
+}
+
 static uint8_t manoeuvreDepthGate(float clearance) {
     if (!(isfinite(clearance) && clearance > 0.0f)) return MAV_RESULT_DENIED;
     bool fresh = false;
@@ -608,25 +630,13 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             // one they write a wrong reference into live control: BARO_ZERO at depth makes
             // that depth "0 m", so the failsafe's surface-then-disarm logic disarms AT DEPTH;
             // a gyro or level cal averages the vehicle's own motion into the offsets.
-            { const uint8_t g = disarmedGate("Calibration");
-              if (g != MAV_RESULT_ACCEPTED) return g; }
             CalRoutine r = CalRoutine::NONE;
-            if (p[0] == 1)      { r = CalRoutine::GYRO;      mav_stream::sendStatusText(MAV_SEVERITY_INFO, "Calibrating gyros"); }
-            else if (p[1] == 1) { r = CalRoutine::MAG; }
-            else if (p[2] == 1) { r = CalRoutine::BARO_ZERO; mav_stream::sendStatusText(MAV_SEVERITY_INFO, "Calibrating barometer"); }
-            else if (p[4] == 1) { r = CalRoutine::ACCEL_6PT; sendAccelPrompt(1); }        // full 6-point
-            else if (p[4] == 2 || p[4] == 4) { r = CalRoutine::LEVEL; mav_stream::sendStatusText(MAV_SEVERITY_INFO, "Calibrating level"); }
-            if (r == CalRoutine::NONE) return MAV_RESULT_DENIED;
-            StateLock lk(g_state.mtx_cal);
-            if (lk.ok()) {
-                g_state.cal.routine = r;
-                // 6-point accel: 255 = "no position captured yet" so the first
-                // face isn't grabbed until the GCS sends ACCELCAL_VEHICLE_POS.
-                g_state.cal.step = (r == CalRoutine::ACCEL_6PT) ? 255 : 0;
-                g_state.cal.progress = 0;
-                g_state.cal.result = CalResult::NONE;
-            }
-            return MAV_RESULT_ACCEPTED;
+            if (p[0] == 1) r = CalRoutine::GYRO;
+            else if (p[1] == 1) r = CalRoutine::MAG;
+            else if (p[2] == 1) r = CalRoutine::BARO_ZERO;
+            else if (p[4] == 1) r = CalRoutine::ACCEL_6PT;
+            else if (p[4] == 2 || p[4] == 4) r = CalRoutine::LEVEL;
+            return startSensorCalibration(r);
         }
 
         case MAV_CMD_ACCELCAL_VEHICLE_POS: {
@@ -644,11 +654,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             return MAV_RESULT_ACCEPTED;
         }
 
-        case MAV_CMD_DO_START_MAG_CAL: {
-            StateLock lk(g_state.mtx_cal);
-            if (lk.ok()) { g_state.cal.routine = CalRoutine::MAG; g_state.cal.step = 0; }
-            return MAV_RESULT_ACCEPTED;
-        }
+        case MAV_CMD_DO_START_MAG_CAL:
+            return startSensorCalibration(CalRoutine::MAG);
 
         case MAV_CMD_PREFLIGHT_STORAGE:
             // ArduPilot convention: param1 1 = write, 2 = reset all params to defaults.

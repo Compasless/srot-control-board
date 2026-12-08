@@ -54,6 +54,16 @@ m.wait_heartbeat()                      # vehicle is sysid 1
 #   m.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID,0,0,0)
 ```
 
+### Sensor calibration admission and results
+
+`MAV_CMD_PREFLIGHT_CALIBRATION` and `MAV_CMD_DO_START_MAG_CAL` require a
+disarmed vehicle and an available calibration slot. The initial ACK confirms
+admission. Use the reported outcome to decide whether calibration succeeded.
+Gyro and levelling reject movement above 0.05 rad/s. Levelling also rejects
+roll or pitch drift above 0.035 rad during sampling. Barometer zero requires
+fresh, finite pressure. A sensor calibration commits its result and flags it
+for persistence in the same state update that records success.
+
 ### Disarmed distance-uplink qualification
 
 The optional `esp32-vision-speed-bench` build reports samples from a direct-USB
