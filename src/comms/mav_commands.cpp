@@ -262,6 +262,22 @@ static uint8_t startSensorCalibration(CalRoutine routine) {
     return MAV_RESULT_ACCEPTED;
 }
 
+static uint8_t manoeuvreDepthGate(float clearance) {
+    if (!(isfinite(clearance) && clearance > 0.0f)) return MAV_RESULT_DENIED;
+    bool fresh = false;
+    {
+        StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(5));
+        if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+        const auto& sensors = g_state.sensors;
+        fresh = sensors.baro_valid && sensors.baro_stamp_ms &&
+            millis() - sensors.baro_stamp_ms < DEPTH_STALE_MS &&
+            isfinite(sensors.depth_m) && sensors.depth_m >= clearance;
+    }
+    if (fresh) return MAV_RESULT_ACCEPTED;
+    mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "Manoeuvre needs fresh depth and surface clearance");
+    return MAV_RESULT_DENIED;
+}
+
 // Modes the GCS dropdown may select. STUNT/PATTERN are command-only.
 static bool isSupportedMode(uint8_t m) {
     switch (m) {
@@ -713,6 +729,10 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                            : (command == MAV_CMD_USER_2) ? StuntAxis::PITCH
                                                          : StuntAxis::ROLL;
             float spins = (p[0] > 0) ? p[0] : g_params.stunt_spin_cnt;
+            if (!(isfinite(spins) && spins > 0.0f && isfinite(spins * 360.0f)))
+                return MAV_RESULT_DENIED;
+            const uint8_t depth_gate = manoeuvreDepthGate(g_params.headroom_depth);
+            if (depth_gate != MAV_RESULT_ACCEPTED) return depth_gate;
             StateLock lk(g_state.mtx_control);
             if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
             if (!g_state.control.armed || g_state.control.failsafe_surface ||
@@ -730,6 +750,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 
         case MAV_CMD_USER_4: {  // complex pattern
             float headroom = (p[0] > 0) ? p[0] : g_params.headroom_depth;
+            const uint8_t depth_gate = manoeuvreDepthGate(headroom);
+            if (depth_gate != MAV_RESULT_ACCEPTED) return depth_gate;
             StateLock lk(g_state.mtx_control);
             if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
             if (!g_state.control.armed || g_state.control.failsafe_surface ||

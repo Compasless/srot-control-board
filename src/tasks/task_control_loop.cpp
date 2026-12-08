@@ -991,13 +991,21 @@ void Task_ControlLoop(void* pv) {
                 }
             } else if (in.mode == FlightMode::PATTERN) {
                 bool running = pattern::update(in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz,
-                                               in.depth, dt, millis(),
+                                               in.depth, dt, millis(), in.imu_ok && in.depth_ok,
                                                roll, pitch, yaw, thr);
                 fwd = lat = 0;
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
                 if (lk.ok()) {
                     g_state.control.pattern_step = pattern::step();
-                    if (!running) g_state.control.mode = FlightMode::STABILIZE;
+                    if (!running && g_state.control.mode == FlightMode::PATTERN) {
+                        if (const char* reason = pattern::failureReason()) {
+                            mav_stream::queueStatusText(MAV_SEVERITY_WARNING, reason);
+                            g_state.control.mode = in.depth_ok ? FlightMode::DEPTH_HOLD
+                                                               : FlightMode::STABILIZE;
+                        } else {
+                            g_state.control.mode = FlightMode::STABILIZE;
+                        }
+                    }
                 }
             } else {
                 computeDemands(in, dt, roll, pitch, yaw, thr, fwd, lat);

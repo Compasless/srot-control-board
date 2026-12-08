@@ -591,6 +591,17 @@ Everything the firmware dispatches. **Anything not listed returns `MAV_RESULT_UN
 | `DO_SET_RELAY` | 181 | p1 integral relay instance 0–7, p2 1/0. **Reaches PCA channels 9–16 only** (instance → `PCA_RELAY_BASE_CH + n`). To drive a switch channel in the 1–8 range use `DO_SET_SERVO` — on a `SERVOn_ROLE = 2` channel its pulse width is a level, **≥ 1500 µs = ON**. |
 | `USER_1/2/3` | 31010-31012 | yaw / pitch / roll spin (stunt) |
 | `USER_4` | 31013 | pattern |
+
+`USER_1` through `USER_4` require a fresh Bar30 sample and at least the
+requested clearance below the surface before admission. The stunt clearance
+uses `HEADROOM_DEPTH`. The pattern uses p1 when positive and otherwise uses
+the same parameter. A denied clearance produces STATUSTEXT.
+
+PATTERN stops on lost sensor data or a timed-out phase and reports the
+reason. A turn must accumulate signed yaw in its commanded direction. The
+three-second hold phase starts only after the requested depth was reached.
+The initial ACK still describes admission. Bottom clearance must be
+established for the operating area before using a downward depth offset.
 | `USER_5` | 31014 | autotune start |
 | `REQUEST_MESSAGE` | 512 | |
 | `REQUEST_AUTOPILOT_CAPABILITIES` | 520 | → `AUTOPILOT_VERSION` |
