@@ -458,6 +458,13 @@ that arrives before the previous MOVE can be tracked receives a token-addressed
 move and deadline intact. The board can replay its four most recent tokened
 terminal results. See [movement results](docs/MOVEMENT_RESULTS.md).
 
+Behaviour revision 16 identifies the signed ARC selector fix and the full signed
+relative TURN controller. The integration baseline also includes AUTOTUNE gain
+rollback, disarmed flash persistence, accepted camera-sample publication retry
+and fresh Hall power-cut pre-arm refusal. Mongla's native `move_arc` requires a
+reported revision of at least 16. Runtime power-cut restoration safety remains
+tracked in issue #41. Existing tuning and parameter defaults version 4 apply.
+
 A tumble / leak / over-angle safety abort disarms and ends the stream.
 
 ```python

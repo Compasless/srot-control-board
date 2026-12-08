@@ -863,7 +863,10 @@
 // dispatch owner for persistence, requester-addressed mission transfers, and
 // integer/range validation before motor/servo/relay selector casts.
 // See docs/BEHAVIOUR_REV_15.md for compatibility and remaining validation limits.
-#define SROT_FW_BEHAVIOUR_REV   15
+// Rev 16: signed ARC selector, full signed relative TURN, AUTOTUNE rollback,
+// disarmed persistence, camera handoff retry and fresh Hall-cut pre-arm refusal.
+// Paired with mongla_ws #619's native ARC revision gate. See COMPANION_COMMS.md.
+#define SROT_FW_BEHAVIOUR_REV   16
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

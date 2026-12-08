@@ -1,7 +1,10 @@
 # Hengla behaviour revision 15
 
+This records the revision-15 baseline. Current main reports revision 16, whose
+additional integration guarantees are described in `COMPANION_COMMS.md`.
+
 `AUTOPILOT_VERSION.middleware_sw_version` and the configuration banner now report
-15. Companion software must update its expected behaviour revision in the same
+15 in this baseline. Companion software must update its expected behaviour revision in the same
 integration. The firmware version remains 0.2.0; `PARAM_DEFAULTS_VER` remains 4.
 No persisted tuning is reset and no physical gain or threshold is introduced.
 
