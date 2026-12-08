@@ -26,6 +26,7 @@ cases = {
     'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'rpm_freshness': [],
+    'velocity_receiver': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],
@@ -106,6 +107,11 @@ for name, modules in cases.items():
             source=(root/'src/comms/params.cpp').read_text()
             start=source.index('bool persistenceAllowed(')
             (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
+        if name == 'velocity_receiver':
+            source=(root/'src/tasks/task_mavlink.cpp').read_text()
+            start=source.index('static vision_speed_bench::Receiver s_speed_bench;')
+            end=source.index('\n#endif\n\n// Reset reason',start)
+            (Path(d)/'velocity_receiver.inc').write_text(source[start:end])
         if name=='move_token':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static void ackCommand(')

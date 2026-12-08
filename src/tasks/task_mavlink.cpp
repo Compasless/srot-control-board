@@ -20,6 +20,9 @@
 #include <esp_timer.h>
 
 static vision_speed_bench::Receiver s_speed_bench;
+#ifdef SROT_DISTANCE_CONTROL
+static bool s_velocity_publish_pending = false;
+#endif
 
 static void inspectBenchVelocity(const mavlink_message_t& msg) {
     const uint64_t rx_us = esp_timer_get_time();
@@ -31,14 +34,15 @@ static void inspectBenchVelocity(const mavlink_message_t& msg) {
 #else
     const int companion_compid = (int)g_params.fs_gcs_compid;
 #endif
+#ifdef SROT_DISTANCE_CONTROL
+    const bool permitted_state = true;
+#else
     bool permitted_state = false;
     {
         StateLock lk(g_state.mtx_control, 0);
         if (lk.ok()) permitted_state = !g_state.control.armed;
-#ifdef SROT_DISTANCE_CONTROL
-        permitted_state = lk.ok();
-#endif
     }
+#endif
 
     mavlink_vision_speed_estimate_t velocity;
     mavlink_msg_vision_speed_estimate_decode(&msg, &velocity);
@@ -47,16 +51,23 @@ static void inspectBenchVelocity(const mavlink_message_t& msg) {
     const bool accepted = s_speed_bench.observe(permitted, rx_us, velocity.usec, velocity.x,
                                                 velocity.y, velocity.covariance[0], velocity.covariance[4]);
 #ifdef SROT_DISTANCE_CONTROL
-    if (accepted) {
-        StateLock lk(g_state.mtx_control, 0);
-        if (lk.ok()) g_state.control.companion_velocity = s_speed_bench;
-    }
+    if (accepted) s_velocity_publish_pending = true;
 #else
     (void)accepted;
 #endif
 }
 
 static void reportBenchVelocity(uint32_t now_ms) {
+#ifdef SROT_DISTANCE_CONTROL
+    // A busy control snapshot must retain the latest sample and its original capture time.
+    if (s_velocity_publish_pending) {
+        StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+        if (lk.ok()) {
+            g_state.control.companion_velocity = s_speed_bench;
+            s_velocity_publish_pending = false;
+        }
+    }
+#endif
     static uint32_t last_report_ms = 0;
     static uint32_t last_reported_sample = 0;
     if ((s_speed_bench.accepted == 0 && s_speed_bench.rejected == 0) ||

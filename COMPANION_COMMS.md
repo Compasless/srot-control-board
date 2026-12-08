@@ -318,6 +318,11 @@ A +270° relative request travels +270°, and ±360° performs one full revoluti
 The existing ±360° admission bound applies. Both turn modes taper the yaw-rate
 target near the destination and require the settled completion described below.
 
+In distance-control builds, accepted velocity samples are handed to the control
+state on the comms tick. A busy control lock retains the latest accepted sample
+for retry with its original capture timestamp. Freshness still expires from that
+capture time. The comms-owned receive counters count protocol admissions.
+
 MOVE admission uses Mongla's existing request envelope. Durations and timeouts
 are 0–600 s, timed translation demand is 0–1, DIVE depth is 0–10 m,
 and TURN targets are within ±360°. A TURN rate is 0 for the default or greater
