@@ -17,6 +17,7 @@ and may not compile against an older API.
 
 | Case | Boundary exercised |
 |---|---|
+| attitude_frame | Actual BNO attitude decoder compared with an independent matrix basis transform across combined and large angles. Invalid quaternions retain the last attitude, and scaled/sign-reversed quaternions give the same orientation. |
 | trim | Actual attitude/depth/feedforward modules: nonunit/zero Ki, signed transfers, clamps and current/next-cycle effort conservation. |
 | dshot | Actual RMT driver: initial and repeated stop frames, valid bit timing/CRC, nonzero-to-stop and restart. |
 | mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |

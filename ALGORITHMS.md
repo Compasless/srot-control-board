@@ -31,6 +31,14 @@ roll  = atan2(2(qy·qz + qx·qw), −qx²−qy²+qz²+qw²)
 Body rates `ω = (gx, gy, gz)` come straight from the calibrated gyro report (low latency —
 this is what the rate loop uses). On a BNO reset the last-good attitude is held for 150 ms.
 
+With `BNO_SWAP_ROLL_PITCH=1`, the relative game quaternion is normalized and
+expressed in the gyro's body basis before Euler conversion. The proper rotation
+maps `(x,y,z)` to `(y,x,-z)`. Quaternion conjugation by that mount rotation gives
+`(w,y,x,-z)` and preserves the relative identity attitude. This supports body roll
+beyond 90° and combined rotations. Invalid quaternions retain the last valid
+attitude and do not refresh its sample timestamp. Level trims and the one-shot
+yaw reference are applied downstream to the Euler angles.
+
 ### One-shot magnetic yaw reference (`control/yaw_ref.cpp`)
 
 `GAME_ROTATION_VECTOR` is the **mag-free** fusion, chosen on purpose: inside a metal hull with
