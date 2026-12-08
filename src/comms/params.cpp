@@ -14,6 +14,7 @@
 #include <string.h>        // memcmp
 #include "config.h"
 #include "state_types.h"   // g_state.cal — backing store for the CAL_* rows
+#include "control/frames.h"   // frames::selectable: which FRAME_CLASS values exist
 
 Params g_params;
 
@@ -636,7 +637,7 @@ bool set(const char* name, float value, bool* persisted) {
     int i = indexOf(name);
     if (i < 0) return false;
     if (strcmp(name, "FRAME_CLASS") == 0 &&
-        value != 0.0f && (!SROT_ENABLE_GEOMETRIC_FRAMES || (value != 1.0f && value != 2.0f)))
+        value != 0.0f && (!SROT_ENABLE_GEOMETRIC_FRAMES || !frames::selectable(value)))
         return false;
     // CAL_* rows write through to g_state.cal and are persisted to NVS_NS_CAL by the
     // comms task; they own no key in NVS_NS_PARAMS.
