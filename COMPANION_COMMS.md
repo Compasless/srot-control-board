@@ -570,6 +570,7 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `ATUNE`    | autotune active (1/0)                                                |
 | `MIX_SAT_H`| the least of the yaw demand the thrust allocation delivered since the last line: 1 = all of it, 0.667 = a third was scaled away because yaw shares its thrusters with surge and sway |
 | `MIX_SAT_V`| the same for the worst of roll, pitch and heave                       |
+| `BAT_COMP` | the pack fraction thrust is compensated for, V/`MOT_BAT_V_MAX`: 0 = compensation off (not configured, or no thruster-pack voltage has arrived). While armed it holds its last value through a lost voltage source. On a low pack the allocation stops at what the pack can deliver, and that cut is in `MIX_SAT_H`/`MIX_SAT_V` |
 
 ---
 

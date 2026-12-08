@@ -154,7 +154,7 @@ pack than a flat one.** All three mechanisms that would fix that ship **off**:
 
 | Mechanism | Param | Default | Note |
 |---|---|---|---|
-| Battery feedforward | `MOT_BAT_V_MAX` | **0** = off | set to the pack's full-charge voltage; needs the 2nd board's ESP-NOW broadcast (`ESPNOW_EN=1`) |
+| Battery feedforward | `MOT_BAT_V_MAX` | **0** = off | set to the pack's full-charge voltage; needs the 2nd board's ESP-NOW broadcast (`ESPNOW_EN=1`). Reported as `BAT_COMP`; held through a lost source while armed |
 | Slow per-thruster RPM trim | `THR_TRIM_EN` | **0** = off | the recommended route; not water-validated |
 | Pico closed-loop RPM | `RPM_LOOP` | **0** = off | ⚠ **not recommended** — oscillates in the stabilisation path, see the `RPM_LOOP` row above |
 

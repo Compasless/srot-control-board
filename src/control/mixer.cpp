@@ -89,9 +89,17 @@ void selectFrame(int) {}
 int activeFrameClass() { return 0; }
 #endif
 
+// The largest thrust fraction one thruster can make on this pack. Compensation divides
+// the duty by the pack fraction, so above this the duty would pass 1 and be clipped
+// per thruster, which bends the wrench and tells nobody. Allocation stops here instead.
+static float packLimit() {
+    return thrust_curve::reachable(g_params.mot_thst_expo, batteryScale());
+}
+
 void mix(float roll, float pitch, float yaw,
          float throttle, float forward, float lateral,
          float out[NUM_THRUSTERS], Authority* delivered) {
+    const float limit = packLimit();
 #if SROT_ENABLE_GEOMETRIC_FRAMES
     if (s_frame_class != 0) {
         // Geometric allocation. The six demands arrive in the same -1..1 form and the
@@ -109,12 +117,20 @@ void mix(float roll, float pitch, float yaw,
         const int prio = (g_params.alloc_prio >= 0.5f) ? allocator::PRIO_ATTITUDE
                                                        : allocator::PRIO_UNIFORM;
         const allocator::Result res = allocator::allocate(d, prio, u);
-        for (int m = 0; m < NUM_THRUSTERS; ++m)
+        float peak = 0.0f;
+        for (int m = 0; m < NUM_THRUSTERS; ++m) {
             out[m] = (m < allocator::thrusterCount()) ? u[m] : 0.0f;
+            peak = max(peak, fabsf(out[m]));
+        }
+        // The allocator works to a limit of 1. On a low pack the whole wrench is
+        // scaled once more, so its direction survives.
+        const float pack = (peak > limit) ? limit / peak : 1.0f;
+        if (pack < 1.0f)
+            for (int m = 0; m < NUM_THRUSTERS; ++m) out[m] *= pack;
         if (delivered) {
             // The allocator scales attitude and translation as two groups.
-            const float att = res.ok ? res.scale_attitude    : 1.0f;
-            const float tra = res.ok ? res.scale_translation : 1.0f;
+            const float att = (res.ok ? res.scale_attitude    : 1.0f) * pack;
+            const float tra = (res.ok ? res.scale_translation : 1.0f) * pack;
             delivered->roll = att; delivered->pitch = att; delivered->yaw = att;
             delivered->heave = tra;
         }
@@ -122,7 +138,7 @@ void mix(float roll, float pitch, float yaw,
     }
 #endif
     const float demand[6] = { roll, pitch, yaw, throttle, forward, lateral };
-    float maxabs[2] = { 1.0f, 1.0f };
+    float maxabs[2] = { limit, limit };
     for (int m = 0; m < NUM_THRUSTERS; ++m) {
         float v = 0;
         for (int c = 0; c < 6; ++c) v += M[m][c] * demand[c];
@@ -142,12 +158,12 @@ void mix(float roll, float pitch, float yaw,
     // vehicle's roll/pitch authority, in the manoeuvre where you want it most.
     for (int m = 0; m < NUM_THRUSTERS; ++m) {
         int g = (m < N_HORIZ) ? 0 : 1;
-        if (maxabs[g] > 1.0f) out[m] /= maxabs[g];
+        if (maxabs[g] > limit) out[m] *= limit / maxabs[g];
     }
     if (delivered) {
         // Group 0 carries yaw (with surge and sway); group 1 carries roll, pitch, heave.
-        delivered->yaw   = 1.0f / maxabs[0];
-        delivered->roll  = delivered->pitch = delivered->heave = 1.0f / maxabs[1];
+        delivered->yaw   = limit / maxabs[0];
+        delivered->roll  = delivered->pitch = delivered->heave = limit / maxabs[1];
     }
 }
 
@@ -172,9 +188,17 @@ void takeWorstAuthority(float& yaw, float& vertical) {
 // ~9 mV-quantised, and must not pass sag transients straight into the motor demand.
 static float s_v_norm = 0.0f;
 
-void setBatteryVoltage(float volts, float dt_s) {
+void setBatteryVoltage(float volts, float dt_s, bool hold) {
     float vmax = g_params.mot_bat_v_max;
-    if (vmax < 1.0f || volts < 1.0f) { s_v_norm = 0.0f; return; }   // disabled / no source
+    if (vmax < 1.0f) { s_v_norm = 0.0f; return; }                   // disabled
+    if (volts < 1.0f) {
+        // No source. A pack does not change in the time a radio link drops out, so
+        // while armed the last filtered value stands: letting go of it would step
+        // every thruster by 1/v in one tick, mid-move. Disarmed, forget it, because
+        // that is when a pack is swapped.
+        if (!hold) s_v_norm = 0.0f;
+        return;
+    }
     float vmin = constrain(g_params.mot_bat_v_min, 1.0f, vmax);
     float v = constrain(volts, vmin, vmax) / vmax;
     // 0.5 Hz single-pole LPF.

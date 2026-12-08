@@ -141,6 +141,50 @@ int main() {
     mixer::takeWorstAuthority(h, v);
     assert(h == 1.0f && v == 1.0f);
 
+    // 9. A low pack. Compensation divides the duty by the pack fraction, so a thruster
+    //    asked for more than the pack can make would be clipped alone. Allocation stops
+    //    at what the pack delivers instead: the wrench keeps its direction, the cut is
+    //    reported, and no duty passes 1.
+    {
+        gains();
+        g_params.mot_bat_v_max = 16.8f; g_params.mot_bat_v_min = 12.0f;
+        g_params.mot_thst_expo = 0.65f; g_params.mot_spin_min = 0.15f;
+        float full[NUM_THRUSTERS], low[NUM_THRUSTERS];
+        mixer::Authority a;
+        mixer::setBatteryVoltage(16.8f, DT);
+        mixer::mix(0, 0, 0.5f, 0, 1.0f, 0, full, &a);
+        assert(fabsf(a.yaw - 1.0f / 1.5f) < 1e-6f);               // a full pack changes nothing
+        mixer::setBatteryVoltage(0.0f, DT);                       // disarmed: forget it
+        assert(mixer::batteryScale() == 0.0f);
+        mixer::setBatteryVoltage(13.2f, DT);
+        const float v = mixer::batteryScale();
+        assert(fabsf(v - 13.2f / 16.8f) < 1e-6f);
+        const float limit = 0.35f * v + 0.65f * v * v;            // forward(v, 0.65)
+        mixer::mix(0, 0, 0.5f, 0, 1.0f, 0, low, &a);
+        assert(fabsf(a.yaw - limit / 1.5f) < 1e-6f);              // the pack's cut is in the report
+        for (int m = 0; m < NUM_THRUSTERS; ++m) {
+            assert(fabsf(low[m]) <= limit + 1e-6f);
+            assert(fabsf(low[m] - full[m] * limit) < 1e-6f);      // same direction, scaled once
+            assert(mixer::oneToDshot(low[m], 1) <= 2047 && mixer::oneToDshot(low[m], 1) >= 48);
+        }
+        // Inside what the pack can make nothing is cut, and the duty is the full-pack
+        // duty divided by the pack fraction.
+        mixer::mix(0, 0, 0.1f, 0, 0.4f, 0, low, &a);
+        assert(a.yaw == 1.0f && a.heave == 1.0f);
+
+        // 10. The source drops out while armed: the value stands, so thrust does not
+        //     step. It comes back: filtered from the held value, no snap.
+        mixer::setBatteryVoltage(0.0f, DT, true);
+        assert(mixer::batteryScale() == v);
+        mixer::setBatteryVoltage(16.8f, DT, true);
+        assert(mixer::batteryScale() > v && mixer::batteryScale() < v + 0.01f);
+        mixer::setBatteryVoltage(0.0f, DT, false);                // disarmed with no source
+        assert(mixer::batteryScale() == 0.0f);
+        g_params.mot_bat_v_max = 0.0f;                            // switched off wins over hold
+        mixer::setBatteryVoltage(13.2f, DT, true);
+        assert(mixer::batteryScale() == 0.0f);
+    }
+
     printf("authority: unaware integrator %.3f, told %.5f; unwinds while cut; untouched inside limits\n",
            unaware, aware);
     return 0;

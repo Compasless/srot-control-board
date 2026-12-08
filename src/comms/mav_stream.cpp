@@ -1137,6 +1137,9 @@ void update(uint32_t now) {
             mixer::takeWorstAuthority(sat_yaw, sat_vertical);
             sendNamed(now, "MIX_SAT_H", sat_yaw);
             sendNamed(now, "MIX_SAT_V", sat_vertical);
+            // The pack fraction thrust is compensated for: 0 = compensation off (not
+            // configured, or no thruster-pack voltage has arrived), else V/V_max.
+            sendNamed(now, "BAT_COMP", mixer::batteryScale());
         }
     }
     // Diagnostics: task stack high-water (words free, min ever) + free heap.
