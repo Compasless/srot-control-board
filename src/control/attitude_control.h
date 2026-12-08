@@ -47,6 +47,10 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
 float rateAxis(int axis, float rate_cmd, float meas_rate, float dt);
 
 // Raw rate-PID integral for diagnostics (0=roll,1=pitch,2=yaw), in error*time.
+// The fraction of each axis the thrust allocation delivered last tick (mixer::Authority).
+// A cut axis may unwind its integrator but not grow it (pid.h).
+void setAuthority(float roll, float pitch, float yaw);
+
 float rateIntegral(int axis);
 
 // Remove `amount` of accumulated rate-PID integrator on one axis (never past zero,

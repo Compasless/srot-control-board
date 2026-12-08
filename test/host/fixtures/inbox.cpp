@@ -43,9 +43,10 @@ static std::vector<uint32_t> handled;
 static uint32_t gcs_stamp=0;
 static bool refill=false;
 static std::vector<uint16_t> cancelled;
-static void ackCommand(uint16_t command,uint8_t result) {
+static void ackRequest(const mavlink_message_t& m,uint8_t result) {
+    if (m.msgid != MAVLINK_MSG_ID_COMMAND_LONG) return;   // only a command is answered
     assert(result == MAV_RESULT_CANCELLED);
-    cancelled.push_back(command);
+    cancelled.push_back(mavlink_msg_command_long_get_command(&m));
 }
 static void feedGcsAt(uint32_t t) { gcs_stamp=t; }
 static void handle(const mavlink_message_t& m,uint32_t received) {

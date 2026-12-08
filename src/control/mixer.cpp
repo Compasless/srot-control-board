@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "control/mixer.h"
+#include "control/thrust_curve.h"
 #include "comms/params.h"
 #include "control/thrust_trim.h"   // slow RPM-based thrust normalisation gain
 #if SROT_ENABLE_GEOMETRIC_FRAMES
@@ -12,18 +13,6 @@
 #endif
 
 namespace mixer {
-
-// Inverse thrust curve: map a THRUST demand (0..1) to a THROTTLE ratio (0..1) so
-// that command→thrust is ~linear. Propeller thrust ∝ RPM² and throttle→RPM is ~
-// linear, so thrust≈(1−e)·thr + e·thr²; this solves that quadratic for thr. e=0 is
-// linear. (Same model as ArduPilot MOT_THST_EXPO.)
-static float thstExpo(float thrust, float expo) {
-    expo = constrain(expo, 0.0f, 1.0f);
-    if (expo < 0.001f) return thrust;   // linear
-    return ((expo - 1.0f) +
-            sqrtf((1.0f - expo) * (1.0f - expo) + 4.0f * expo * thrust)) /
-           (2.0f * expo);
-}
 
 // Columns: roll, pitch, yaw, throttle, forward, lateral.
 // Rows = motors 1..8 (SUB_FRAME_VECTORED_6DOF).
@@ -102,7 +91,7 @@ int activeFrameClass() { return 0; }
 
 void mix(float roll, float pitch, float yaw,
          float throttle, float forward, float lateral,
-         float out[NUM_THRUSTERS]) {
+         float out[NUM_THRUSTERS], Authority* delivered) {
 #if SROT_ENABLE_GEOMETRIC_FRAMES
     if (s_frame_class != 0) {
         // Geometric allocation. The six demands arrive in the same -1..1 form and the
@@ -119,9 +108,16 @@ void mix(float roll, float pitch, float yaw,
         float u[ALLOC_MAX_THRUSTERS];
         const int prio = (g_params.alloc_prio >= 0.5f) ? allocator::PRIO_ATTITUDE
                                                        : allocator::PRIO_UNIFORM;
-        allocator::allocate(d, prio, u);
+        const allocator::Result res = allocator::allocate(d, prio, u);
         for (int m = 0; m < NUM_THRUSTERS; ++m)
             out[m] = (m < allocator::thrusterCount()) ? u[m] : 0.0f;
+        if (delivered) {
+            // The allocator scales attitude and translation as two groups.
+            const float att = res.ok ? res.scale_attitude    : 1.0f;
+            const float tra = res.ok ? res.scale_translation : 1.0f;
+            delivered->roll = att; delivered->pitch = att; delivered->yaw = att;
+            delivered->heave = tra;
+        }
         return;
     }
 #endif
@@ -148,6 +144,26 @@ void mix(float roll, float pitch, float yaw,
         int g = (m < N_HORIZ) ? 0 : 1;
         if (maxabs[g] > 1.0f) out[m] /= maxabs[g];
     }
+    if (delivered) {
+        // Group 0 carries yaw (with surge and sway); group 1 carries roll, pitch, heave.
+        delivered->yaw   = 1.0f / maxabs[0];
+        delivered->roll  = delivered->pitch = delivered->heave = 1.0f / maxabs[1];
+    }
+}
+
+// Written by the flight loop, taken by the telemetry task. Two floats, each read and
+// written whole on this CPU; a sample lost to the reset race costs one diagnostic point.
+static volatile float s_worst_yaw = 1.0f, s_worst_vertical = 1.0f;
+
+void noteFlightAuthority(const Authority& a) {
+    const float v = min(a.roll, min(a.pitch, a.heave));
+    if (a.yaw < s_worst_yaw)      s_worst_yaw = a.yaw;
+    if (v     < s_worst_vertical) s_worst_vertical = v;
+}
+
+void takeWorstAuthority(float& yaw, float& vertical) {
+    yaw = s_worst_yaw;           s_worst_yaw = 1.0f;
+    vertical = s_worst_vertical; s_worst_vertical = 1.0f;
 }
 
 // --- thruster-battery voltage feedforward ------------------------------------
@@ -191,21 +207,11 @@ int16_t oneToDshot(float norm, int8_t dir) {
     // command crosses the prop deadband instead of doing nothing then lurching.
     float spin_min = constrain(g_params.mot_spin_min, 0.0f, 0.9f);
     float expo = g_params.mot_thst_expo;
-    float thr;
-
-    // Thruster-battery voltage feedforward (ArduPilot thrust linearisation). Throttle
-    // commands VOLTS, not thrust: at the same PWM a T200 makes 3.71 kgf at 12 V and
-    // 6.7 kgf at 20 V. Scaling the demand by lift_max and the duty by 1/v keeps duty*V —
-    // and therefore thrust — constant as the pack drains, which is what makes a timed
-    // command travel the same distance every run. Open-loop, so it adds no lag.
-    float v = batteryScale();
-    if (v > 0.0f) {
-        float lift_max = v * (1.0f - expo) + expo * v * v;
-        thr = thstExpo(constrain(t * lift_max, 0.0f, 1.0f), expo) / v;
-        thr = constrain(thr, 0.0f, 1.0f);
-    } else {
-        thr = thstExpo(t, expo);          // no usable pack voltage -> uncompensated
-    }
+    // Throttle commands volts, not thrust, so the duty is divided by the pack's
+    // fraction of full: the motor sees the same voltage, and makes the same thrust,
+    // as the pack drains (thrust_curve.h). With no usable pack voltage batteryScale()
+    // is 0 and the curve alone decides.
+    const float thr = thrust_curve::dutyFor(t, expo, batteryScale());
     float shaped = constrain(spin_min + (1.0f - spin_min) * thr, 0.0f, 1.0f);
 
     // BOTH DShot 3D bands run low->high WITHIN themselves: forward 1049 (min) .. 2047

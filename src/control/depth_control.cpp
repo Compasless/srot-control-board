@@ -33,6 +33,7 @@ void reset(float current_depth) {
 
 void setTarget(float depth_m) { s_target = depth_m; }
 float target() { return s_target; }
+void  setAuthority(float delivered) { s_pid.setAuthority(delivered); }
 float integral() { return s_pid.integral(); }
 void  bleedIntegral(float amount) { s_pid.bleedIntegral(amount); }
 float integralOutput() { return s_pid.integralOutput(); }

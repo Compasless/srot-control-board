@@ -13,6 +13,8 @@
 //     saturation is common here, not exotic. We therefore integrate only when the
 //     output is inside its limits, or when the error would drive it back toward
 //     the linear region (ArduPilot AC_PID does the same thing).
+//     The mixer's scale-down is a second limit, on the sum of the axes that share
+//     thrusters, which this controller's own clamp cannot see: setAuthority().
 //
 //  2. FILTERED DERIVATIVE. A raw (meas - prev)/dt at 500 Hz multiplies gyro noise
 //     by 500. Unfiltered D is why D could not be raised during tuning: the term is
@@ -44,6 +46,20 @@ public:
     //          into the proportional term, so every stick movement and every controller
     //          handover arrived as a step the thrusters had to answer instantly.
     void setFilters(float fltd_hz, float fltt_hz) { _fltd = fltd_hz; _fltt = fltt_hz; }
+
+    // How much of this controller's last output the thrust allocation delivered:
+    // 1 = all of it, 0.667 = a third was scaled away. The allocation saturates on
+    // the SUM of the axes that share its thrusters, so an output well inside
+    // +/-outmax can still be cut, and the clamp test below cannot see that. While
+    // the axis is being cut, the integrator may fall but not grow: the effort it
+    // would add is not reaching the water, and it would all arrive at once when
+    // the other axis lets go. One tick late by construction (the mix follows the
+    // controllers), which at 500 Hz is 2 ms.
+    void setAuthority(float delivered) {
+        _authority = isfinite(delivered) ? constrain(delivered, 0.0f, 1.0f) : 1.0f;
+    }
+    // Below this the axis counts as cut. Not 1.0: a scale of 0.999 is arithmetic.
+    static constexpr float AUTHORITY_CUT = 0.98f;
 
     // One step. Derivative is taken on the measurement (no setpoint-kick).
     float update(float setpoint, float measurement, float dt) {
@@ -94,7 +110,9 @@ public:
         const float out_unsat = _kp * err + _ki * _integ + _kd * _deriv;
         const bool  push_high = (out_unsat >=  _outmax) && (err > 0.0f);
         const bool  push_low  = (out_unsat <= -_outmax) && (err < 0.0f);
-        if (!push_high && !push_low) {
+        // Cut by the allocation, and this error would raise the output's magnitude.
+        const bool  starved   = (_authority < AUTHORITY_CUT) && (err * out_unsat > 0.0f);
+        if (!push_high && !push_low && !starved) {
             _integ = constrain(_integ + err * dt, -_imax, _imax);
         }
 
@@ -103,7 +121,8 @@ public:
         return constrain(out, -_outmax, _outmax);
     }
 
-    void reset() { _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0; }
+    void reset() { _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0;
+                   _authority = 1.0f; }
 
     // Current integrator state (for CoB auto-trim / diagnostics).
     float integral() const { return _integ; }
@@ -146,4 +165,5 @@ private:
     float _fltd  = -1.0f;          // <0 = use PID_D_FILT_HZ
     float _fltt  = 0.0f;           // 0 = target filter off
     bool  _first = true;
+    float _authority = 1.0f;       // fraction of the last output the allocation delivered
 };

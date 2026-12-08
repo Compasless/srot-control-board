@@ -30,11 +30,13 @@ cases = {
     'inbox': ['comms/command_inbox.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
+    'move_token': ['comms/mavlink_bridge.cpp'],
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'surface': [],
     'channel_selectors': [],
     'flare_order': [],
     'named_value': [],
+    'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
     'manual_axes': [],
 }
 failed = []
@@ -58,7 +60,16 @@ for name, modules in cases.items():
             (Path(d)/'inbox_arming.inc').write_text(source[start:end])
             source=(root/'src/comms/params.cpp').read_text()
             (Path(d)/'params_set.inc').write_text(source[source.index('bool set('):source.index('bool saveAll(')])
-        if name in ('movement', 'movement_distance'):
+        if name=='move_token':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('static void ackCommand(')
+            (Path(d)/'request_replies.inc').write_text(source[start:source.index('static uint8_t dispatchArmingCommand(',start)])
+            start=source.index('static uint8_t dispatchCommand(')
+            end=source.index('    switch (command) {',start)+len('    switch (command) {')
+            (Path(d)/'dispatch_guard.inc').write_text(source[start:end])
+            start=source.index('static void onCommandLong(')
+            (Path(d)/'command_handlers.inc').write_text(source[start:source.index('static void onParamSet(',start)])
+        if name in ('movement', 'movement_distance', 'move_token'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],
                     source[source.index('static void sendHeartbeat('):source.index('static void sendAttitude(')],
@@ -79,6 +90,13 @@ for name, modules in cases.items():
             start=source.index('        {\n            bool now_active =')
             end=source.index('        vTaskDelayUntil(',start)
             (Path(d)/'move_publish.inc').write_text(source[start:end])
+        if name=='authority':
+            # The flight loop's own lines, so a loop that stops handing the mixer's
+            # answer back to the controllers fails here and not in the water.
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('            mixer::Authority delivered;')
+            end=source.index('            mixer::toDshot(norm',start)
+            (Path(d)/'flight_mix.inc').write_text(source[start:end])
         if name=='disarm':
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             (Path(d)/'loop_input.inc').write_text(source[source.index('struct LoopIn {'):source.index('static void readInputs')])

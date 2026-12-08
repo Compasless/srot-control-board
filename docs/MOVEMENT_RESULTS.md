@@ -40,12 +40,15 @@ No depth threshold, gain or braking constant changed.
 
 ## Remaining limits
 
-UART acceptance is not receiver acknowledgement. The state and ACK protocol still
-carry one current request rather than a queue of caller-supplied transaction IDs.
-Multiple preemptions between communications observations cannot all be retained.
-A received command that is disarmed before the control task starts it is part of
-the broader queued-arming problem in upstream #75; this result repair does not
-claim to solve that race or provide an output-task control watchdog.
+UART acceptance does not guarantee delivery to the receiver. The firmware
+has one current request slot. An overlapping request is temporarily rejected
+until the comms tracker retains that slot. A preemption preserves the previous
+request's published result or records cancellation if it was still running,
+even if the next move finishes before either result goes out. The tracker
+correlates active progress with the sequence the control loop actually started.
+A token remains bound to its sender system and component. A repeat of an active
+token leaves the move intact. The latest four tokened terminal results can be
+replayed if the sender retries a token.
 
 Clients must resolve FAILED and CANCELLED distinctly from ACCEPTED and keep an
 independent timeout for missing results. `MV_STATE = 0` is only a phase report.
