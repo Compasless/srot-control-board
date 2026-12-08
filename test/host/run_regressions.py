@@ -35,6 +35,7 @@ cases = {
     'channel_selectors': [],
     'flare_order': [],
     'named_value': [],
+    'manual_axes': [],
 }
 failed = []
 for name, modules in cases.items():

@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "comms/mav_stream.h"
+#include "comms/manual_axes.h"
 #include "tasks/tasks.h"
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_commands.h"
@@ -917,6 +918,16 @@ void update(uint32_t now) {
         sendNamed(now, "DEM_FWD", controlDemandFwd());
         sendNamed(now, "DEM_LAT", controlDemandLat());
         sendNamed(now, "CURR", s.curr);
+        // Which MANUAL_CONTROL extension axes this board reads (manual_axes.h), once
+        // a second. A board that does not send it drops s and t without a word, so a
+        // companion must hear this before it believes a commanded pitch or roll.
+        static constexpr char manual_ext_name[10] = "MC_EXT";
+        static uint32_t last_manual_ext_ms = 0;
+        if (now - last_manual_ext_ms >= 1000) {
+            last_manual_ext_ms = now;
+            sendNamed(now, manual_ext_name,
+                      (float)(manual_axes::EXT_PITCH | manual_axes::EXT_ROLL));
+        }
 #ifdef SROT_DISTANCE_CONTROL
         static constexpr char distance_cap_name[10] = "DIST_CAP";
         static uint32_t last_distance_cap_ms = 0;
