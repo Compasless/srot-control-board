@@ -74,7 +74,7 @@ void holdYaw(float yaw_rad) {
 void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
                float meas_roll, float meas_pitch, float meas_yaw,
                float gx, float gy, float gz, float dt,
-               float& out_roll, float& out_pitch, float& out_yaw) {
+               float& out_roll, float& out_pitch, float& out_yaw, float yaw_rate_target) {
     loadGains();
     const float expo = g_params.pilot_expo;
 
@@ -88,11 +88,14 @@ void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
     // when centred, HOLD the last heading (angle-P → rate, clamped to the same max)
     // so you can nudge a few °/s then lock heading.
     float max_yaw_rate = g_params.pilot_yaw_rate * DEG2RAD;
-    if (max_yaw_rate <= 0.0f) max_yaw_rate = MAX_YAW_RATE;
+    if (!(isfinite(max_yaw_rate) && max_yaw_rate > 0.0f)) max_yaw_rate = MAX_YAW_RATE;
     float yaw_stick = applyExpo(stick_yaw, expo);
     float des_yaw_rate;
-    if (fabsf(yaw_stick) > 0.02f) {
-        des_yaw_rate = yaw_stick * max_yaw_rate;
+    const bool direct_yaw_rate = isfinite(yaw_rate_target);
+    if (direct_yaw_rate || fabsf(yaw_stick) > 0.02f) {
+        des_yaw_rate = direct_yaw_rate
+            ? constrain(yaw_rate_target, -max_yaw_rate, max_yaw_rate)
+            : yaw_stick * max_yaw_rate;
         s_yaw_target = meas_yaw;   // remember heading for when the stick releases
         s_yaw_hold   = true;
         s_yaw_capture_pending = false;
