@@ -1044,7 +1044,13 @@ void Task_ControlLoop(void* pv) {
                 roll = -roll; pitch = -pitch; yaw = -yaw;
                 thr  = -thr;  fwd   = -fwd;   lat = -lat;
             }
-            mixer::mix(roll, pitch, yaw, thr, fwd, lat, norm);
+            // What the allocation delivered goes back to the controllers for the next
+            // tick, so an integrator cannot wind against a cut it cannot see (pid.h).
+            mixer::Authority delivered;
+            mixer::mix(roll, pitch, yaw, thr, fwd, lat, norm, &delivered);
+            attitude::setAuthority(delivered.roll, delivered.pitch, delivered.yaw);
+            depth::setAuthority(delivered.heave);
+            mixer::noteFlightAuthority(delivered);
             mixer::toDshot(norm, in.dir, armed, dshot);
         }
 

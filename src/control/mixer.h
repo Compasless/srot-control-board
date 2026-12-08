@@ -27,9 +27,25 @@ int activeFrameClass();
 // Allocate demands → per-motor normalized outputs (−1..1). If any output
 // exceeds ±1 the whole set is scaled down so the mix (relative authority) is
 // preserved rather than clipped per-motor.
+//
+// `delivered`, when given, receives the fraction of each controlled axis that
+// survived that scale-down (1 = all of it). The flight loop hands it back to the
+// controllers so an integrator cannot wind against a cut it has no other way to
+// see. It is an output argument, not state: the telemetry probe also calls mix()
+// and must not be able to move what the controllers are told.
+struct Authority {
+    float roll = 1.0f, pitch = 1.0f, yaw = 1.0f, heave = 1.0f;
+};
 void mix(float roll, float pitch, float yaw,
          float throttle, float forward, float lateral,
-         float out[NUM_THRUSTERS]);
+         float out[NUM_THRUSTERS], Authority* delivered = nullptr);
+
+// The flight loop reports each tick's Authority here; the telemetry takes the
+// worst since it last asked (a 1 Hz sample of a 500 Hz value would miss every
+// short cut). `yaw` is the group yaw shares with surge and sway on the legacy
+// matrix; `vertical` is the worst of roll, pitch and heave.
+void noteFlightAuthority(const Authority& a);
+void takeWorstAuthority(float& yaw, float& vertical);
 
 // Convert normalized outputs (−1..1) → bidirectional DShot values, applying
 // per-motor direction (`dir[i]` = +1/−1). When !armed all outputs are disarmed.

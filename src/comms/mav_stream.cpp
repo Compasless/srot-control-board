@@ -1124,6 +1124,14 @@ void update(uint32_t now) {
             for (int i = 4; i < NUM_THRUSTERS; ++i) if (probe[i] < 0.0f) agree++;
             sendNamed(now, "MIX_VSGN", (float)agree);
         }
+        {
+            // The worst the allocation cut the flight loop since the last line: 1 = it
+            // delivered everything, 0.667 = a third of that axis was scaled away.
+            float sat_yaw, sat_vertical;
+            mixer::takeWorstAuthority(sat_yaw, sat_vertical);
+            sendNamed(now, "MIX_SAT_H", sat_yaw);
+            sendNamed(now, "MIX_SAT_V", sat_vertical);
+        }
     }
     // Diagnostics: task stack high-water (words free, min ever) + free heap.
     // A stack value trending toward 0 identifies a task about to overflow/reboot.
