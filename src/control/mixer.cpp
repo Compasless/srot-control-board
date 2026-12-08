@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "control/mixer.h"
+#include "control/thrust_curve.h"
 #include "comms/params.h"
 #include "control/thrust_trim.h"   // slow RPM-based thrust normalisation gain
 #if SROT_ENABLE_GEOMETRIC_FRAMES
@@ -12,18 +13,6 @@
 #endif
 
 namespace mixer {
-
-// Inverse thrust curve: map a THRUST demand (0..1) to a THROTTLE ratio (0..1) so
-// that command→thrust is ~linear. Propeller thrust ∝ RPM² and throttle→RPM is ~
-// linear, so thrust≈(1−e)·thr + e·thr²; this solves that quadratic for thr. e=0 is
-// linear. (Same model as ArduPilot MOT_THST_EXPO.)
-static float thstExpo(float thrust, float expo) {
-    expo = constrain(expo, 0.0f, 1.0f);
-    if (expo < 0.001f) return thrust;   // linear
-    return ((expo - 1.0f) +
-            sqrtf((1.0f - expo) * (1.0f - expo) + 4.0f * expo * thrust)) /
-           (2.0f * expo);
-}
 
 // Columns: roll, pitch, yaw, throttle, forward, lateral.
 // Rows = motors 1..8 (SUB_FRAME_VECTORED_6DOF).
@@ -191,21 +180,11 @@ int16_t oneToDshot(float norm, int8_t dir) {
     // command crosses the prop deadband instead of doing nothing then lurching.
     float spin_min = constrain(g_params.mot_spin_min, 0.0f, 0.9f);
     float expo = g_params.mot_thst_expo;
-    float thr;
-
-    // Thruster-battery voltage feedforward (ArduPilot thrust linearisation). Throttle
-    // commands VOLTS, not thrust: at the same PWM a T200 makes 3.71 kgf at 12 V and
-    // 6.7 kgf at 20 V. Scaling the demand by lift_max and the duty by 1/v keeps duty*V —
-    // and therefore thrust — constant as the pack drains, which is what makes a timed
-    // command travel the same distance every run. Open-loop, so it adds no lag.
-    float v = batteryScale();
-    if (v > 0.0f) {
-        float lift_max = v * (1.0f - expo) + expo * v * v;
-        thr = thstExpo(constrain(t * lift_max, 0.0f, 1.0f), expo) / v;
-        thr = constrain(thr, 0.0f, 1.0f);
-    } else {
-        thr = thstExpo(t, expo);          // no usable pack voltage -> uncompensated
-    }
+    // Throttle commands volts, not thrust, so the duty is divided by the pack's
+    // fraction of full: the motor sees the same voltage, and makes the same thrust,
+    // as the pack drains (thrust_curve.h). With no usable pack voltage batteryScale()
+    // is 0 and the curve alone decides.
+    const float thr = thrust_curve::dutyFor(t, expo, batteryScale());
     float shaped = constrain(spin_min + (1.0f - spin_min) * thr, 0.0f, 1.0f);
 
     // BOTH DShot 3D bands run low->high WITHIN themselves: forward 1049 (min) .. 2047
