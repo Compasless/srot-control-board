@@ -22,14 +22,15 @@ void start(float headroom_m, float entry_depth, float entry_yaw);
 // movement had, which is why they all have abort()).
 void abort();
 
-// One step. Returns true while running, false once the pattern is complete.
+// One step. Returns true while running, false on completion or failure.
 // Writes attitude torque demands and a heave demand (depth output).
 bool update(float meas_roll, float meas_pitch, float meas_yaw,
             float gx, float gy, float gz, float meas_depth,
-            float dt, uint32_t now,
+            float dt, uint32_t now, bool sensors_fresh,
             float& out_roll, float& out_pitch, float& out_yaw, float& out_thr);
 
 // Current step (for telemetry).
 PatternStep step();
+const char* failureReason();
 
 }  // namespace pattern
