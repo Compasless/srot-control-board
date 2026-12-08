@@ -455,11 +455,18 @@ The default backend is open loop; the Jetson does not add a second brake pulse.
 it, and `depth::update` (§4) tracks that moving target — a gentle descent/ascent instead of a lurch.
 The same ramp smooths the depth hold on every other verb.
 
-### 11.4 Turn — shortest path, rate-limited
-`TURN` carries a yaw rate (deg/s, default `MOVE_YAW_RATE`) and a mode: **relative** target
-`wrapPi(yaw + Δ°)` or **absolute** target `H°`. It drives `yaw = sign(err)·rate/PILOT_YAW_RATE`
-with `err = wrapPi(target − yaw)`, so it always takes the **shortest** direction and locks the new
-heading when `|err| < 0.03 rad` (~1.7°). `ARC` is `FWD` + a signed turn rate at once (curved path).
+### 11.4 Signed relative turns and absolute headings
+
+`TURN` carries a yaw-rate limit in deg/s, defaulting to `MOVE_YAW_RATE`.
+Relative mode accumulates wrapped differences between successive valid yaw
+samples and subtracts them from the requested signed angle. A +270° request
+travels +270°, and ±360° requests perform a complete revolution. Absolute mode
+uses `wrapPi(target − yaw)` to select the shortest path to the requested heading.
+Both modes command the yaw-rate controller with angle error times `ATC_ANG_YAW_P`,
+clamped to the requested rate. Near the destination, heading hold takes over.
+Completion requires 300 ms within 0.03 rad and 5 deg/s. The command deadline
+continues through settlement. `ARC` combines forward translation with a signed
+yaw-rate target.
 
 ### 11.5 Style, preemption, safety, feedback
 `STYLE` delegates to the spin controller (§ stunt: N×360° roll) then re-levels. Every command has a

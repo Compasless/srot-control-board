@@ -10,8 +10,8 @@
 //  feedforward and RPM-learned trim do not change that contract. The default fast
 //  thruster path is open loop; RPM feedback is disabled by default.
 //
-//  Depth changes are ramped (smooth, no splash); turns are rate-limited and pick
-//  the shortest direction; style delegates to the spin controller. Heading- and
+//  Depth changes are ramped (smooth, no splash); relative turns retain their signed
+//  angle and absolute turns take the shortest path. Style uses the spin controller. Heading- and
 //  depth-hold run around it (in the control loop): every translate leg LOCKS the
 //  heading it started with, and a completed turn locks the heading it was told to
 //  reach. Every command is preemptible.

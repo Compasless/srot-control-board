@@ -29,7 +29,7 @@ and may not compile against an older API.
 | calibration_reports | Actual calibration/mixer/trim and complete report block: fast start/abort, lock/TX retry, partial FAIL, full SUCCESS and run-ID wrap. |
 | inbox | Actual inbox, dispatch block and params::set: bounded FIFO/full/expiry behavior and request arrival during an NVS transaction. |
 | persistence | Actual parameter save and comms-service blocks with the calibration module. Armed requests perform no NVS I/O, latest per-key intent survives live tuning, busy locks retain requests, reset supersedes queued values and attempted write failures are reported. |
-| movement | Actual movement and complete command/snapshot/publication/report blocks: heartbeat lock lifetime, outcome/sequence correlation, depth timeout and retries. |
+| movement | Actual movement and complete command/snapshot/publication/report blocks. Heartbeat lock lifetime, outcome/sequence correlation, depth timeout, retries, signed full relative turns across yaw wrap and shortest-path absolute turns. |
 | move_token | Actual command entry points, non-finite guard, MOVE case, reply helper, snapshot, move tracker and bridge with its LoRa tap: immediate rejection, the unchanged token-less reply, non-finite and invalid tokens, a late ACK after the next request from the same recipient, two recipients, COMMAND_INT, the detail byte, the queue-cancel reply and the capability over LoRa. |
 | disarm | Actual publisher/backend/override blocks: disarm dominance, lock miss, armed test and expiry wrap. |
 | channel_selectors | Actual command cases: fractional/huge/non-finite/range rejection before casts and valid edge actuator selection. |

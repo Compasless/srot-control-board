@@ -66,6 +66,35 @@ static mavlink_command_ack_t ack(size_t i=0) {
     assert(i<sent.size() && sent[i].msgid==MAVLINK_MSG_ID_COMMAND_ACK);
     mavlink_command_ack_t a; mavlink_msg_command_ack_decode(&sent[i],&a); return a;
 }
+static void checkTurn(float degrees, bool absolute, float initial_degrees, float expected_degrees) {
+    const float radians = (float)M_PI / 180.0f;
+    const float initial = initial_degrees * radians;
+    float yaw = initial, travelled = 0, rate = 0;
+    bool halfway = false;
+    movement::enter(1);
+    movement::start(movement::Type::TURN, degrees, 90, absolute ? 1 : 0, 0, 20, initial, 1);
+    for (int i = 0; i < 1000 && movement::outcome() == MoveOutcome::NONE; ++i) {
+        const auto demand = tick(1, true, yaw, rate);
+        if (fabsf(travelled) < 0.01f) {
+            assert(isfinite(demand.yaw_rate_rad_s));
+            assert(demand.yaw_rate_rad_s * expected_degrees > 0);
+        }
+        rate = isfinite(demand.yaw_rate_rad_s) ? demand.yaw_rate_rad_s : 0;
+        travelled += rate * 0.02f;
+        yaw = atan2f(sinf(initial + travelled), cosf(initial + travelled));
+        if (fabsf(travelled - expected_degrees * radians * 0.5f) < 0.02f) {
+            assert(fabsf(movement::progress() - 0.5f) < 0.03f);
+            halfway = true;
+        }
+        if (demand.yaw_lock_valid) {
+            const float target = initial + expected_degrees * radians;
+            assert(fabsf(atan2f(sinf(demand.yaw_lock - target),
+                              cosf(demand.yaw_lock - target))) < 1e-4f);
+        }
+    }
+    assert(halfway && movement::outcome() == MoveOutcome::REACHED);
+    assert(fabsf(travelled - expected_degrees * radians) < 0.031f);
+}
 int main() {
     g_state.initMutexes(); host_millis=100;
     g_state.control.armed = true;
@@ -180,6 +209,11 @@ int main() {
     }
     tick(1, true, 1.57f);
     assert(movement::outcome()==MoveOutcome::REACHED);
+    checkTurn(270, false, 0, 270);
+    checkTurn(360, false, 0, 360);
+    checkTurn(-360, false, 0, -360);
+    checkTurn(270, false, 170, 270);
+    checkTurn(270, true, 0, -90);
     movement::enter(1); movement::start(movement::Type::DIVE,4,0,0,0,2,0,1);
     tick(1.1f); movement::cancel(1.1f,true);
     assert(movement::outcome()==MoveOutcome::CANCELLED);
@@ -274,5 +308,5 @@ int main() {
         assert(command(params) == MAV_RESULT_IN_PROGRESS);
         assert(control.mv_seq == previous_seq + 1);
     }
-    puts("movement: command bounds, heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries and signed ARC yaw rate");
+    puts("movement: command bounds, heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries, signed ARC and full relative turns");
 }

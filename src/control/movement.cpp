@@ -27,6 +27,8 @@ static float    s_speed = 0, s_cur_speed = 0;   // commanded / ramped translatio
 static float    s_uf = 0, s_ul = 0;             // surge / sway axis signs
 static float    s_yaw_rate = 0;                 // deg/s (turn or arc)
 static float    s_target_yaw = 0;               // rad (absolute turn goal)
+static float    s_turn_remaining = 0, s_turn_previous_yaw = 0;
+static bool     s_turn_relative = false;
 // Progress support for the two CLOSED-LOOP phases. TURN and DIVE finish on an error test, not
 // a timer, so there is no duration to divide by — they both used to fall through progress()'s
 // `default:` and report a constant 0.5. Those are the two verbs a mission most wants to wait
@@ -184,9 +186,13 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
         case Type::TURN:
             s_yaw_rate = speed > 1.0f ? speed : g_params.move_yaw_rate;
             if (!(isfinite(s_yaw_rate) && s_yaw_rate > 0.0f)) s_yaw_rate = DEF_MOVE_YAW_RATE;
-            s_target_yaw = (submode == 1) ? (primary * (float)M_PI / 180.0f)               // absolute
-                                          : wrapPi(cur_yaw + primary * (float)M_PI / 180.0f); // relative
-            s_span = s_remain = fabsf(wrapPi(s_target_yaw - cur_yaw));   // for progress()
+            s_turn_relative = submode != 1;
+            s_turn_previous_yaw = cur_yaw;
+            s_target_yaw = wrapPi(primary * DEGREES_TO_RADIANS +
+                                  (s_turn_relative ? cur_yaw : 0.0f));
+            s_turn_remaining = s_turn_relative ? primary * DEGREES_TO_RADIANS
+                                               : wrapPi(s_target_yaw - cur_yaw);
+            s_span = s_remain = fabsf(s_turn_remaining);
             s_phase = PH_TURN; return;
         case Type::DIVE:
             // Clamp to at or below the surface. COMPANION_COMMS.md documented DIVE p2 as
@@ -352,9 +358,16 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             break;
         }
         case PH_TURN: {
-            float err = wrapPi(s_target_yaw - yaw);
-            s_remain = fabsf(err);          // progress() divides this by the latched span
             const bool yaw_valid = attitude_valid && isfinite(yaw);
+            if (yaw_valid) {
+                // Unwrap each observed step so a relative full turn retains its direction.
+                s_turn_remaining = s_turn_relative
+                    ? s_turn_remaining - wrapPi(yaw - s_turn_previous_yaw)
+                    : wrapPi(s_target_yaw - yaw);
+                s_turn_previous_yaw = yaw;
+            }
+            const float err = s_turn_remaining;
+            s_remain = fabsf(err);          // progress() divides this by the latched span
             const bool near = yaw_valid && fabsf(err) < TURN_ERROR_RAD;
             if (near) {
                 // Start braking and regulating to the requested heading during settlement.

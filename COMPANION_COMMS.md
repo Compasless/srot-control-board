@@ -313,6 +313,11 @@ heading- and depth-hold are all on the ESP32.
 heading `p2` (0–360°) taking the **shortest** direction — this is the same yaw you read on the BNO /
 OLED, so "turn to 90°" lands where the display shows 90°.
 
+Relative turns retain the requested direction across the ±180° yaw wrap.
+A +270° relative request travels +270°, and ±360° performs one full revolution.
+The existing ±360° admission bound applies. Both turn modes taper the yaw-rate
+target near the destination and require the settled completion described below.
+
 MOVE admission uses Mongla's existing request envelope. Durations and timeouts
 are 0–600 s, timed translation demand is 0–1, DIVE depth is 0–10 m,
 and TURN targets are within ±360°. A TURN rate is 0 for the default or greater
