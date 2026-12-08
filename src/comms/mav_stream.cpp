@@ -534,13 +534,16 @@ static void updateCalReports(uint32_t now) {
                 sendStatusText(MAV_SEVERITY_INFO, ok ? "Calibration successful" : "Calibration FAILED");
                 break;
             case CalRoutine::GYRO:
-                sendStatusText(MAV_SEVERITY_INFO, "Gyro calibration complete");
+                sendStatusText(ok ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING,
+                               ok ? "Gyro calibration complete" : "Gyro calibration failed");
                 break;
             case CalRoutine::BARO_ZERO:
-                sendStatusText(MAV_SEVERITY_INFO, "Barometer calibration complete");
+                sendStatusText(ok ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING,
+                               ok ? "Barometer calibration complete" : "Barometer calibration failed");
                 break;
             case CalRoutine::LEVEL:
-                sendStatusText(MAV_SEVERITY_INFO, "Level calibration complete");
+                sendStatusText(ok ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING,
+                               ok ? "Level calibration complete" : "Level calibration failed");
                 break;
             case CalRoutine::MOTOR_DETECT:
                 // Reported by the independent sticky slot, not the uint8 edge.

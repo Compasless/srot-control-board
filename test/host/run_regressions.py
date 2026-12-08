@@ -46,6 +46,10 @@ for name, modules in cases.items():
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
         if name=='calibration_reports':
+            commands=(root/'src/comms/mav_commands.cpp').read_text()
+            base=commands.index('static uint8_t disarmedGate(')
+            guard_end=commands.index('// Modes the GCS dropdown',base)
+            (Path(d)/'sensor_calibration_admission.inc').write_text(commands[base:guard_end])
             source=(root/'src/comms/mav_stream.cpp').read_text()
             start=source.index('static bool trySendStatusText(')
             end=source.index('// --- public ',start)

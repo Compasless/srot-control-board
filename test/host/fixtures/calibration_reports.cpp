@@ -26,6 +26,9 @@ bool txReliable(const mavlink_message_t& m,uint32_t) {
 // The runner extracts the unchanged complete reporting block from mav_stream.cpp.
 // This compiles its actual reporting/TX/marker-clearing code, without UART hardware.
 #include "calibration_reporting.inc"
+namespace mav_stream { using ::sendStatusText; }
+static void sendAccelPrompt(int) {}
+#include "sensor_calibration_admission.inc"
 static void step(float x=0,float y=0,float z=0) {
     host_millis+=20;
     calibration::update(0,0,0,x,y,z,0,0,9.80665f,0,0,0,1013.25f,host_millis);
@@ -98,5 +101,33 @@ int main() {
     assert(g_state.cal.motor_detect.result==CalResult::FAIL);
     g_state.cal.routine=CalRoutine::NONE;
     check("FAIL",1,1);
+
+    g_state.control.armed = true;
+    assert(startSensorCalibration(CalRoutine::MAG) == MAV_RESULT_TEMPORARILY_REJECTED);
+    g_state.control.armed = false;
+    g_state.mtx_cal->fail_next = 1;
+    assert(startSensorCalibration(CalRoutine::GYRO) == MAV_RESULT_TEMPORARILY_REJECTED);
+    assert(g_state.cal.routine == CalRoutine::NONE);
+    assert(startSensorCalibration(CalRoutine::GYRO) == MAV_RESULT_ACCEPTED);
+    step(0.15f, 0, 0);
+    assert(g_state.cal.result == CalResult::FAIL && !g_state.cal.persist_pending);
+    assert(g_state.cal.gyro_offset.x == 0);
+    updateCalReports(host_millis);
+    assert(status.back() == "Gyro calibration failed");
+    assert(startSensorCalibration(CalRoutine::GYRO) == MAV_RESULT_ACCEPTED);
+    for (int i=0; i<80 && g_state.cal.routine!=CalRoutine::NONE; ++i) step(.02f, 0, 0);
+    assert(g_state.cal.result == CalResult::SUCCESS && g_state.cal.persist_pending);
+    assert(fabsf(g_state.cal.gyro_offset.x - .02f) < 1e-6f);
+
+    g_state.cal.persist_pending = false;
+    assert(startSensorCalibration(CalRoutine::LEVEL) == MAV_RESULT_ACCEPTED);
+    step();
+    host_millis += 20;
+    calibration::update(.06f,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis);
+    assert(g_state.cal.result == CalResult::FAIL && !g_state.cal.persist_pending);
+    assert(g_state.cal.level_roll_off == 0);
+    assert(startSensorCalibration(CalRoutine::BARO_ZERO) == MAV_RESULT_ACCEPTED);
+    calibration::update(0,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis,true,false);
+    assert(g_state.cal.result == CalResult::FAIL && !g_state.cal.persist_pending);
     puts("motor detect: sticky start/ABORT, TX backpressure, success/partial FAIL, mask and uint32 wrap");
 }
