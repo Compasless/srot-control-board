@@ -1,0 +1,133 @@
+#pragma once
+// =============================================================================
+//  control/estimated_leg — a measured-distance leg on the velocity estimate.
+//
+//  distance_leg.h integrates the camera's samples and nothing else. This one
+//  reads velocity_estimator's displacement every control tick, on both body
+//  axes: the commanded axis is driven to the goal, and the other is held where
+//  it started, so a surge leg does not slide.
+//
+//  It ends in one of two ways. REACHED: inside the tolerance and slow, for long
+//  enough. LOST_VELOCITY: the distance covered is no longer known well enough,
+//  by the estimator's own variance and not by a fixed age. It never reports
+//  REACHED on a position it cannot stand behind.
+// =============================================================================
+#include "control/velocity_estimator.h"
+#include <cmath>
+#include <cstdint>
+
+namespace estimated_leg {
+
+struct Limits {
+    float tolerance_m    = 0.01f;   // REACHED inside this...
+    float settle_speed   = 0.03f;   // ...below this speed...
+    float settle_s       = 0.40f;   // ...for this long
+    float blind_after_s  = 0.25f;   // no sample for this long counts as blind
+    float sigma_budget_m = 0.05f;   // how uncertain the distance covered may become
+    // The loops, in physical units so they mean the same on any hull whose
+    // thrust model is known: the demand is the wanted acceleration divided by
+    // the acceleration a full demand gives.
+    float velocity_rad_s = 4.0f;    // speed loop: m/s^2 asked per m/s of speed error
+    float integral_per_s = 0.5f;    // and its integral, as a fraction of that per second
+    float position_per_s = 1.2f;    // approach: m/s asked per metre left, near the goal
+    float decel          = 0.25f;   // m/s^2: the deceleration the approach plans for
+    float fallback_gain  = 0.6f;    // demand per m/s^2 when the thrust model is unknown
+};
+
+class Controller {
+public:
+    enum class Status { RUNNING, REACHED, LOST_VELOCITY };
+
+    void configure(const Limits& l) { lim_ = l; }
+
+    // Refused unless the estimator has a camera sample to start from.
+    bool start(float metres, float cap_mps, bool sway,
+               velocity_estimator::Estimator& est) {
+        if (!std::isfinite(metres) || !(cap_mps > 0.0f)) return false;
+        if (est.blindSeconds() > lim_.blind_after_s) return false;
+        est.zeroDisplacement();
+        goal_ = metres; cap_ = cap_mps; sway_ = sway;
+        position_ = 0; cross_ = 0; integral_ = 0; cross_integral_ = 0; settled_s_ = 0;
+        sigma_m_ = 0; blind_travel_m_ = 0;
+        return true;
+    }
+
+    // One control tick. `demand_along` drives the commanded axis, `demand_cross`
+    // the other; both are zero on any status but RUNNING.
+    Status update(const velocity_estimator::Estimator& est, float dt, float output_cap,
+                  float& demand_along, float& demand_cross) {
+        demand_along = 0; demand_cross = 0;
+        if (!(dt > 0.0f)) return Status::RUNNING;
+        const float va = sway_ ? est.vy() : est.vx();
+        const float vc = sway_ ? est.vx() : est.vy();
+        position_ = est.displacement(sway_);
+        cross_    = est.displacement(!sway_);
+        sigma_m_  = est.displacementSigma(sway_);
+
+        const bool blind = est.blindSeconds() > lim_.blind_after_s;
+        if (blind) blind_travel_m_ += std::fabs(va) * dt;
+        // Held velocity with nothing behind it, or a distance no longer known.
+        if ((blind && est.source() == velocity_estimator::Estimator::SOURCE_NONE) ||
+            sigma_m_ > lim_.sigma_budget_m) {
+            return Status::LOST_VELOCITY;
+        }
+
+        const float error = remaining();
+        const float magnitude = std::fabs(error);
+        if (magnitude < lim_.tolerance_m && std::fabs(va) < lim_.settle_speed) {
+            settled_s_ += dt;
+            if (settled_s_ >= lim_.settle_s) return Status::REACHED;
+        } else {
+            settled_s_ = 0;
+        }
+
+        // The approach: no faster than the cap, than a deceleration it can make,
+        // or than the last metres allow.
+        const float speed = std::fmin(cap_, std::fmin(lim_.position_per_s * magnitude,
+                                                      std::sqrt(2.0f * lim_.decel * magnitude)));
+        const float reference = std::copysign(speed, error);
+        const float velocity_error = reference - va;
+        const float raw = est.holdingDemand(sway_, reference)
+                        + perAccel(est, sway_) * lim_.velocity_rad_s
+                          * (velocity_error + lim_.integral_per_s * integral_);
+        if (std::fabs(raw) < output_cap) integral_ += velocity_error * dt;
+        demand_along = clamp(raw, output_cap);
+
+        // Across the leg: come back to the line it started on.
+        const float cross_reference = clamp(-lim_.position_per_s * cross_, cap_);
+        demand_cross = clamp(est.holdingDemand(!sway_, cross_reference)
+                             + perAccel(est, !sway_) * lim_.velocity_rad_s
+                               * (cross_reference - vc + lim_.integral_per_s * cross_integral_),
+                             output_cap);
+        if (std::fabs(demand_cross) < output_cap) cross_integral_ += (cross_reference - vc) * dt;
+        return Status::RUNNING;
+    }
+
+    float remaining() const { return goal_ - position_; }
+    float travelled() const { return position_; }
+    float crossTrack() const { return cross_; }
+    // How well the distance covered is known (1 sigma), and how much of it was
+    // covered with no camera sample.
+    float sigma() const { return sigma_m_; }
+    float blindTravel() const { return blind_travel_m_; }
+    bool sway() const { return sway_; }
+
+private:
+    // Demand per m/s^2 of wanted acceleration.
+    float perAccel(const velocity_estimator::Estimator& est, bool sway) const {
+        const float a = est.accelPerDemand(sway);
+        return a > 0.0f ? 1.0f / a : lim_.fallback_gain;
+    }
+
+    static float clamp(float v, float limit) {
+        return v > limit ? limit : (v < -limit ? -limit : v);
+    }
+
+    Limits lim_;
+    float goal_ = 0, cap_ = 0, position_ = 0, cross_ = 0, integral_ = 0, cross_integral_ = 0;
+    float settled_s_ = 0;
+    float sigma_m_ = 0, blind_travel_m_ = 0;
+    bool sway_ = false;
+};
+
+}  // namespace estimated_leg

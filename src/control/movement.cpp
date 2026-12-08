@@ -8,6 +8,12 @@
 #include <math.h>
 #ifdef SROT_DISTANCE_CONTROL
 #include "control/distance_leg.h"
+#ifdef SROT_DISTANCE_CONTROL
+// Not driving anything yet: the estimator-fed leg is compiled here so the board's
+// toolchain builds the same header test/native/ proves, ahead of DIST switching
+// to it (#124).
+#include "control/estimated_leg.h"
+#endif
 #endif
 
 namespace movement {

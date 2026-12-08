@@ -22,6 +22,7 @@
 #include "tasks/tasks.h"
 #include "comms/params.h"
 #include "control/mixer.h"
+#include "control/frames.h"
 #include "comms/mav_stream.h"
 #include "comms/mavlink_bridge.h"
 #include "comms/ui_log.h"
@@ -136,7 +137,7 @@ void setup() {
     const float frame_class = g_params.frame_class;
     if (frame_class == 0.0f) {
         mixer::selectFrame(0);
-    } else if (SROT_ENABLE_GEOMETRIC_FRAMES && (frame_class == 1.0f || frame_class == 2.0f)) {
+    } else if (SROT_ENABLE_GEOMETRIC_FRAMES && frames::selectable(frame_class)) {
         mixer::selectFrame(static_cast<int>(frame_class));
     } else {
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "Geometric frame unavailable - using legacy");

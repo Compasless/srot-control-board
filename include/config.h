@@ -558,7 +558,8 @@
 // FRAME_CLASS / ALLOC_PRIO — geometric thrust allocation (control/allocator).
 // 0 keeps the compiled +-1 vectored-8 matrix in mixer.cpp, bit for bit. That is the
 // default because it is what has flown; 1 is the mongla-5 hull, whose geometry is
-// measured and whose roll axis is unactuated. See src/control/frames.h.
+// measured and whose roll axis is unactuated; 3 is the final seven-thruster hull.
+// See src/control/frames.h.
 // The available tables describe historical and provisional geometry. Production
 // builds retain the qualified legacy allocation until a frame is commissioned.
 #ifndef SROT_ENABLE_GEOMETRIC_FRAMES
