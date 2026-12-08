@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include "comms/mav_commands.h"
+#include "comms/manual_axes.h"
 #include "tasks/tasks.h"
 #include "comms/command_inbox.h"
 #include "comms/mav_stream.h"
@@ -840,20 +841,20 @@ static void onManualControl(const mavlink_message_t& msg) {
     // mix resolves. The per-motor clamp downstream bounds the OUTPUT but not the
     // behaviour. ControlState documents these setpoints as -1..1; enforce it here, at the
     // one place they enter the vehicle.
-    const float x = constrain((float)mc.x, -1000.0f, 1000.0f);
-    const float y = constrain((float)mc.y, -1000.0f, 1000.0f);
-    const float z = constrain((float)mc.z,     0.0f, 1000.0f);   // 500 = neutral
-    const float r = constrain((float)mc.r, -1000.0f, 1000.0f);
     // Apply the joystick gain to the translational axes (JS_GAIN). This is the LIVE gain,
     // which the gain buttons step at runtime; JS_GAIN_DEFAULT is only the power-on value.
-    float gain = pilotGain();
+    // The mapping itself, including the pitch and roll extension axes, is manual_axes.h.
+    const manual_axes::Setpoints sp = manual_axes::fromManualControl(
+        mc.x, mc.y, mc.z, mc.r, mc.enabled_extensions, mc.s, mc.t, pilotGain());
     {
         StateLock lk(g_state.mtx_control);
         if (lk.ok()) {
-            g_state.control.sp_forward  = (x / 1000.0f) * gain;
-            g_state.control.sp_lateral  = (y / 1000.0f) * gain;
-            g_state.control.sp_throttle = ((z - 500.0f) / 500.0f) * gain;
-            g_state.control.sp_yaw      = (r / 1000.0f) * gain;
+            g_state.control.sp_forward  = sp.forward;
+            g_state.control.sp_lateral  = sp.lateral;
+            g_state.control.sp_throttle = sp.throttle;
+            g_state.control.sp_yaw      = sp.yaw;
+            g_state.control.sp_pitch    = sp.pitch;
+            g_state.control.sp_roll     = sp.roll;
             // Stamp AT RECEIPT so the flight loop can age these out. See sp_stamp_ms.
             g_state.control.sp_stamp_ms = s_received_ms;
         }
