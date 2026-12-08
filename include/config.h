@@ -77,6 +77,12 @@
 #define SROT_MOVE_CAP_TOKEN            1
 #define SROT_MOVE_MAX_STANDARD_WIRE    9
 #define SROT_MOVE_DIST_WIRE            10
+// Match Mongla's one-command envelope; these bounds are admission limits.
+#define SROT_MOVE_MAX_DURATION_S       600.0f
+#define SROT_MOVE_MAX_DEPTH_M          10.0f
+#define SROT_MOVE_MAX_TURN_DEG         360.0f
+#define SROT_MOVE_MAX_YAW_RATE_DPS     360.0f
+#define SROT_MOVE_MAX_STYLE_COUNT      150  // 600 s at the fixed 90 deg/s
 #ifdef SROT_DISTANCE_CONTROL
 #define SROT_DIST_MAX_M                20.0f
 #define SROT_DIST_MAX_SPEED_MPS        0.5f
