@@ -356,8 +356,12 @@ static void sendPowerStatus(const Snap& s) {
 }
 
 static void sendNamed(uint32_t t, const char* name, float v) {
+    // The pack copies all ten name bytes whatever the string's length. Pad here, so a
+    // shorter name is not read past its terminator and onto the wire.
+    char padded[MAVLINK_MSG_NAMED_VALUE_FLOAT_FIELD_NAME_LEN] = {};
+    strncpy(padded, name, sizeof(padded));
     mavlink_message_t m;
-    mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t, name, v);
+    mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t, padded, v);
     mav::tx(m);
 }
 

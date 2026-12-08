@@ -33,6 +33,7 @@ cases = {
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'channel_selectors': [],
     'flare_order': [],
+    'named_value': [],
 }
 failed = []
 for name, modules in cases.items():
@@ -98,6 +99,11 @@ for name, modules in cases.items():
                 start=source.index('        case '+begin+':')
                 chunks.append(source[start:source.index('        case '+end+':',start)])
             (Path(d)/'selector_cases.inc').write_text('\n'.join(chunks))
+        if name=='named_value':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('static void sendNamed(')
+            end=source.index('static bool trySendStatusText(',start)
+            (Path(d)/'send_named.inc').write_text(source[start:end])
         if name=='flare_order':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('        case MAV_CMD_SROT_FLARE_ORDER:')
