@@ -2,14 +2,13 @@
 #include <cstdint>
 #include <map>
 #include <string>
-#include <functional>
 // In-memory NVS boundary for calibration state-machine tests, not flash timing.
 class Preferences {
 public:
     inline static std::map<std::string,double> data;
     inline static unsigned begins = 0, writes = 0;
     inline static bool fail_open = false, fail_write = false;
-    inline static std::function<void()> on_begin;
+    inline static void (*on_begin)() = nullptr;
     bool begin(const char*,bool=false) {
         ++begins;
         if (on_begin) on_begin();
