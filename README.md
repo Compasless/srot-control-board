@@ -39,9 +39,13 @@ Part of the **SROT** control-board suite:
 
 | Repo | What it is |
 |---|---|
-| **srot-control-board** *(this repo)* | Hengla firmware: ESP32 flight controller, RP2350 thruster co-processor, 2nd board |
-| [srot-ground-station](https://github.com/RakibulIslam1/srot-ground-station) | Bondor desktop GCS + ESP32-C3 LoRa bridge |
-| [srot-esc-flasher](https://github.com/RakibulIslam1/srot-esc-flasher) | BLHeli 4-way interface — flash Bluejay onto the ESCs |
+| **srot-control-board** *(this repo)* | Hengla firmware: ESP32 flight controller, RP2350 thruster co-processor, legacy rotary 2nd board |
+| [srot_power_subsystem](https://github.com/Compasless/srot_power_subsystem) | ESP32-C3 Hall/MOSFET thruster power switch and calibrated ESP-NOW battery sender |
+| [srot-ground-station](https://github.com/Compasless/srot-ground-station) | Bondor desktop GCS + ESP32-C3 LoRa bridge |
+| [srot-esc-flasher](https://github.com/Compasless/srot-esc-flasher) | BLHeli 4-way bench programming interface |
+| [srot-esc-firmware](https://github.com/Compasless/srot-esc-firmware) | ESC firmware source and supported targets |
+| [srot-esc-configurator](https://github.com/Compasless/srot-esc-configurator) | Browser ESC configuration/programming UI |
+| [mongla_ws](https://github.com/fh1m/mongla_ws) | Independent ROS 2 companion: perception, missions and host safety gates |
 
 > **Flash Bluejay first.** Bidirectional DShot — and therefore every RPM-based feature here
 > (thruster-health detection, stall detect, thrust trim) — needs **Bluejay**, not stock
@@ -73,10 +77,20 @@ Uses [PlatformIO](https://platformio.org/). Pick the env in the VSCode status ba
 
 First Pico flash: hold **BOOTSEL** while plugging in USB (UF2 bootloader).
 
-The 2nd board is what makes the thruster-pack voltage visible to the flight controller — the
-ESP32's own ADC reads the *electronics* pack. Until it is flashed and broadcasting (and
-`ESPNOW_EN = 1` on the flight controller), the voltage feedforward and the low-thruster-battery
-failsafe have no data and stay inert.
+Thruster-pack voltage comes from a separate power board; this ESP32's own ADC
+reads the *electronics* pack. Use the dedicated
+[ESP32-C3 power subsystem](https://github.com/Compasless/srot_power_subsystem)
+for the installed A3144 Hall switch, or the legacy `second-board` environment
+for AS5600 rotary hardware. Do not operate both senders at once.
+
+Select `PM2_SRC=2` and `ESPNOW_EN=0` (auto) or `1` (force on); `-1` forces
+the radio off. The C3 emits the existing six-byte frame on channel 1 at 4 Hz,
+so no receiver wire change is needed. `PM2_VMULT=1.0` takes its calibrated
+volts as sent. Without a valid measurement the voltage feedforward and
+low-thruster-battery check have no data. The physical MOSFET cut remains
+local; Hengla's kill flag is indication, while Mongla adds its own arm gate.
+See the [power-board integration guide](https://github.com/Compasless/srot_power_subsystem/blob/main/docs/INTEGRATION.md)
+for `/mongla/thruster_pack`, `/mongla/safety`, Bondor/LoRa and freshness checks.
 
 > The ESP32 thruster backend is selectable in `include/config.h` (`THRUSTER_BACKEND`): `PICO`
 > (default — gives you RPM) or `RMT` (on-board DShot, no Pico, no RPM).
