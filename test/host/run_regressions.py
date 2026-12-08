@@ -211,8 +211,10 @@ for name, modules in cases.items():
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
         if name == 'authority_mongla7':
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
-        if name in ('motor_tune_mongla7', 'authority_mongla7'):
-            cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
+        # The selector is on by default. A fixture that is not a _mongla7 one tests
+        # the legacy matrix and links no allocator, so it says so.
+        geometric = name in ('motor_tune_mongla7', 'authority_mongla7')
+        cmd.insert(1, f'-DSROT_ENABLE_GEOMETRIC_FRAMES={1 if geometric else 0}')
         if name == 'movement_distance':
             cmd[-1] = str(HERE/'fixtures'/'movement.cpp')
             cmd.insert(1, '-DSROT_DISTANCE_CONTROL')

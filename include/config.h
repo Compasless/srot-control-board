@@ -569,16 +569,20 @@
 #define DEF_FRAME_REVERSE       0.0f
 
 // FRAME_CLASS / ALLOC_PRIO — geometric thrust allocation (control/allocator).
-// 0 keeps the compiled +-1 vectored-8 matrix in mixer.cpp, bit for bit. That is the
-// default because it is what has flown; 1 is the mongla-5 hull, whose geometry is
-// measured and whose roll axis is unactuated; 3 is the final seven-thruster hull.
-// See src/control/frames.h.
-// The available tables describe historical and provisional geometry. Production
-// builds retain the qualified legacy allocation until a frame is commissioned.
+// 0 keeps the compiled +-1 vectored-8 matrix in mixer.cpp, bit for bit: the old
+// eight-thruster vehicle. 1 is the mongla-5 hull, whose roll axis is unactuated.
+// 3 is the final seven-thruster hull, read from the CAD, and the default: the
+// vectored-8 matrix describes no thruster on that hull, so on it class 0 is wrong
+// on every axis, where class 3 has the right geometry and leaves only the output
+// order and the per-motor signs to check on the vehicle (frames.h, the cautions
+// above MONGLA7_T). A board that already stores FRAME_CLASS keeps what it stores;
+// the old vehicle sets 0. See src/control/frames.h.
+// The selector is compiled into every build. -DSROT_ENABLE_GEOMETRIC_FRAMES=0
+// builds without it, and then every stored class flies the legacy matrix.
 #ifndef SROT_ENABLE_GEOMETRIC_FRAMES
-#define SROT_ENABLE_GEOMETRIC_FRAMES 0
+#define SROT_ENABLE_GEOMETRIC_FRAMES 1
 #endif
-#define DEF_FRAME_CLASS         0.0f
+#define DEF_FRAME_CLASS         3.0f
 #define DEF_ALLOC_PRIO          0.0f
 
 #define DEF_MAG_FIELD_MIN       8.0f        // uT — below this the sensor is dead/shielded
