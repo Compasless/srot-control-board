@@ -58,6 +58,7 @@ enum class PatternStep : uint8_t {
     TASK,              // Step 3: perform the target maneuver
     RETURN,            // Step 4: return to previous depth + attitude
     DONE,
+    FAILED,
 };
 
 // Calibration routines (ArduSub-equivalent set).
