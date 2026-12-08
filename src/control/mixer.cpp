@@ -102,7 +102,7 @@ int activeFrameClass() { return 0; }
 
 void mix(float roll, float pitch, float yaw,
          float throttle, float forward, float lateral,
-         float out[NUM_THRUSTERS]) {
+         float out[NUM_THRUSTERS], Authority* delivered) {
 #if SROT_ENABLE_GEOMETRIC_FRAMES
     if (s_frame_class != 0) {
         // Geometric allocation. The six demands arrive in the same -1..1 form and the
@@ -119,9 +119,16 @@ void mix(float roll, float pitch, float yaw,
         float u[ALLOC_MAX_THRUSTERS];
         const int prio = (g_params.alloc_prio >= 0.5f) ? allocator::PRIO_ATTITUDE
                                                        : allocator::PRIO_UNIFORM;
-        allocator::allocate(d, prio, u);
+        const allocator::Result res = allocator::allocate(d, prio, u);
         for (int m = 0; m < NUM_THRUSTERS; ++m)
             out[m] = (m < allocator::thrusterCount()) ? u[m] : 0.0f;
+        if (delivered) {
+            // The allocator scales attitude and translation as two groups.
+            const float att = res.ok ? res.scale_attitude    : 1.0f;
+            const float tra = res.ok ? res.scale_translation : 1.0f;
+            delivered->roll = att; delivered->pitch = att; delivered->yaw = att;
+            delivered->heave = tra;
+        }
         return;
     }
 #endif
@@ -148,6 +155,26 @@ void mix(float roll, float pitch, float yaw,
         int g = (m < N_HORIZ) ? 0 : 1;
         if (maxabs[g] > 1.0f) out[m] /= maxabs[g];
     }
+    if (delivered) {
+        // Group 0 carries yaw (with surge and sway); group 1 carries roll, pitch, heave.
+        delivered->yaw   = 1.0f / maxabs[0];
+        delivered->roll  = delivered->pitch = delivered->heave = 1.0f / maxabs[1];
+    }
+}
+
+// Written by the flight loop, taken by the telemetry task. Two floats, each read and
+// written whole on this CPU; a sample lost to the reset race costs one diagnostic point.
+static volatile float s_worst_yaw = 1.0f, s_worst_vertical = 1.0f;
+
+void noteFlightAuthority(const Authority& a) {
+    const float v = min(a.roll, min(a.pitch, a.heave));
+    if (a.yaw < s_worst_yaw)      s_worst_yaw = a.yaw;
+    if (v     < s_worst_vertical) s_worst_vertical = v;
+}
+
+void takeWorstAuthority(float& yaw, float& vertical) {
+    yaw = s_worst_yaw;           s_worst_yaw = 1.0f;
+    vertical = s_worst_vertical; s_worst_vertical = 1.0f;
 }
 
 // --- thruster-battery voltage feedforward ------------------------------------

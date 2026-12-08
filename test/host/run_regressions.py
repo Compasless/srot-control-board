@@ -34,6 +34,7 @@ cases = {
     'channel_selectors': [],
     'flare_order': [],
     'named_value': [],
+    'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
 }
 failed = []
 for name, modules in cases.items():
@@ -77,6 +78,13 @@ for name, modules in cases.items():
             start=source.index('        {\n            bool now_active =')
             end=source.index('        vTaskDelayUntil(',start)
             (Path(d)/'move_publish.inc').write_text(source[start:end])
+        if name=='authority':
+            # The flight loop's own lines, so a loop that stops handing the mixer's
+            # answer back to the controllers fails here and not in the water.
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('            mixer::Authority delivered;')
+            end=source.index('            mixer::toDshot(norm',start)
+            (Path(d)/'flight_mix.inc').write_text(source[start:end])
         if name=='disarm':
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             (Path(d)/'loop_input.inc').write_text(source[source.index('struct LoopIn {'):source.index('static void readInputs')])

@@ -130,6 +130,12 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
     out_yaw   = constrain(s_rate_yaw.update(yr, gz, dt)   + g_params.rat_yaw_ff * yr, -1.0f, 1.0f);
 }
 
+void setAuthority(float roll, float pitch, float yaw) {
+    s_rate_roll.setAuthority(roll);
+    s_rate_pitch.setAuthority(pitch);
+    s_rate_yaw.setAuthority(yaw);
+}
+
 float rateIntegral(int axis) {
     switch (axis) {
         case 0:  return s_rate_roll.integral();

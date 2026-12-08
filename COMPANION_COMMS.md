@@ -437,6 +437,8 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `GAIN`     | live pilot gain 0.1..1.0 (joystick gain buttons change it)           |
 | `STUNT_PRG`| stunt / autotune / motor-tune progress 0..1                          |
 | `ATUNE`    | autotune active (1/0)                                                |
+| `MIX_SAT_H`| the least of the yaw demand the thrust allocation delivered since the last line: 1 = all of it, 0.667 = a third was scaled away because yaw shares its thrusters with surge and sway |
+| `MIX_SAT_V`| the same for the worst of roll, pitch and heave                       |
 
 ---
 
