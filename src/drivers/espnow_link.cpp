@@ -38,12 +38,17 @@ static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
 }
 
 bool begin() {
-    WiFi.mode(WIFI_STA);
+    // The delayed Arduino STA_START event reapplies this cached sleep setting.
+    WiFi.setSleep(false);
+    if (!WiFi.mode(WIFI_STA)) return false;
     // Pin to the 2nd board's channel (native call — the Arduino API can't force it).
-    esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
-    esp_wifi_set_ps(WIFI_PS_NONE);            // no power-save → reliable RX
+    if (esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK) return false;
+    if (esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK) return false;
     if (esp_now_init() != ESP_OK) return false;
-    esp_now_register_recv_cb(onRecv);
+    if (esp_now_register_recv_cb(onRecv) != ESP_OK) {
+        esp_now_deinit();
+        return false;
+    }
     return true;
 }
 

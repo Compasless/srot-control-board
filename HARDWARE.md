@@ -289,8 +289,9 @@ the compensation you tuned around switches itself off silently.
 
 ### Notes
 
-- Both boards must be on **`ESPNOW_CHANNEL` 1**, with WiFi power-save off (both do this natively;
-  the Arduino API cannot pin a channel without an AP association).
+- Both boards use **`ESPNOW_CHANNEL` 1** with WiFi power-save off. Each sets the
+  Arduino sleep preference before starting STA, then verifies the native channel
+  and power-save calls. This also keeps the delayed STA-start event awake.
 - The receiver registers a plain RX callback with **no peer**, so the sender broadcasts to
   `FF:FF:FF:FF:FF:FF`. No pairing or MAC configuration is needed.
 - `fail 0` on the 2nd board only means the MAC accepted the frame for transmission — broadcast is

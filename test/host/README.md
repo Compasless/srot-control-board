@@ -29,7 +29,7 @@ and may not compile against an older API.
 | dshot | Actual RMT driver: initial and repeated stop frames, valid bit timing/CRC, nonzero-to-stop and restart. |
 | mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |
 | second_board | Actual setup/loop: read faults, latched ON recovery, OFF-then-ON reset and unreadable boot under both output polarities. |
-| espnow | Actual decoder: packet shape, old/new reason semantics, unknown nonzero reason and link expiry. |
+| espnow | Actual startup and decoder. WiFi/channel/power-save/init/callback errors fail admission, callback failure cleans up, delayed STA startup retains disabled sleep, and kill reasons and link expiry stay observable. |
 | calibration_reports | Actual calibration/mixer/trim and complete report block: fast start/abort, lock/TX retry, partial FAIL, full SUCCESS and run-ID wrap. |
 | inbox | Actual inbox, dispatch block and params::set: bounded FIFO/full/expiry behavior and request arrival during an NVS transaction. |
 | persistence | Actual parameter save and comms-service blocks with the calibration module. Armed requests perform no NVS I/O, latest per-key intent survives live tuning, busy locks retain requests, reset supersedes queued values and attempted write failures are reported. |

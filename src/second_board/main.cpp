@@ -104,22 +104,30 @@ static void onDataSent(const uint8_t* mac, esp_now_send_status_t status) {
 }
 
 static bool espnowBegin() {
-    WiFi.mode(WIFI_STA);
+    // The delayed Arduino STA_START event reapplies this cached sleep setting.
+    WiFi.setSleep(false);
+    if (!WiFi.mode(WIFI_STA)) return false;
     // Force the channel natively — the Arduino WiFi API will not pin it without an AP
     // association, and ESP-NOW peers must be on the same channel to hear each other.
-    esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+    if (esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK) return false;
     // Power-save parks the radio between beacons and drops broadcast frames.
-    esp_wifi_set_ps(WIFI_PS_NONE);
+    if (esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK) return false;
 
     if (esp_now_init() != ESP_OK) return false;
-    esp_now_register_send_cb(onDataSent);
+    if (esp_now_register_send_cb(onDataSent) != ESP_OK) {
+        esp_now_deinit();
+        return false;
+    }
 
     esp_now_peer_info_t peer = {};
     memcpy(peer.peer_addr, BROADCAST, 6);
     peer.channel = ESPNOW_CHANNEL;
     peer.encrypt = false;
     // Broadcast needs an explicit peer entry even though it is not a real device.
-    if (esp_now_add_peer(&peer) != ESP_OK) return false;
+    if (esp_now_add_peer(&peer) != ESP_OK) {
+        esp_now_deinit();
+        return false;
+    }
     return true;
 }
 
