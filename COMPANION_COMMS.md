@@ -102,7 +102,9 @@ solution and a valid camera capture within 250 ms. The controller can predict
 through a short camera gap with fresh acceleration. It ends on attitude loss,
 an excessive tilt or heading departure, capture age reaching 400 ms, or an
 uncertain or excessive blind displacement. Settling requires recent camera
-evidence. Thrust-model coefficients remain disabled until measured on the
+evidence, low velocity on both axes, and cross-track error under 5 cm.
+The combined surge and sway demand is limited to the configured cruise
+authority. Thrust-model coefficients remain disabled until measured on the
 installed hull. Commission geometry, direction and the acceleration/flow signs
 with propulsion isolated before measured-motion trials.
 

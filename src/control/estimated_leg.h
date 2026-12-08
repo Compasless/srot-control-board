@@ -20,6 +20,7 @@ namespace estimated_leg {
 
 struct Limits {
     float tolerance_m    = 0.01f;   // REACHED inside this...
+    float cross_tolerance_m = 0.0f; // positive when cross-track settlement is required
     float settle_speed   = 0.03f;   // ...below this speed...
     float settle_s       = 0.40f;   // ...for this long
     float blind_after_s  = 0.25f;   // no sample for this long counts as blind
@@ -32,6 +33,7 @@ struct Limits {
     float position_per_s = 1.2f;    // approach: m/s asked per metre left, near the goal
     float decel          = 0.25f;   // m/s^2: the deceleration the approach plans for
     float fallback_gain  = 0.6f;    // demand per m/s^2 when the thrust model is unknown
+    bool combined_output_cap = false;
 };
 
 class Controller {
@@ -74,7 +76,10 @@ public:
 
         const float error = remaining();
         const float magnitude = std::fabs(error);
-        if (allow_settle && magnitude < lim_.tolerance_m && std::fabs(va) < lim_.settle_speed) {
+        const bool cross_settled = lim_.cross_tolerance_m <= 0.0f ||
+            (std::fabs(cross_) < lim_.cross_tolerance_m && std::fabs(vc) < lim_.settle_speed);
+        if (allow_settle && cross_settled && magnitude < lim_.tolerance_m &&
+            std::fabs(va) < lim_.settle_speed) {
             settled_s_ += dt;
             if (settled_s_ >= lim_.settle_s) return Status::REACHED;
         } else {
@@ -90,16 +95,25 @@ public:
         const float raw = est.holdingDemand(sway_, reference)
                         + perAccel(est, sway_) * lim_.velocity_rad_s
                           * (velocity_error + lim_.integral_per_s * integral_);
-        if (std::fabs(raw) < output_cap) integral_ += velocity_error * dt;
-        demand_along = clamp(raw, output_cap);
-
         // Across the leg: come back to the line it started on.
         const float cross_reference = clamp(-lim_.position_per_s * cross_, cap_);
-        demand_cross = clamp(est.holdingDemand(!sway_, cross_reference)
-                             + perAccel(est, !sway_) * lim_.velocity_rad_s
-                               * (cross_reference - vc + lim_.integral_per_s * cross_integral_),
-                             output_cap);
-        if (std::fabs(demand_cross) < output_cap) cross_integral_ += (cross_reference - vc) * dt;
+        const float cross_error = cross_reference - vc;
+        const float cross_raw = est.holdingDemand(!sway_, cross_reference)
+            + perAccel(est, !sway_) * lim_.velocity_rad_s
+              * (cross_error + lim_.integral_per_s * cross_integral_);
+        demand_along = clamp(raw, output_cap);
+        demand_cross = clamp(cross_raw, output_cap);
+        if (lim_.combined_output_cap) {
+            const float horizontal = std::hypot(raw, cross_raw);
+            if (horizontal >= output_cap && horizontal > 0.0f) {
+                const float scale = output_cap / horizontal;
+                demand_along = raw * scale;
+                demand_cross = cross_raw * scale;
+                return Status::RUNNING;
+            }
+        }
+        if (std::fabs(raw) < output_cap) integral_ += velocity_error * dt;
+        if (std::fabs(cross_raw) < output_cap) cross_integral_ += cross_error * dt;
         return Status::RUNNING;
     }
 

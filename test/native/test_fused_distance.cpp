@@ -40,5 +40,21 @@ int main() {
     gap.observePose(pose(800000));
     assert(gap.update(800000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
     assert(fwd == 0 && right == 0);
-    puts("Fused DIST admission, heading departure, sway and capture-age stop PASS");
+
+    velocity_estimator::Estimator estimate;
+    estimate.reset(500000, 0, 0.25f);
+    assert(estimate.correct(500000, 0, .25f, .0001f, .0001f));
+    estimated_leg::Limits limits;
+    limits.cross_tolerance_m = 0.05f;
+    limits.combined_output_cap = true;
+    estimated_leg::Controller control;
+    control.configure(limits);
+    assert(control.start(.005f, .2f, false, estimate));
+    for (uint64_t now = 502000; now <= 950000; now += 2000) {
+        estimate.predict(now, false, 0, 0, 0, 0, 0);
+        if (now % 20000 == 0) assert(estimate.correct(now, 0, .25f, .0001f, .0001f));
+        assert(control.update(estimate, .002f, .2f, fwd, right) == Status::RUNNING);
+        assert(std::hypot(fwd, right) <= .20001f);
+    }
+    puts("Fused DIST admission, heading departure, sway, cross settling and capture age PASS");
 }

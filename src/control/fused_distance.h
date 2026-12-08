@@ -47,6 +47,10 @@ public:
         if (!estimator_.correct(sample.capture_us, vx, vy, vx_variance, vy_variance)) return false;
         last_capture_us_ = sample.capture_us;
         estimator_.predict(now, false, 0, 0, 0, 0, 0);
+        estimated_leg::Limits limits;
+        limits.cross_tolerance_m = 0.05f;
+        limits.combined_output_cap = true;
+        controller_.configure(limits);
         return controller_.start(metres, speed, sway, estimator_);
     }
 
