@@ -74,6 +74,18 @@ struct Scenario {
     float camera_sigma = 0.02f;                // m/s per 10 Hz sample
     uint32_t latency_us = 80000;               // capture to arrival
     uint32_t seed = 1;
+    // A camera that measures what it actually measures: the displacement of the
+    // floor between two frames, off by `interval_sigma_m` each time, every
+    // `period_us`, and reading every distance `scale` times too long (its height
+    // above the floor is wrong by that factor). Sent as that displacement over its
+    // interval, stamped at the interval's middle (stamping its end or its start
+    // instead moves no result here by more than 0.3 mm: a leg ends at rest, so what
+    // a late stamp costs while speeding up it returns while slowing). Off (0) is the
+    // velocity sensor above.
+    float interval_sigma_m = 0.0f;
+    uint32_t period_us = CAMERA_PERIOD_US;
+    float scale = 1.0f;
+    float tolerance_m = 0.01f;                 // where the leg calls itself there
 };
 
 struct Outcome {
@@ -96,10 +108,15 @@ Outcome fly(const Scenario& sc) {
     velocity_estimator::Estimator est;
     est.configure(cfg);
     estimated_leg::Controller leg;
+    { estimated_leg::Limits lim; lim.tolerance_m = sc.tolerance_m; leg.configure(lim); }
 
     // The camera's samples are held until their latency has passed.
     struct Pending { uint64_t capture, arrive; float vx, vy; bool used; };
-    Pending queue[8] = {};
+    Pending queue[16] = {};
+    const bool interval = sc.interval_sigma_m > 0.0f;
+    const float period_s = sc.period_us * 1e-6f;
+    const float sample_sigma = interval ? sc.interval_sigma_m / period_s : sc.camera_sigma;
+    float last_x = 0, last_y = 0;              // where the floor was at the last frame
     int qn = 0;
 
     uint64_t now = 1000000;
@@ -126,8 +143,16 @@ Outcome fly(const Scenario& sc) {
         const bool dropped = sc.drop_from_s >= 0 && t - t0 >= sc.drop_from_s &&
                              t - t0 < sc.drop_from_s + sc.drop_for_s;
         if (now >= next_capture) {
-            next_capture += CAMERA_PERIOD_US;
-            if (!dropped && qn < 8) {
+            next_capture += sc.period_us;
+            if (interval) {
+                // Truth travelled since the last frame, as the camera scales it.
+                const float mx = sc.scale * (x.pos - last_x) + sc.interval_sigma_m * rng.normal();
+                const float my = sc.scale * (y.pos - last_y) + sc.interval_sigma_m * rng.normal();
+                last_x = x.pos; last_y = y.pos;
+                if (!dropped && qn < 16)
+                    queue[qn++] = Pending{now - sc.period_us / 2, now + sc.latency_us,
+                                          mx / period_s, my / period_s, false};
+            } else if (!dropped && qn < 16) {
                 queue[qn++] = Pending{now, now + sc.latency_us,
                                       x.v + sc.camera_sigma * rng.normal(),
                                       y.v + sc.camera_sigma * rng.normal(), false};
@@ -136,8 +161,7 @@ Outcome fly(const Scenario& sc) {
         for (int i = 0; i < qn; ++i) {
             if (!queue[i].used && now >= queue[i].arrive) {
                 est.correct(queue[i].capture, queue[i].vx, queue[i].vy,
-                            sc.camera_sigma * sc.camera_sigma,
-                            sc.camera_sigma * sc.camera_sigma);
+                            sample_sigma * sample_sigma, sample_sigma * sample_sigma);
                 queue[i].used = true;
             }
         }
@@ -145,7 +169,7 @@ Outcome fly(const Scenario& sc) {
 
         if (!started && t >= t0) {
             assert(leg.start(sc.goal, sc.cap, sc.sway, est));
-            x.pos = 0; y.pos = 0;
+            x.pos = 0; y.pos = 0; last_x = 0; last_y = 0;
             started = true;
         }
         if (!started) continue;
@@ -473,6 +497,72 @@ int main() {
         assert(blind.source() == velocity_estimator::Estimator::SOURCE_NONE && blind.vx() == 0.0f);
         estimated_leg::Controller leg;
         assert(!leg.start(1.0f, 0.3f, false, blind));
+    }
+
+    // --- The camera as measured, not as assumed (#124) ---------------------------
+    // Every bar above took the camera for a velocity sensor with 2 cm/s of white
+    // noise at 10 Hz. That figure was assumed. What the downward camera measures is
+    // the floor's displacement between two frames, and its own residual on the bench
+    // (0.57 to 0.62 px a point over 22 to 39 points, 1 mm a pixel at 0.7 m) puts one
+    // interval's error near 0.15 mm. Sent as that displacement over its interval, 20
+    // a second, the random part of a 1 m leg is then 0.15 mm * sqrt(intervals).
+    Scenario real; real.interval_sigma_m = 0.00015f; real.period_us = 50000;
+    const Stats r1 = survey(real);
+    show("1.00 m, camera as measured", r1);
+    const float intervals = (r1.seconds + 1.0f) * 20.0f;
+    const float random_floor = real.interval_sigma_m * std::sqrt(intervals);
+    std::printf("   0.15 mm an interval over %.0f intervals: %.1f mm\n", intervals, random_floor * 1000);
+    assert(r1.lost == 0);
+    assert(r1.worst_estimate_sigmas <= 4.0f && r1.worst_control <= 0.0101f);
+    // Written before the run: under 5 mm, or the claim that the random part is
+    // small is false. It is not held to the 1.8 mm above, because the filter refuses
+    // to believe any sample better than 1 cm/s (sample_var_floor).
+    assert(r1.rms_estimate <= 0.005f);
+    real.goal = 0.20f;
+    const Stats r2 = survey(real);
+    show("0.20 m, camera as measured", r2);
+    assert(r2.lost == 0 && r2.rms_estimate <= 0.003f);
+
+    // The same camera through today's link: one sample in two reaches the board.
+    Scenario thinned = real; thinned.goal = 1.0f; thinned.period_us = 100000;
+    const Stats r3 = survey(thinned);
+    show("1.00 m, as measured, 10 Hz", r3);
+    assert(r3.lost == 0 && r3.rms_estimate <= 0.005f);
+
+    // With the estimate this good the leg's own stopping tolerance is the largest
+    // term left: 10 mm of the 11 above. Asked to stop inside 3 mm it does, on every
+    // seed, and takes about as long.
+    Scenario tight = real; tight.goal = 1.0f; tight.period_us = 50000; tight.tolerance_m = 0.003f;
+    const Stats r4 = survey(tight);
+    show("1.00 m, as measured, stop in 3 mm", r4);
+    std::printf("   peak %.1f mm\n", r4.peak * 1000);
+    assert(r4.lost == 0 && r4.worst_total <= 0.008f && r4.peak <= 1.010f);
+    tight.goal = 0.20f;
+    const Stats r5 = survey(tight);
+    show("0.20 m, as measured, stop in 3 mm", r5);
+    std::printf("   peak %.1f mm\n", r5.peak * 1000);
+    assert(r5.lost == 0 && r5.worst_total <= 0.008f && r5.peak <= 0.210f);
+
+    // What is left is the scale. The camera turns pixels into metres with its
+    // height above the floor, so a height 2 % out makes every distance 2 % out, and
+    // no filter on the board can see it: the leg stops 2 cm short of a metre and
+    // reports a metre. This is the budget, and it is paid with a better height
+    // (a tile of known size, or an altimeter: #79), not with a better estimator.
+    Scenario tall = real; tall.goal = 1.0f; tall.period_us = 50000; tall.scale = 1.02f;
+    {
+        double sum = 0; int n = 0;
+        for (uint32_t s = 1; s <= SEEDS; ++s) {
+            tall.seed = s;
+            const Outcome o = fly(tall);
+            assert(o.status == Status::REACHED);
+            sum += o.believed - o.along; ++n;
+            // And the filter does not know: its sigma stays the random part's.
+            assert(o.sigma < 0.010f);
+        }
+        const float bias = (float)(sum / n);
+        std::printf("1.00 m, height 2 %% out:             believed minus truth %.1f mm "
+                    "(2 %% of a metre is 20)\n", bias * 1000);
+        assert(std::fabs(bias - 0.0196f) <= 0.003f);
     }
 
     // --- The falsifier: today's leg in the same water ----------------------------
