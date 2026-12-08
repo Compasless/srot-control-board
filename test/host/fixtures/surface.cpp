@@ -48,6 +48,11 @@ int main() {
     step(in, latched);
     assert(in.armed && g_state.control.armed);
     ++host_millis;
+    g_state.mtx_control->fail_next = 1;
+    step(in, latched);
+    assert(!in.armed && g_state.control.armed);
+    in.armed = true;   // The next input copy still carries the shared armed state.
+    in.depth_ok = false;
     step(in, latched);
     assert(!in.armed && !g_state.control.armed);
     puts("surface: operator ascent stays armed until a leak latches and the shallow hold elapses");

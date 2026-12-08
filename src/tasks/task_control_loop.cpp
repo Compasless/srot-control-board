@@ -723,10 +723,12 @@ void Task_ControlLoop(void* pv) {
         // themselves after FS_SURFACE_HOLD_MS. Latch the failsafe at its source and
         // publish it for command admission. A confirmed disarm clears the latch.
         static uint32_t s_at_surface_since = 0;
+        static bool s_surface_disarm_pending = false;
         // An operator-selected ascent can become a failsafe ascent if a fault appears.
         if (!s_fs_surface) {
             // A new surfacing must observe its own full hold window.
             s_at_surface_since = 0;
+            s_surface_disarm_pending = false;
             bool fs = false;
             const char* fs_why = nullptr;
             // Kept in lockstep with fs_why: every branch that assigns fs_why also assigns
@@ -829,19 +831,24 @@ void Task_ControlLoop(void* pv) {
             // s_fs_surface gates the whole thing: a pilot who SELECTS SurfaceMode is not
             // failsafing and must keep their thrusters. Both latches are cleared on leaving
             // SURFACE, so every failsafe surfacing observes its own full hold window.
-            if (s_fs_surface && in.armed && in.depth_ok && in.depth < FS_SURFACE_DEPTH_M) {
+            if (!s_surface_disarm_pending && in.armed && in.depth_ok &&
+                in.depth < FS_SURFACE_DEPTH_M) {
                 uint32_t ns = millis();
                 if (s_at_surface_since == 0) s_at_surface_since = ns;
-                if (ns - s_at_surface_since >= FS_SURFACE_HOLD_MS) {
-                    s_at_surface_since = 0;
-                    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
-                    if (lk.ok()) g_state.control.armed = false;
-                    in.armed = false;
+                s_surface_disarm_pending = ns - s_at_surface_since >= FS_SURFACE_HOLD_MS;
+            } else if (!s_surface_disarm_pending) {
+                s_at_surface_since = 0;
+            }
+            if (s_surface_disarm_pending) {
+                // Keep outputs stopped until the shared disarm is committed, even
+                // if the mutex was busy or the pressure sample became stale.
+                in.armed = false;
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                if (lk.ok()) {
+                    g_state.control.armed = false;
                     mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL,
                                                 "Failsafe: surfaced - disarmed");
                 }
-            } else {
-                s_at_surface_since = 0;
             }
             // Already surfacing, so everything above is skipped and the debounce timer would
             // freeze at an already-expired value — leaving SURFACE with the pack still low
