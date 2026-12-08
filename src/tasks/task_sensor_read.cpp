@@ -252,6 +252,10 @@ void Task_SensorRead(void* pv) {
                     s.yaw = y;
                 }
                 s.lin_accel  = { imu.lin_x, imu.lin_y, imu.lin_z };
+#ifdef SROT_FUSED_DISTANCE
+                s.imu_attitude_stamp_ms = imu.attitude_stamp_ms;
+                s.imu_linear_stamp_ms = imu.linear_stamp_ms;
+#endif
                 s.gravity    = { imu.grav_x, imu.grav_y, imu.grav_z };
                 s.gyro       = { gx, gy, gz };
                 s.mag        = { imu.mag_x, imu.mag_y, imu.mag_z };

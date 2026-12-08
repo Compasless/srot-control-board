@@ -41,7 +41,12 @@ static MoveOutcome s_outcome = MoveOutcome::NONE;
 static float    s_yaw_lock = 0;
 static bool     s_yaw_lock_pending = false;
 #ifdef SROT_DISTANCE_CONTROL
+#ifdef SROT_FUSED_DISTANCE
+static fused_distance::Leg s_fused_leg;
+void setDistancePose(const fused_distance::Pose& pose) { s_fused_leg.observePose(pose); }
+#else
 static distance_leg::Controller s_distance;
+#endif
 static vision_speed_bench::Receiver s_velocity;
 static uint64_t s_velocity_now = 0;
 
@@ -117,8 +122,13 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
 
     switch (t) {
 #ifdef SROT_DISTANCE_CONTROL
-        case Type::DIST:
-            if (!s_distance.start(primary, speed, submode == 1, s_velocity_now, s_velocity)) {
+        case Type::DIST: {
+#ifdef SROT_FUSED_DISTANCE
+            const bool started = s_fused_leg.start(primary, speed, submode == 1, s_velocity_now, s_velocity);
+#else
+            const bool started = s_distance.start(primary, speed, submode == 1, s_velocity_now, s_velocity);
+#endif
+            if (!started) {
                 s_outcome = MoveOutcome::VELOCITY_LOST;
                 s_phase = PH_DONE;
                 return;
@@ -127,6 +137,7 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
             s_remain = s_span;
             s_phase = PH_CRUISE;
             return;
+        }
 #endif
         case Type::FWD:   s_uf = +1; break;
         case Type::BACK:  s_uf = -1; break;
@@ -250,6 +261,19 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         case PH_CRUISE: {
 #ifdef SROT_DISTANCE_CONTROL
             if (s_type == Type::DIST) {
+#ifdef SROT_FUSED_DISTANCE
+                const auto status = s_fused_leg.update(s_velocity_now, s_velocity, dt,
+                    constrain(g_params.move_cruise_max, 0.0f, 1.0f), d.fwd, d.lat);
+                s_remain = fabsf(s_fused_leg.remaining());
+                if (status != fused_distance::Leg::Status::RUNNING) {
+                    s_outcome = status == fused_distance::Leg::Status::REACHED
+                        ? MoveOutcome::REACHED : MoveOutcome::VELOCITY_LOST;
+                    s_phase = PH_DONE;
+                }
+                s_cur_speed = hypotf(d.fwd, d.lat);
+                s_uf = fabsf(d.fwd) >= fabsf(d.lat) ? copysignf(1.0f, d.fwd) : 0.0f;
+                s_ul = fabsf(d.fwd) < fabsf(d.lat) ? copysignf(1.0f, d.lat) : 0.0f;
+#else
                 float thrust = 0;
                 const auto result = s_distance.update(s_velocity_now, s_velocity, dt,
                                                        constrain(g_params.move_cruise_max, 0.0f, 1.0f),
@@ -266,6 +290,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
                 s_cur_speed = fabsf(thrust);
                 s_uf = s_distance.sway() ? 0.0f : copysignf(1.0f, thrust);
                 s_ul = s_distance.sway() ? copysignf(1.0f, thrust) : 0.0f;
+#endif
                 break;
             }
 #endif

@@ -55,7 +55,7 @@ public:
     // One control tick. `demand_along` drives the commanded axis, `demand_cross`
     // the other; both are zero on any status but RUNNING.
     Status update(const velocity_estimator::Estimator& est, float dt, float output_cap,
-                  float& demand_along, float& demand_cross) {
+                  float& demand_along, float& demand_cross, bool allow_settle = true) {
         demand_along = 0; demand_cross = 0;
         if (!(dt > 0.0f)) return Status::RUNNING;
         const float va = sway_ ? est.vy() : est.vx();
@@ -74,7 +74,7 @@ public:
 
         const float error = remaining();
         const float magnitude = std::fabs(error);
-        if (magnitude < lim_.tolerance_m && std::fabs(va) < lim_.settle_speed) {
+        if (allow_settle && magnitude < lim_.tolerance_m && std::fabs(va) < lim_.settle_speed) {
             settled_s_ += dt;
             if (settled_s_ >= lim_.settle_s) return Status::REACHED;
         } else {

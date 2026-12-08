@@ -20,6 +20,9 @@
 #include <Arduino.h>
 #include "config.h"
 #include "state_types.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "control/fused_distance.h"
+#endif
 
 namespace movement {
 
@@ -47,6 +50,9 @@ struct Demand {
 void enter(float cur_depth);
 #ifdef SROT_DISTANCE_CONTROL
 void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_us);
+#ifdef SROT_FUSED_DISTANCE
+void setDistancePose(const fused_distance::Pose& pose);
+#endif
 #endif
 
 // Start a command. `primary` = duration_s | degrees | depth_m | style-count; `speed` = 0..1

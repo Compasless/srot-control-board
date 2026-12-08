@@ -923,6 +923,9 @@ void update(uint32_t now) {
         if (now - last_distance_cap_ms >= 1000) {
             last_distance_cap_ms = now;
             sendNamed(now, distance_cap_name, 1.0f);
+#ifdef SROT_FUSED_DISTANCE
+            sendNamed(now, "FLOW_CAP", 1.0f);
+#endif
         }
 #endif
         // Live pilot gain — the gain buttons change this at runtime, so a joystick UI has

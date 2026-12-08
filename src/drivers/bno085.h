@@ -24,6 +24,10 @@ struct Sample {
     float mag_x = 0, mag_y = 0, mag_z = 0;   // uT
     uint8_t acc_accuracy = 0;                // 0..3 (from accel/rotation status)
     uint8_t gyro_accuracy = 0;
+#ifdef SROT_FUSED_DISTANCE
+    uint32_t attitude_stamp_ms = 0;
+    uint32_t linear_stamp_ms = 0;
+#endif
     uint8_t mag_accuracy = 0;
 };
 
