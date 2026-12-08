@@ -33,6 +33,7 @@ cases = {
     'move_token': ['comms/mavlink_bridge.cpp'],
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'surface': [],
+    'pattern': ['control/pattern.cpp', 'control/attitude_control.cpp', 'control/depth_control.cpp'],
     'channel_selectors': [],
     'flare_order': [],
     'named_value': [],
@@ -124,6 +125,14 @@ for name, modules in cases.items():
             start=source.index('        // --- Failsafes')
             end=source.index('        // --- In-flight IMU health:', start)
             (Path(d)/'surface.inc').write_text(source[start:end])
+        if name=='pattern':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            gate=source.index('static uint8_t manoeuvreDepthGate(')
+            gate_end=source.index('// Modes the GCS dropdown', gate)
+            (Path(d)/'pattern_admission.inc').write_text(source[gate:gate_end])
+            start=source.index('        case MAV_CMD_USER_1:')
+            end=source.index('        case MAV_CMD_USER_5:', start)
+            (Path(d)/'pattern_commands.inc').write_text(source[start:end])
         if name=='named_value':
             source=(root/'src/comms/mav_stream.cpp').read_text()
             start=source.index('static void sendNamed(')
