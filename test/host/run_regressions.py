@@ -32,6 +32,7 @@ cases = {
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'move_token': ['comms/mavlink_bridge.cpp'],
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
+    'surface': [],
     'channel_selectors': [],
     'flare_order': [],
     'named_value': [],
@@ -110,6 +111,11 @@ for name, modules in cases.items():
                 start=source.index('        case '+begin+':')
                 chunks.append(source[start:source.index('        case '+end+':',start)])
             (Path(d)/'selector_cases.inc').write_text('\n'.join(chunks))
+        if name=='surface':
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('        // --- Failsafes')
+            end=source.index('        // --- In-flight IMU health:', start)
+            (Path(d)/'surface.inc').write_text(source[start:end])
         if name=='named_value':
             source=(root/'src/comms/mav_stream.cpp').read_text()
             start=source.index('static void sendNamed(')

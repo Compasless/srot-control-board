@@ -31,9 +31,11 @@ int main() {
     for (float id: {-8.0f,-.1f,7.1f,8.0f}) rejected(MAV_CMD_DO_SET_RELAY,id);
     clean();
     float test[7] = {1, 0, 10, 1, 0, 0, 0};
-    g_state.control.mode = FlightMode::SURFACE;
-    assert(dispatch(MAV_CMD_DO_MOTOR_TEST, test) == MAV_RESULT_DENIED);
-    assert(!g_state.thrusters.test_override);
+    for (const auto mode : {FlightMode::SURFACE, FlightMode::AUTO, FlightMode::DEPTH_HOLD}) {
+        g_state.control.mode = mode;
+        assert(dispatch(MAV_CMD_DO_MOTOR_TEST, test) == MAV_RESULT_DENIED);
+        assert(!g_state.thrusters.test_override);
+    }
     g_state.control.mode = FlightMode::MANUAL;
     g_state.mtx_thrusters->fail_next = 1;
     assert(dispatch(MAV_CMD_DO_MOTOR_TEST, test) == MAV_RESULT_TEMPORARILY_REJECTED);

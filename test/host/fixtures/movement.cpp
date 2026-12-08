@@ -39,7 +39,9 @@ static int command(float p[7]) {
 static void publish(uint32_t prev_mv_seq, FlightMode mode = FlightMode::AUTO,
                     bool depth_ok = true, bool armed = true) {
     struct { FlightMode mode; bool depth_ok; } in{mode, depth_ok};
+    uint32_t preserve_auto_hold_seq = 0;
 #include "move_publish.inc"
+    if (preserve_auto_hold_seq) assert(preserve_auto_hold_seq == prev_mv_seq);
 }
 struct MoveInput {
     FlightMode mode=FlightMode::AUTO;
@@ -53,9 +55,11 @@ struct MoveInput {
 static void startNew(const MoveInput& in,uint32_t& prev_mv_seq) {
 #include "move_start.inc"
 }
-static movement::Demand tick(float depth,bool valid=true) {
+static movement::Demand tick(float depth, bool valid=true, float yaw=0, float yaw_rate=0,
+                             bool new_depth=true) {
     host_millis+=20; bool running=false; int16_t rpm[8]{};
-    return movement::update(0,0,0,0,0,0,depth,rpm,.02f,running,valid);
+    const uint32_t stamp = new_depth ? host_millis : host_millis - 200;
+    return movement::update(0,0,yaw,0,0,yaw_rate,depth,rpm,.02f,running,true,valid,stamp);
 }
 static mavlink_command_ack_t ack(size_t i=0) {
     assert(i<sent.size() && sent[i].msgid==MAVLINK_MSG_ID_COMMAND_ACK);
@@ -93,7 +97,13 @@ int main() {
     for (int i=0;i<20;++i) assert(isfinite(tick(NAN,false).depth_target));
     assert(movement::outcome()==MoveOutcome::TIMED_OUT);
     movement::enter(1); movement::start(movement::Type::DIVE,1.02f,0,0,0,2,0,1);
-    for (int i=0;i<20;++i) tick(1.02f);
+    tick(1.02f);
+    assert(movement::outcome()==MoveOutcome::NONE);
+    for (int i=0;i<15;++i) tick(0.91f + i * 0.015f);
+    assert(movement::outcome()==MoveOutcome::NONE);
+    for (int i=0;i<30;++i) tick(1.02f, true, 0, 0, false);
+    assert(movement::outcome()==MoveOutcome::NONE);
+    for (int i=0;i<28;++i) tick(1.02f);
     assert(movement::outcome()==MoveOutcome::REACHED);
     assert(movement::type()==movement::Type::NONE);
     // Completion survives a missed publication even if active was never published.
@@ -104,8 +114,11 @@ int main() {
 
     g_state.control.mv_seq=11;
     g_state.control.mv_done_seq=0;
+    g_state.control.sp_stamp_ms=100;
     publish(11);
     assert(g_state.control.mode==FlightMode::DEPTH_HOLD && mav_stream::handoffs==1);
+    assert(g_state.control.sp_stamp_ms==0 && g_state.control.pilot_resume_pending);
+    assert(g_state.control.pilot_resume_after_ms==host_millis);
     g_state.control.mode=FlightMode::AUTO;
     publish(11);
     assert(g_state.control.mode==FlightMode::AUTO && mav_stream::handoffs==1); // explicit re-entry
@@ -134,6 +147,17 @@ int main() {
     movement::enter(1); movement::start(movement::Type::TURN,90,30,0,0,.1f,0,1);
     for (int i=0;i<20;++i) tick(1);
     assert(movement::outcome()==MoveOutcome::TIMED_OUT);
+    movement::enter(1); movement::start(movement::Type::TURN,90,30,0,0,2,0,1);
+    for (int i=0;i<18;++i) {
+        const auto demand = tick(1, true, 1.57f, 1.0f);
+        assert(demand.yaw_lock_valid && movement::outcome()==MoveOutcome::NONE);
+    }
+    for (int i=0;i<15;++i) {
+        tick(1, true, 1.57f);
+        assert(movement::outcome()==MoveOutcome::NONE);
+    }
+    tick(1, true, 1.57f);
+    assert(movement::outcome()==MoveOutcome::REACHED);
     movement::enter(1); movement::start(movement::Type::DIVE,4,0,0,0,2,0,1);
     tick(1.1f); movement::cancel(1.1f,true);
     assert(movement::outcome()==MoveOutcome::CANCELLED);

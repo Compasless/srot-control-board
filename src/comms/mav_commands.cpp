@@ -538,7 +538,9 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             {
                 StateLock lk(g_state.mtx_control);
                 if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
-                if (g_state.control.failsafe_surface || g_state.control.mode == FlightMode::SURFACE)
+                if (g_state.control.failsafe_surface ||
+                    (g_state.control.mode != FlightMode::MANUAL &&
+                     g_state.control.mode != FlightMode::STABILIZE))
                     return MAV_RESULT_DENIED;
                 armed = g_state.control.armed;
             }
@@ -939,14 +941,20 @@ static void onManualControl(const mavlink_message_t& msg) {
     {
         StateLock lk(g_state.mtx_control);
         if (lk.ok()) {
-            g_state.control.sp_forward  = sp.forward;
-            g_state.control.sp_lateral  = sp.lateral;
-            g_state.control.sp_throttle = sp.throttle;
-            g_state.control.sp_yaw      = sp.yaw;
-            g_state.control.sp_pitch    = sp.pitch;
-            g_state.control.sp_roll     = sp.roll;
+            auto& control = g_state.control;
+            if (control.pilot_resume_pending) {
+                if (static_cast<int32_t>(s_received_ms - control.pilot_resume_after_ms) <= 0)
+                    return;
+                control.pilot_resume_pending = false;
+            }
+            control.sp_forward  = sp.forward;
+            control.sp_lateral  = sp.lateral;
+            control.sp_throttle = sp.throttle;
+            control.sp_yaw      = sp.yaw;
+            control.sp_pitch    = sp.pitch;
+            control.sp_roll     = sp.roll;
             // Stamp AT RECEIPT so the flight loop can age these out. See sp_stamp_ms.
-            g_state.control.sp_stamp_ms = s_received_ms;
+            control.sp_stamp_ms = s_received_ms;
         }
     }
 

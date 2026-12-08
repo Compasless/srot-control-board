@@ -163,6 +163,8 @@ struct ControlState {
     // translating and yawing on whatever the last packet happened to say.
     // 0 = never received. millis() AT RECEIPT, taken on Core 0.
     uint32_t    sp_stamp_ms = 0;
+    uint32_t    pilot_resume_after_ms = 0;
+    bool        pilot_resume_pending = false;
 
     // PID outputs fed into the mixer (torque/force demands)
     float       out_roll = 0, out_pitch = 0, out_yaw = 0;
