@@ -502,13 +502,20 @@ are spelled out rather than left to inference.
 | **Depth (internal)** | **Positive DOWN**, metres below the surface reference. 0 = surface. | `bar30.h` `depth_m`, `MS5837::getDepth()` |
 | **Heave / throttle sign** | **Positive = UP.** `throttle +1` maps to `−1` on the vertical motors, and a positive *motor* command pushes the vehicle *down* — two negatives. Getting this backwards is not hypothetical: the depth PID had it inverted until 2026-07-30, which made the **SURFACE failsafe drive the vehicle down**. See `AUDIT.md` R1 and the worked sign chain in `ALGORITHMS.md` §4. | `mixer.cpp`, `docs/THRUSTER_MAP.md` |
 | **Depth (on the wire)** | **`VFR_HUD.alt = −depth`** → *negative* underwater, because MAVLink `alt` is an **altitude**. 3 m deep reports `alt = −3.0`. | `mav_stream.cpp` |
-| **Depth setpoint** | `SROT_MOVE` DIVE `p2` is a **positive depth in metres**, not an altitude. Clamped at ≥ 0 — you cannot command above the surface. | `movement.cpp`, `depth_control.cpp` |
+| **Depth setpoint** | `SROT_MOVE` DIVE `p2` is a **positive depth in metres**, admitted within 0–10 m. | `mav_commands.cpp`, `movement.cpp` |
 | **Heave / throttle stick** | **Positive = UP = ascend = depth decreases.** `MANUAL_CONTROL.z` is 0..1000 with **500 = neutral**, so `z > 500` ascends. | `mav_commands.cpp` |
 | **Yaw** | **Radians, −π..+π**, +ve = **clockwise seen from above** (standard aerospace right-hand-down). | `ATTITUDE.yaw` |
 | **Yaw reference** | **RELATIVE by default** — arbitrary zero, drifts ~0.5–3 °/min. Absolute only when `MAG_YAW_REF = 1` (see PARAMETERS.md). Absolute `TURN` (`p4 = 1`) is only meaningful with it on. | `yaw_ref.cpp` |
 | **Roll / pitch** | Radians; +roll = starboard down, +pitch = nose up. `CAL_LVL_R/P` mounting trim is already subtracted. | `task_sensor_read.cpp` |
 | **Surge / sway** | `MANUAL_CONTROL.x` +ve = **forward**, `.y` +ve = **starboard** (right). Both ±1000. | `mav_commands.cpp` |
 | **RPM** | `ESC_STATUS.rpm` is **signed** — negative means the thruster is running in reverse. | `mav_stream.cpp` |
+
+The BNO relative game quaternion uses the same body basis as the gyro before
+Euler conversion, including at large and combined angles. Stored quaternions
+describe that normalized attitude before level trim and magnetic yaw alignment.
+`SCALED_IMU2` gravity is in the sensor frame under its existing wire convention.
+Recheck level calibration and installed axis signs after deploying the corrected
+mount transform. Parameter units and stored tuning values survive this update.
 
 ### Heading during moves — what the board guarantees
 

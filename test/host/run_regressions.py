@@ -21,6 +21,7 @@ parser.add_argument('--case', action='append')
 args = parser.parse_args()
 root = args.source.resolve()
 cases = {
+    'attitude_frame': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],
@@ -46,6 +47,10 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
+        if name=='attitude_frame':
+            source=(root/'src/drivers/bno085.cpp').read_text()
+            start=source.index('static bool decodeAttitude(')
+            (Path(d)/'attitude_decode.inc').write_text(source[start:source.index('bool begin()',start)])
         if name=='calibration_reports':
             commands=(root/'src/comms/mav_commands.cpp').read_text()
             base=commands.index('static uint8_t disarmedGate(')

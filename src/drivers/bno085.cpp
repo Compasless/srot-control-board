@@ -108,17 +108,26 @@ static bool enableReportsChecked() {
     return ok;
 }
 
-// Quaternion → euler (radians). Same axis convention as the example, minus its
-// RAD_TO_DEG scaling so we store radians for MAVLink ATTITUDE.
-static void quatToEuler(float qr, float qi, float qj, float qk,
-                        float& roll, float& pitch, float& yaw) {
-    float sqr = sq(qr), sqi = sq(qi), sqj = sq(qj), sqk = sq(qk);
-    yaw   = atan2f(2.0f * (qi * qj + qk * qr), (sqi - sqj - sqk + sqr));
-    // Clamp the asinf argument: float rounding on a near-unit quaternion can push it
-    // just past ±1 → NaN pitch that would propagate through the whole control loop.
+// Express the relative game attitude in the same basis as the body gyro.
+static bool decodeAttitude(float qr, float qi, float qj, float qk, Sample& out) {
+    const float norm2 = qr * qr + qi * qi + qj * qj + qk * qk;
+    if (!isfinite(norm2) || norm2 <= 0.0f) return false;
+    const float inverse_norm = 1.0f / sqrtf(norm2);
+    qr *= inverse_norm; qi *= inverse_norm; qj *= inverse_norm; qk *= inverse_norm;
+#if BNO_SWAP_ROLL_PITCH
+    // Conjugation by the mount rotation maps (x,y,z) to (y,x,-z).
+    const float sensor_x = qi;
+    qi = qj;
+    qj = sensor_x;
+    qk = -qk;
+#endif
+    const float sqr = qr * qr, sqi = qi * qi, sqj = qj * qj, sqk = qk * qk;
     float sarg = -2.0f * (qi * qk - qj * qr) / (sqi + sqj + sqk + sqr);
-    pitch = asinf(constrain(sarg, -1.0f, 1.0f));
-    roll  = atan2f(2.0f * (qj * qk + qi * qr), (-sqi - sqj + sqk + sqr));
+    out.roll = atan2f(2.0f * (qj * qk + qi * qr), (-sqi - sqj + sqk + sqr));
+    out.pitch = asinf(constrain(sarg, -1.0f, 1.0f));
+    out.yaw = atan2f(2.0f * (qi * qj + qk * qr), (sqi - sqj - sqk + sqr));
+    out.qw = qr; out.qx = qi; out.qy = qj; out.qz = qk;
+    return true;
 }
 
 bool begin() {
@@ -269,38 +278,10 @@ bool poll(Sample& out) {
                 // During post-reset recovery, drop the sample and KEEP the last
                 // good attitude in `out` (don't overwrite with identity/0°).
                 if (in_recovery) break;
-                out.qw = s_val.un.gameRotationVector.real;
-                out.qx = s_val.un.gameRotationVector.i;
-                out.qy = s_val.un.gameRotationVector.j;
-                out.qz = s_val.un.gameRotationVector.k;
-                quatToEuler(out.qw, out.qx, out.qy, out.qz,
-                            out.roll, out.pitch, out.yaw);
-#if BNO_SWAP_ROLL_PITCH
-                // Swap roll/pitch, then NEGATE YAW. The negation is not cosmetic and must
-                // not be dropped: exchanging two axes of a right-handed frame is a
-                // REFLECTION (determinant -1), not a rotation, and it leaves the frame
-                // LEFT-handed. Roll and pitch survive that -- they are merely exchanged,
-                // which is why they read correctly and why a roll/pitch bench check passes.
-                // Yaw does not: a rotation from +x toward +y is positive yaw before the swap
-                // and negative after it, so the yaw SENSE silently inverts while its numeric
-                // value looks fine.
-                //
-                // MEASURED IN WATER 2026-08-07: turning the vehicle right made the reported
-                // yaw DECREASE. Open-loop MANUAL yaw felt correct, so the fault hid there;
-                // STABILIZE and DEPTH_HOLD close the yaw loop, drove the error the wrong way
-                // and span the hull. Roll and pitch closed fine throughout -- the yaw-only
-                // signature is exactly what an improper transform produces.
-                //
-                // Negating z restores a proper rotation: (det -1) x (det -1) = +1, i.e.
-                // (x,y,z) -> (y,x,-z) is a genuine 180 deg rotation about the x=y axis.
-                { float t = out.roll; out.roll = out.pitch; out.pitch = t; }
-                out.yaw = -out.yaw;
-                // quatToEuler already returns (-PI, PI]; negation keeps it in range except
-                // for exactly -PI, which would land on +PI. Re-wrap so downstream 0..360
-                // conversion and yaw_ref's wrapPi never see an out-of-range value.
-                while (out.yaw >  (float)M_PI) out.yaw -= 2.0f * (float)M_PI;
-                while (out.yaw < -(float)M_PI) out.yaw += 2.0f * (float)M_PI;
-#endif
+                if (!decodeAttitude(s_val.un.gameRotationVector.real,
+                                    s_val.un.gameRotationVector.i,
+                                    s_val.un.gameRotationVector.j,
+                                    s_val.un.gameRotationVector.k, out)) break;
                 // Accel accuracy is taken from the rotation-vector status now that
                 // the raw ACCELEROMETER report is disabled.
                 out.acc_accuracy = s_val.status & 0x03;
