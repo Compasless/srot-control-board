@@ -205,14 +205,20 @@ int16_t oneToDshot(float norm, int8_t dir) {
 
     // Linearize the thrust demand, then lift it into [SPIN_MIN, 1] so the smallest
     // command crosses the prop deadband instead of doing nothing then lurching.
-    float spin_min = constrain(g_params.mot_spin_min, 0.0f, 0.9f);
-    float expo = g_params.mot_thst_expo;
     // Throttle commands volts, not thrust, so the duty is divided by the pack's
     // fraction of full: the motor sees the same voltage, and makes the same thrust,
     // as the pack drains (thrust_curve.h). With no usable pack voltage batteryScale()
     // is 0 and the curve alone decides.
-    const float thr = thrust_curve::dutyFor(t, expo, batteryScale());
-    float shaped = constrain(spin_min + (1.0f - spin_min) * thr, 0.0f, 1.0f);
+    const float spin_min = constrain(g_params.mot_spin_min, 0.0f, 0.9f);
+    const float thr = thrust_curve::dutyFor(t, g_params.mot_thst_expo, batteryScale());
+    const float shaped = constrain(spin_min + (1.0f - spin_min) * thr, 0.0f, 1.0f);
+    return dutyToDshot(n >= 0.0f ? shaped : -shaped);
+}
+
+int16_t dutyToDshot(float duty) {
+    if (!isfinite(duty) || duty == 0.0f) return 1048;
+    duty = constrain(duty, -1.0f, 1.0f);
+    const float shaped = fabsf(duty);
 
     // BOTH DShot 3D bands run low->high WITHIN themselves: forward 1049 (min) .. 2047
     // (max), reverse 48 (min) .. 1047 (max). The reverse band is NOT mirrored around the
@@ -220,7 +226,7 @@ int16_t oneToDshot(float norm, int8_t dir) {
     // reverse demand ~90% reverse and full demand a dead stop, which reads as a violent
     // judder that never spins up. Keep both branches in the same "band-min + magnitude"
     // shape so they can't drift apart again.
-    if (n >= 0.0f) {
+    if (duty >= 0.0f) {
         return (int16_t)(1049.0f + shaped * (2047.0f - 1049.0f));   // forward: 1049..2047
     } else {
         return (int16_t)(48.0f + shaped * (1047.0f - 48.0f));       // reverse: 48..1047

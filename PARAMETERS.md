@@ -137,7 +137,7 @@ Outer angle loop: `error × ATC_ANG_*_P → desired rate`. Inner rate loop:
 | `ST_DEPTH_DELTA` | 2.0 | Safety: depth runaway (m from tune start) that auto-disarms. |
 | `ST_RPM_MAX` | 4500 | Safety: over-speed (rpm) that auto-disarms (MOTOR_TUNE). |
 | `MTUNE_EN` | 0 | Must be 1 to allow MOTOR_TUNE (spins thrusters — run in water). |
-| `RPM_KP` / `RPM_KI` | 0.6 / 0.02 | Pico per-motor RPM PI gains (MOTOR_TUNE writes them). |
+| `RPM_KP` / `RPM_KI` | 0.6 / 0.02 | Pico per-motor RPM PI gains. KI is an integral step per 500 µs cycle. MOTOR_TUNE converts its per-second estimate to this unit. |
 | `RPM_FF_A` | 0.00025 | Feedforward slope (norm-throttle per rpm ≈ 1/RPM_MAX). |
 | `RPM_IDLE` | 0 | Dynamic-idle target rpm (min rotation; 0 = stop when centred). |
 | `RPM_MAX` | 4000 | \|rpm\| that maps to full throttle. |

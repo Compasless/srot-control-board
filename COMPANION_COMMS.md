@@ -517,6 +517,22 @@ describe that normalized attitude before level trim and magnetic yaw alignment.
 Recheck level calibration and installed axis signs after deploying the corrected
 mount transform. Parameter units and stored tuning values survive this update.
 
+### Motor-tune measurements
+
+MOTOR_TUNE characterizes ESC duty directly on the selected frame's installed
+outputs. Spin-up uses 0.005 duty steps every 150 ms and holds the first spinning
+level during confirmation. Spin, feedforward and PI results have separate valid
+sample counts. A failed phase retains that parameter's previous value. Its
+STATUSTEXT reports the measured counts, with WARNING for partial results.
+Each active motor requires a decoded eRPM sample within 50 ms. Missing or stale
+RPM stops the tune with zero duty, requests disarm and reports
+`Disarmed: motor tune RPM data lost`. An interrupted run applies no accumulated
+measurements.
+`RPM_KI` uses the existing per-output-cycle unit at the Pico's 500 µs cadence.
+Existing saved values survive, and a new measurement is required to replace an
+earlier inflated spin floor or integral gain. Dynamic idle is controlled by the
+operator's `RPM_IDLE` setting.
+
 ### Heading during moves — what the board guarantees
 
 In every stabilized mode (`STABILIZE`, `DEPTH_HOLD`, `AUTO`) the board **holds heading

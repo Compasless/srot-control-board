@@ -22,6 +22,9 @@ args = parser.parse_args()
 root = args.source.resolve()
 cases = {
     'attitude_frame': [],
+    'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
+    'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
+    'rpm_freshness': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],
@@ -47,6 +50,18 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
+        if name=='rpm_freshness':
+            source=(root/'src/drivers/thruster_link.cpp').read_text()
+            start=source.index('bool poll(')
+            (Path(d)/'rpm_poll.inc').write_text(source[start:source.index('bool linkOk()',start)])
+            source=(root/'src/tasks/task_dshot_rmt.cpp').read_text()
+            start=source.index('                if (fresh) {')
+            end=source.index('                g_state.thrusters.link_ok',start)
+            (Path(d)/'rpm_publish.inc').write_text(source[start:end])
+        if name in ('motor_tune', 'motor_tune_mongla7'):
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('            if (armed && am >= 0 && am < NUM_THRUSTERS)')
+            (Path(d)/'motor_tune_output.inc').write_text(source[start:source.index('\n',start)])
         if name=='attitude_frame':
             source=(root/'src/drivers/bno085.cpp').read_text()
             start=source.index('static bool decodeAttitude(')
@@ -157,6 +172,10 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
+        if name in ('motor_tune', 'motor_tune_mongla7'):
+            cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
+        if name == 'motor_tune_mongla7':
+            cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
         if name == 'movement_distance':
             cmd[-1] = str(HERE/'fixtures'/'movement.cpp')
             cmd.insert(1, '-DSROT_DISTANCE_CONTROL')
