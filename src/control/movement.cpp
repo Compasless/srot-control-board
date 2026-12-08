@@ -34,6 +34,17 @@ static float    s_target_yaw = 0;               // rad (absolute turn goal)
 // exactly where they mattered. `s_span` is the distance to cover latched at start; `s_remain`
 // is refreshed by update() from the same error the completion test already computes.
 static float    s_span = 0, s_remain = 0;
+static constexpr uint32_t SETTLE_MS = 300;
+static constexpr uint32_t DEPTH_RATE_WINDOW_MS = 100;
+static constexpr uint32_t DEPTH_SETTLE_SAMPLE_AGE_MS = 100;
+static constexpr float TURN_ERROR_RAD = 0.03f;
+static constexpr float TURN_SETTLE_RATE_RAD_S = 0.0873f;  // 5 deg/s
+static constexpr float DIVE_ERROR_M = 0.15f;
+static constexpr float DIVE_SETTLE_RATE_M_S = 0.08f;
+static bool     s_settling = false;
+static uint32_t s_settle_since = 0;
+static uint32_t s_depth_rate_base_ms = 0, s_depth_rate_stamp_ms = 0;
+static float    s_depth_rate_base_m = 0, s_depth_rate_m_s = 0;
 static float    s_depth_ramp = 0, s_depth_goal = 0;   // smoothed / commanded depth setpoint
 static bool     s_running = false;
 static MoveOutcome s_outcome = MoveOutcome::NONE;
@@ -79,6 +90,38 @@ static float pilotYawRate() {
     return (r > 1.0f) ? r : DEF_PILOT_YAW_RATE;
 }
 
+static bool settled(bool within_limits, uint32_t now) {
+    if (!within_limits) {
+        s_settling = false;
+        return false;
+    }
+    if (!s_settling) {
+        s_settling = true;
+        s_settle_since = now;
+    }
+    return now - s_settle_since >= SETTLE_MS;
+}
+
+static bool depthRateSettled(float depth, bool valid, uint32_t stamp, uint32_t now) {
+    if (!valid || !isfinite(depth) || !stamp || now - stamp > DEPTH_SETTLE_SAMPLE_AGE_MS) {
+        s_depth_rate_base_ms = s_depth_rate_stamp_ms = 0;
+        return false;
+    }
+    if (!s_depth_rate_base_ms) {
+        s_depth_rate_base_ms = stamp;
+        s_depth_rate_base_m = depth;
+        return false;
+    }
+    const uint32_t elapsed = stamp - s_depth_rate_base_ms;
+    if (elapsed >= DEPTH_RATE_WINDOW_MS) {
+        s_depth_rate_m_s = (depth - s_depth_rate_base_m) * (1000.0f / elapsed);
+        s_depth_rate_stamp_ms = s_depth_rate_base_ms = stamp;
+        s_depth_rate_base_m = depth;
+    }
+    return s_depth_rate_stamp_ms && now - s_depth_rate_stamp_ms <= 2 * DEPTH_RATE_WINDOW_MS &&
+           fabsf(s_depth_rate_m_s) <= DIVE_SETTLE_RATE_M_S;
+}
+
 void enter(float cur_depth) {
     s_depth_ramp = s_depth_goal = cur_depth;
     s_type = Type::NONE; s_phase = PH_IDLE; s_running = false; s_cur_speed = 0;
@@ -103,6 +146,8 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     const float  prev_speed = s_cur_speed;
     s_uf = s_ul = 0; s_yaw_rate = 0;
     s_span = s_remain = 0;
+    s_settling = false;
+    s_depth_rate_base_ms = s_depth_rate_stamp_ms = 0;
 
     // Lock the heading this command starts with. Every verb that is not itself a
     // heading change gets it, so "go forward 3 s" cannot yaw away mid-leg: the
@@ -223,7 +268,7 @@ void cancel(float cur_depth, bool depth_valid) {
 
 Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
               float depth, const int16_t rpm[NUM_THRUSTERS], float dt, bool& running,
-              bool depth_valid) {
+              bool attitude_valid, bool depth_valid, uint32_t depth_stamp_ms) {
     (void)rpm;   // RPM no longer integrated (distance estimate removed; timer-based only)
     Demand d;
     const uint32_t now = millis();
@@ -316,26 +361,30 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         case PH_TURN: {
             float err = wrapPi(s_target_yaw - yaw);
             s_remain = fabsf(err);          // progress() divides this by the latched span
-            if (fabsf(err) < 0.03f) {
-                d.yaw = 0; s_phase = PH_DONE; s_outcome = MoveOutcome::REACHED;
-                // Hold the heading we were ASKED for, not the one the ~1.7° completion
-                // threshold happened to stop at — otherwise "turn to 90°" settles
-                // anywhere in 88.3..91.7° and then holds that error forever, and the
-                // error compounds across a sequence of turns.
+            const bool yaw_valid = attitude_valid && isfinite(yaw);
+            const bool near = yaw_valid && fabsf(err) < TURN_ERROR_RAD;
+            if (near) {
+                // Start braking and regulating to the requested heading during settlement.
                 d.yaw_lock = s_target_yaw;
                 d.yaw_lock_valid = true;
-            } else {
+            } else if (yaw_valid) {
                 d.yaw = constrain((err > 0 ? 1.0f : -1.0f) * s_yaw_rate / pilotYawRate(), -1.0f, 1.0f);
+            }
+            if (settled(near && isfinite(gz) && fabsf(gz) <= TURN_SETTLE_RATE_RAD_S, now)) {
+                s_phase = PH_DONE;
+                s_outcome = MoveOutcome::REACHED;
             }
             break;
         }
-        case PH_DIVE:
+        case PH_DIVE: {
             s_remain = fabsf(depth - s_depth_goal);   // progress() divides by the latched span
-            if (depth_valid && isfinite(depth) && fabsf(s_depth_ramp - s_depth_goal) < 0.01f &&
-                fabsf(depth - s_depth_goal) < 0.15f) {
+            const bool slow = depthRateSettled(depth, depth_valid, depth_stamp_ms, now);
+            if (settled(slow && fabsf(s_depth_ramp - s_depth_goal) < 0.01f &&
+                        s_remain < DIVE_ERROR_M, now)) {
                 s_phase = PH_DONE; s_outcome = MoveOutcome::REACHED;
             }
             break;
+        }
         case PH_STYLE: {
             bool spinning = stunt::update(roll, pitch, gx, gy, gz, dt, d.roll, d.pitch, d.yaw);
             d.spin = true;
