@@ -350,9 +350,14 @@ Kp = 0.33·Ku                                 # conservative ("some overshoot") 
 Ki = Kp / (0.5·Tu)
 Kd = Kp · (Tu/3)
 ```
-Results are clamped to sane caps and written to the `ATC_RAT_*`/`ATC_ANG_*`/`DEPTH_*` params;
-`ATUNE` reports 0→1 progress and resets on completion. A phase with no motion (disarmed /
-wrong direction) is skipped, leaving that gain unchanged. Flash save is deferred to Core 0.
+Excitation follows the same Schmitt-trigger state used to count measurement
+crossings, so small zero-crossing noise retains the previous relay direction.
+Results are clamped per loop family and applied live so later phases can use the
+tuned inner loops. The original gain fields are captured at the start. An abort
+or failed measurement restores them and requests no save. Unrelated parameters
+retain their current values. Every required phase must succeed before the gains
+are accepted and a Core-0 save is requested. Without a depth sensor, all six
+attitude phases must succeed and the depth gains retain their starting values.
 
 ---
 

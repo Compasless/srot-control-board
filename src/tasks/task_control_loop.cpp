@@ -1001,8 +1001,9 @@ void Task_ControlLoop(void* pv) {
                     if (!running) {
                         g_state.control.autotune_active = false;
                         g_params.atune = 0;   // clear the trigger param
-                        mav_stream::queueStatusText(MAV_SEVERITY_INFO,
-                                                    "Disarmed: autotune finished");
+                        const char* failure = autotune::failureReason();
+                        mav_stream::queueStatusText(failure ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO,
+                            failure ? failure : "Disarmed: autotune finished");
                         // Finished (or aborted): DISARM so the sub sits safely.
                         g_state.control.armed = false;
                         if (in.mode == FlightMode::AUTOTUNE) g_state.control.mode = FlightMode::STABILIZE;

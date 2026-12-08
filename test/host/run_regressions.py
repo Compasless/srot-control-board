@@ -22,6 +22,7 @@ args = parser.parse_args()
 root = args.source.resolve()
 cases = {
     'attitude_frame': [],
+    'autotune': ['control/attitude_control.cpp','control/depth_control.cpp'],
     'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'rpm_freshness': [],

@@ -54,6 +54,17 @@ m.wait_heartbeat()                      # vehicle is sysid 1
 #   m.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID,0,0,0)
 ```
 
+### AUTOTUNE results
+
+AUTOTUNE captures its original gain fields before excitation. Disarm, mode exit,
+safety abort or a failed required measurement restores those gains. A failed
+measurement reports `Disarmed: autotune measurement failed`. A successful run
+accepts gains only after every required phase passes and then requests persistence.
+With no depth sensor, the six attitude phases remain required and depth is skipped.
+The relay output and measurement share the same hysteresis state. Parameter units
+and wire values are preserved. The paired Mongla client can use the existing
+STATUSTEXT health path to distinguish the failure from successful completion.
+
 ### Sensor calibration admission and results
 
 `MAV_CMD_PREFLIGHT_CALIBRATION` and `MAV_CMD_DO_START_MAG_CAL` require a
