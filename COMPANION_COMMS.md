@@ -301,7 +301,7 @@ Voltage independence is handled *outside* the attitude loop by two mechanisms �
 | Mechanism | Param | Default | Note |
 |---|---|---|---|
 | Slow per-thruster RPM trim | `THR_TRIM_EN` | **0 (off)** | Learns a bounded gain from measured vs expected RPM. **Enable in water only** — a prop in air spins far faster for the same duty and would drive the gains to their clamps. |
-| Battery-voltage feedforward | `MOT_BAT_V_MAX` | **0 (off)** | Needs the *thruster* pack voltage from the 2nd board over ESP-NOW. That link **is implemented** (`env:second-board` + `ESPNOW_EN = 1`); set this to the pack's full-charge voltage and the feedforward goes live. Inert only while either is unset. |
+| Battery-voltage feedforward | `MOT_BAT_V_MAX` | **0 (off)** | Needs calibrated *thruster* pack voltage over ESP-NOW from `env:second-board` or [srot_power_subsystem](https://github.com/Compasless/srot_power_subsystem). Select `PM2_SRC=2` and `ESPNOW_EN=0` (auto) or `1` (on), then set the pack's full-charge voltage. |
 
 > ⚠️ **Both default OFF.** With neither enabled, "3 s @ 50 %" travels *less* distance on a flat
 > pack than a full one. Budget for that in mission tuning, or turn one on. `MOT_BAT_V_MAX` is
@@ -487,10 +487,23 @@ while True:
 > its rate is not enough; avoid the download instead.
 
 > **Battery note:** `BATTERY_STATUS` id 0 is the **SBC/electronics** pack (local ADC); id 1 is the
-> **thruster** pack, which arrives from a 2nd board over ESP-NOW (`env:second-board`). id 1 is
+> **thruster** pack, which arrives over ESP-NOW from `env:second-board` or the ESP32-C3
+> [srot_power_subsystem](https://github.com/Compasless/srot_power_subsystem). id 1 is
 > emitted **only while that link is fresh** — it is absent, never held at a stale value, so treat
 > "no id 1 for >2 s" as no data rather than as the last voltage you saw. It is also silent unless
-> `ESPNOW_EN = 1`. Both packs are trimmed by `PM1_VMULT` / `PM2_VMULT` before they are reported.
+> ESP-NOW is enabled: `ESPNOW_EN=0` automatically starts it with `PM2_SRC=2`, `1` forces it
+> on, and `-1` forces it off. Both packs are trimmed by `PM1_VMULT` / `PM2_VMULT` before reporting.
+
+The C3 power subsystem uses the existing six-byte `shared/espnow_proto.h` packet:
+magic `0x53`, one-byte kill flag (0 live, 1 power cut), and little-endian float32
+thruster-pack volts. It broadcasts on channel 1 at 4 Hz; the receiver expires
+data after 2000 ms. It keeps reporting the kill flag with 0 V when its voltage
+input is invalid; 0 V means no battery measurement and disables battery
+compensation/low-voltage checks. The kill flag is indication only; the C3's
+local Hall switch and MOSFET perform the physical power cut. Use only one
+power-board sender at a time to prevent interleaved readings. No wire constants,
+parameter units or existing receiver tuning change; calibrate the C3 divider
+and verify `PM2_VMULT`/low-battery thresholds before relying on its voltage.
 
 ### Sign conventions — read this before you write a controller
 
