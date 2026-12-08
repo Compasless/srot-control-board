@@ -55,6 +55,8 @@ void toDshot(const float norm[NUM_THRUSTERS], const int8_t dir[NUM_THRUSTERS],
 
 // Single-motor helper (motor test): normalized −1..1 → DShot value.
 int16_t oneToDshot(float norm, int8_t dir);
+// Signed ESC duty for motor characterization, with zero mapped to armed neutral.
+int16_t dutyToDshot(float duty);
 
 // Feed the THRUSTER-battery voltage (volts) for the open-loop thrust linearisation, with
 // the seconds elapsed since the last call. Pass 0 volts when no fresh source exists — the

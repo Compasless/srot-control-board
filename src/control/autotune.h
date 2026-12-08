@@ -38,7 +38,9 @@ float amplitude();       // measured limit-cycle amplitude
 float periodTu();        // s, from the MEDIAN half-period (0 until computed)
 float consensusPct();    // % of half-cycles agreeing with the median
 
-// Abort immediately (e.g. safety trip) — stops the sequence without saving further.
+const char* failureReason();
+
+// Abort immediately and restore the pre-run gains. Completed successful runs retain gains.
 void abort();
 
 }  // namespace autotune

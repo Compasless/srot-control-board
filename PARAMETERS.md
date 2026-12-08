@@ -16,8 +16,13 @@ QGC-compatibility dummy params have been **removed**. The ground station is **Bo
 (`bondor/`), which presents these under friendly SROT groupings via its own metadata layer;
 every param below is real and changes firmware behaviour.
 
-Storage: every value persists to NVS flash and survives reboot. `PIN_*` changes need a
-reboot. Wire type is REAL32 for all params.
+Values apply live in RAM. Scalar PARAM_SET writes save immediately while disarmed.
+While armed or the control state is busy, the latest requested value per key waits
+for disarm. CAL_* writes use the separate deferred calibration save. Bulk saves
+also wait for disarm. A PARAM_VALUE echo confirms the live value. STATUSTEXT reports
+queued saves, completion and failure. Power loss before completion loses queued
+changes. Existing stored values and tuning survive this change. `PIN_*` changes
+need a reboot. Wire type is REAL32 for all params.
 
 Legend: **[R]** real · **[i]** informational/inert (defined, not read by the control loop).
 
@@ -137,7 +142,7 @@ Outer angle loop: `error × ATC_ANG_*_P → desired rate`. Inner rate loop:
 | `ST_DEPTH_DELTA` | 2.0 | Safety: depth runaway (m from tune start) that auto-disarms. |
 | `ST_RPM_MAX` | 4500 | Safety: over-speed (rpm) that auto-disarms (MOTOR_TUNE). |
 | `MTUNE_EN` | 0 | Must be 1 to allow MOTOR_TUNE (spins thrusters — run in water). |
-| `RPM_KP` / `RPM_KI` | 0.6 / 0.02 | Pico per-motor RPM PI gains (MOTOR_TUNE writes them). |
+| `RPM_KP` / `RPM_KI` | 0.6 / 0.02 | Pico per-motor RPM PI gains. KI is an integral step per 500 µs cycle. MOTOR_TUNE converts its per-second estimate to this unit. |
 | `RPM_FF_A` | 0.00025 | Feedforward slope (norm-throttle per rpm ≈ 1/RPM_MAX). |
 | `RPM_IDLE` | 0 | Dynamic-idle target rpm (min rotation; 0 = stop when centred). |
 | `RPM_MAX` | 4000 | \|rpm\| that maps to full throttle. |

@@ -13,6 +13,7 @@
 #include "config.h"
 #include "state_types.h"
 #include "control/mixer.h"
+#include "comms/params.h"
 
 namespace calibration {
 
@@ -26,15 +27,17 @@ static uint16_t    s_nvs_fail_n = 0;
 static const char* s_nvs_fail_key = nullptr;
 static uint32_t    s_nvs_saves_ok = 0;
 
-void saveToNVS() {
+bool saveToNVS() {
+    if (!params::persistenceAllowed()) return false;
     // Snapshot the cal state under the lock, then do the slow flash writes UNLOCKED
     // so cal-lock consumers aren't stalled for the flash-commit window. Call this
     // from Core 0 (deferred) — never from the flight loop.
     CalState c;
     {
         StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(10));
-        if (!lk.ok()) return;
+        if (!lk.ok()) return false;
         c = g_state.cal;
+        g_state.cal.persist_pending = false;
     }
     // EVERY WRITE IS CHECKED. It was not, and that is how R14 (NVS partition too small)
     // stayed a mystery across several rounds: Preferences::putFloat() returns 0 on failure
@@ -43,9 +46,9 @@ void saveToNVS() {
     // than one you know is not persisting.
     Preferences p;
     if (!p.begin(NVS_NS_CAL, false)) {
-        s_nvs_fail_n++;
+        s_nvs_fail_n = 1;
         s_nvs_fail_key = "<open>";
-        return;
+        return true;
     }
     uint16_t fails = 0;
     const char* first_fail = nullptr;
@@ -86,6 +89,7 @@ void saveToNVS() {
     s_nvs_fail_n  = fails;
     s_nvs_fail_key = first_fail;
     if (fails == 0) s_nvs_saves_ok++;
+    return true;
 }
 
 uint16_t    nvsFailCount() { return s_nvs_fail_n; }

@@ -14,7 +14,7 @@
 namespace bno085 {
 
 // Latest fused sample. Angles in radians; gyro in rad/s; accel/gravity in m/s^2;
-// mag in uT. Quaternion is the game rotation vector (w,x,y,z).
+// mag in uT. Quaternion is the normalized game attitude in the body gyro basis.
 struct Sample {
     float qw = 1, qx = 0, qy = 0, qz = 0;
     float roll = 0, pitch = 0, yaw = 0;      // rad, from quaternion

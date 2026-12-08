@@ -31,6 +31,14 @@ roll  = atan2(2(qy·qz + qx·qw), −qx²−qy²+qz²+qw²)
 Body rates `ω = (gx, gy, gz)` come straight from the calibrated gyro report (low latency —
 this is what the rate loop uses). On a BNO reset the last-good attitude is held for 150 ms.
 
+With `BNO_SWAP_ROLL_PITCH=1`, the relative game quaternion is normalized and
+expressed in the gyro's body basis before Euler conversion. The proper rotation
+maps `(x,y,z)` to `(y,x,-z)`. Quaternion conjugation by that mount rotation gives
+`(w,y,x,-z)` and preserves the relative identity attitude. This supports body roll
+beyond 90° and combined rotations. Invalid quaternions retain the last valid
+attitude and do not refresh its sample timestamp. Level trims and the one-shot
+yaw reference are applied downstream to the Euler angles.
+
 ### One-shot magnetic yaw reference (`control/yaw_ref.cpp`)
 
 `GAME_ROTATION_VECTOR` is the **mag-free** fusion, chosen on purpose: inside a metal hull with
@@ -342,9 +350,14 @@ Kp = 0.33·Ku                                 # conservative ("some overshoot") 
 Ki = Kp / (0.5·Tu)
 Kd = Kp · (Tu/3)
 ```
-Results are clamped to sane caps and written to the `ATC_RAT_*`/`ATC_ANG_*`/`DEPTH_*` params;
-`ATUNE` reports 0→1 progress and resets on completion. A phase with no motion (disarmed /
-wrong direction) is skipped, leaving that gain unchanged. Flash save is deferred to Core 0.
+Excitation follows the same Schmitt-trigger state used to count measurement
+crossings, so small zero-crossing noise retains the previous relay direction.
+Results are clamped per loop family and applied live so later phases can use the
+tuned inner loops. The original gain fields are captured at the start. An abort
+or failed measurement restores them and requests no save. Unrelated parameters
+retain their current values. Every required phase must succeed before the gains
+are accepted and a Core-0 save is requested. Without a depth sensor, all six
+attitude phases must succeed and the depth gains retain their starting values.
 
 ---
 

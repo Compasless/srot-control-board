@@ -224,6 +224,7 @@ struct ThrusterState {
     // Per-thruster RPM feedback from the Pico co-processor (THRUSTER_PICO backend);
     // 0 with the RMT backend. Signed (reverse = negative). status/fault per esc.
     int16_t  rpm[NUM_THRUSTERS] = {0};
+    uint32_t rpm_stamp_ms[NUM_THRUSTERS] = {0}; // Last decoded eRPM, zero until measured.
     uint8_t  esc_status[NUM_THRUSTERS] = {0};
     uint8_t  esc_fault = 0;         // bit i = thruster i faulted (present but stalled)
     uint8_t  esc_present = 0;       // bit i = thruster i sending telemetry (connected)

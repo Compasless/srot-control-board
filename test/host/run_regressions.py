@@ -21,6 +21,11 @@ parser.add_argument('--case', action='append')
 args = parser.parse_args()
 root = args.source.resolve()
 cases = {
+    'attitude_frame': [],
+    'autotune': ['control/attitude_control.cpp','control/depth_control.cpp'],
+    'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
+    'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
+    'rpm_freshness': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],
@@ -28,6 +33,7 @@ cases = {
     'espnow': ['drivers/espnow_link.cpp'],
     'calibration_reports': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'inbox': ['comms/command_inbox.cpp'],
+    'persistence': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'move_token': ['comms/mavlink_bridge.cpp'],
@@ -46,6 +52,22 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
+        if name=='rpm_freshness':
+            source=(root/'src/drivers/thruster_link.cpp').read_text()
+            start=source.index('bool poll(')
+            (Path(d)/'rpm_poll.inc').write_text(source[start:source.index('bool linkOk()',start)])
+            source=(root/'src/tasks/task_dshot_rmt.cpp').read_text()
+            start=source.index('                if (fresh) {')
+            end=source.index('                g_state.thrusters.link_ok',start)
+            (Path(d)/'rpm_publish.inc').write_text(source[start:end])
+        if name in ('motor_tune', 'motor_tune_mongla7'):
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('            if (armed && am >= 0 && am < NUM_THRUSTERS)')
+            (Path(d)/'motor_tune_output.inc').write_text(source[start:source.index('\n',start)])
+        if name=='attitude_frame':
+            source=(root/'src/drivers/bno085.cpp').read_text()
+            start=source.index('static bool decodeAttitude(')
+            (Path(d)/'attitude_decode.inc').write_text(source[start:source.index('bool begin()',start)])
         if name=='calibration_reports':
             commands=(root/'src/comms/mav_commands.cpp').read_text()
             base=commands.index('static uint8_t disarmedGate(')
@@ -58,13 +80,32 @@ for name, modules in cases.items():
         if name=='inbox':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('bool enqueueLoRa(')
-            end=source.index('void update(',start)
+            end=source.index('static void servicePersistence(',start)
             (Path(d)/'inbox_dispatch.inc').write_text(source[start:end])
             start=source.index('static bool setArmed(bool armed) {')
             end=source.index('// Source of the in-flight', start)
             (Path(d)/'inbox_arming.inc').write_text(source[start:end])
+        if name in ('inbox', 'persistence'):
             source=(root/'src/comms/params.cpp').read_text()
-            (Path(d)/'params_set.inc').write_text(source[source.index('bool set('):source.index('bool saveAll(')])
+            start=source.index('static bool s_pending_write[')
+            (Path(d)/'params_pending.inc').write_text(source[start:source.index('static char  s_names',start)])
+            start=source.index('bool persistenceAllowed(')
+            (Path(d)/'params_set.inc').write_text(source[start:source.index('static bool saveAll(')])
+        if name == 'persistence':
+            source=(root/'src/comms/params.cpp').read_text()
+            start=source.index('void resetAllToDefaults(')
+            (Path(d)/'params_reset.inc').write_text(source[start:source.index('uint16_t count(',start)])
+            start=source.index('static bool saveAll(')
+            (Path(d)/'params_save.inc').write_text(source[start:source.index('}  // namespace params',start)])
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('static void servicePersistence(')
+            (Path(d)/'persistence_service.inc').write_text(source[start:source.index('void update(',start)])
+            start=source.index('        case MAV_CMD_PREFLIGHT_STORAGE:')
+            (Path(d)/'storage_command.inc').write_text(source[start:source.index('        case MAV_CMD_DO_SET_SERVO:',start)])
+        if name == 'calibration_reports':
+            source=(root/'src/comms/params.cpp').read_text()
+            start=source.index('bool persistenceAllowed(')
+            (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
         if name=='move_token':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static void ackCommand(')
@@ -152,6 +193,10 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
+        if name in ('motor_tune', 'motor_tune_mongla7'):
+            cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
+        if name == 'motor_tune_mongla7':
+            cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
         if name == 'movement_distance':
             cmd[-1] = str(HERE/'fixtures'/'movement.cpp')
             cmd.insert(1, '-DSROT_DISTANCE_CONTROL')

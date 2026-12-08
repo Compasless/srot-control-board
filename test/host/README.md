@@ -17,6 +17,10 @@ and may not compile against an older API.
 
 | Case | Boundary exercised |
 |---|---|
+| attitude_frame | Actual BNO attitude decoder compared with an independent matrix basis transform across combined and large angles. Invalid quaternions retain the last attitude, and scaled/sign-reversed quaternions give the same orientation. |
+| autotune | Actual relay state machine and controllers. Hysteretic excitation, restored gains after partial-run abort or failed measurement, unrelated parameter preservation and successful full/attitude-only acceptance. |
+| motor_tune / motor_tune_mongla7 | Actual tuning state machine and flight output line, including direct duty, break-away confirmation without a rising stimulus, successful-result averages, per-cycle Pico integral units, frame output count and abort. |
+| rpm_freshness | Actual UART poll and RPM publication blocks. Fresh eRPM flags survive a burst of telemetry, held values retain their sample stamp, and corrupt frames provide no sample. |
 | trim | Actual attitude/depth/feedforward modules: nonunit/zero Ki, signed transfers, clamps and current/next-cycle effort conservation. |
 | dshot | Actual RMT driver: initial and repeated stop frames, valid bit timing/CRC, nonzero-to-stop and restart. |
 | mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |
@@ -24,6 +28,7 @@ and may not compile against an older API.
 | espnow | Actual decoder: packet shape, old/new reason semantics, unknown nonzero reason and link expiry. |
 | calibration_reports | Actual calibration/mixer/trim and complete report block: fast start/abort, lock/TX retry, partial FAIL, full SUCCESS and run-ID wrap. |
 | inbox | Actual inbox, dispatch block and params::set: bounded FIFO/full/expiry behavior and request arrival during an NVS transaction. |
+| persistence | Actual parameter save and comms-service blocks with the calibration module. Armed requests perform no NVS I/O, latest per-key intent survives live tuning, busy locks retain requests, reset supersedes queued values and attempted write failures are reported. |
 | movement | Actual movement and complete command/snapshot/publication/report blocks: heartbeat lock lifetime, outcome/sequence correlation, depth timeout and retries. |
 | move_token | Actual command entry points, non-finite guard, MOVE case, reply helper, snapshot, move tracker and bridge with its LoRa tap: immediate rejection, the unchanged token-less reply, non-finite and invalid tokens, a late ACK after the next request from the same recipient, two recipients, COMMAND_INT, the detail byte, the queue-cancel reply and the capability over LoRa. |
 | disarm | Actual publisher/backend/override blocks: disarm dominance, lock miss, armed test and expiry wrap. |
