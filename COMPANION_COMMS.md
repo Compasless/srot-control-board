@@ -158,6 +158,26 @@ m.set_mode(23)   # or command_long DO_SET_MODE with param1=1, param2=23
 arm). Use this for tele-op / manual override; it works in the manual/stabilize modes, not needed for
 AUTO moves.
 
+**Pitch and roll** are the message's extension axes, read only when the sender sets their bit
+in `enabled_extensions`:
+
+| field | bit | meaning |
+|---|---|---|
+| `s` | 0 (`0x01`) | pitch, ±1000; positive is nose up |
+| `t` | 1 (`0x02`) | roll, ±1000; positive is starboard down |
+
+In `STABILIZE` and `DEPTH_HOLD` the value is an **angle to hold**: `PILOT_EXPO`
+shapes it like every stick, then ±1000 is `MAX_LEAN_RAD` (0.6 rad, about 34°). In `ACRO` it is a
+rate and in `MANUAL` a raw torque. `JS_GAIN` does **not** scale these two axes: a gain button
+must not change an angle a mission asked for. A sender that leaves a bit clear commands level
+on that axis whatever `s` or `t` holds, so every existing sender behaves as before. Like the
+other axes they fade to zero when frames stop (`MANUAL_FRESH_MS`), so an attitude is held only
+while it is being asked for. `AUTO` moves and `SURFACE` hold level; they do not read these.
+
+A board that reads them says so: `NAMED_VALUE_FLOAT` **`MC_EXT`**, once a second, value = the
+bits it honours (3 = pitch and roll). Firmware without this message ignores `s` and `t`
+silently, so wait for it before trusting a commanded attitude.
+
 > ⚠ **`z` DEVIATES FROM THE MAVLink COMMON SPEC, DELIBERATELY — and the failure is
 > silent and downward.** The published definition of `MANUAL_CONTROL.z` is
 > *"Z-axis, normalized to the range [-1000,1000] … Positive values are positive
@@ -302,6 +322,13 @@ After a completed or timed-out move, armed AUTO hands back pilot input in
 DEPTH_HOLD with fresh depth or STABILIZE without it. The operator sees the
 handoff in STATUSTEXT and the next heartbeat. A newer move, operator mode change
 or failsafe takes precedence. The terminal ACK still identifies the move result.
+The automatic handoff to DEPTH_HOLD keeps the active heading and depth targets.
+Pilot axes take effect on the first input received after the handoff.
+
+TURN completes after 300 ms within 0.03 rad of the target and 5 deg/s of zero
+yaw rate. DIVE completes after 300 ms within 0.15 m of the target with a fresh
+pressure-derived vertical speed under 0.08 m/s and the target ramp complete.
+The original command deadline still applies through settlement.
 
 Behaviour revision 15 binds a terminal outcome to `mv_done_seq`. Idle telemetry or
 a missed state snapshot cannot establish success. DIVE timeout stops advancing the
@@ -565,6 +592,15 @@ selector to a different actuator.
   expired requests are not acknowledged as accepted. Their original receive time
   is retained; waiting in the queue does not refresh pilot/link liveness. See
   [`docs/COMMAND_DISPATCH.md`](docs/COMMAND_DISPATCH.md).
+
+During a failsafe SURFACE the board retains surface authority until disarm.
+If a failsafe condition appears during operator-selected SURFACE, the board
+starts the same latched failsafe and begins the shallow-water disarm hold.
+Direct motor tests are accepted only while armed in MANUAL or STABILIZE.
+Ordinary mode changes, MOVE, motor test, stunts and tuning cannot take it over.
+Joystick arm and disarm use the same admission path as the MAVLink arm command.
+An explicit mode transition or disarm retires pending MOVE intent. Re-entering
+AUTO starts idle until a fresh MOVE arrives.
 
 ### Flare order receive time and retries
 
