@@ -30,6 +30,7 @@ cases = {
     'inbox': ['comms/command_inbox.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
+    'move_token': ['comms/mavlink_bridge.cpp'],
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'surface': [],
     'channel_selectors': [],
@@ -58,7 +59,16 @@ for name, modules in cases.items():
             (Path(d)/'inbox_arming.inc').write_text(source[start:end])
             source=(root/'src/comms/params.cpp').read_text()
             (Path(d)/'params_set.inc').write_text(source[source.index('bool set('):source.index('bool saveAll(')])
-        if name in ('movement', 'movement_distance'):
+        if name=='move_token':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('static void ackCommand(')
+            (Path(d)/'request_replies.inc').write_text(source[start:source.index('static uint8_t dispatchArmingCommand(',start)])
+            start=source.index('static uint8_t dispatchCommand(')
+            end=source.index('    switch (command) {',start)+len('    switch (command) {')
+            (Path(d)/'dispatch_guard.inc').write_text(source[start:end])
+            start=source.index('static void onCommandLong(')
+            (Path(d)/'command_handlers.inc').write_text(source[start:source.index('static void onParamSet(',start)])
+        if name in ('movement', 'movement_distance', 'move_token'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],
                     source[source.index('static void sendHeartbeat('):source.index('static void sendAttitude(')],

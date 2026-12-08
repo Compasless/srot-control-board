@@ -218,7 +218,8 @@ heading- and depth-hold are all on the ESP32.
 | **p3** | **speed 0..1** (translation & arc forward) · **yaw rate deg/s** (turn) · *ignored for dive* |
 | **p4** | **turn**: `0` relative / `1` absolute-shortest-path · **arc**: signed **yaw rate deg/s** (+right / −left) · else 0 |
 | **p5** | **timeout_s** (safety cap; ESP32 brakes out if exceeded, `0` → 60 s default)               |
-| p6,p7  | reserved (0)                                                                              |
+| p6     | **request token**, optional: a whole number `1..8388607` chosen by the requester, `0` = none. See *Request token* below. Anything else is `DENIED` |
+| p7     | reserved (0)                                                                              |
 
 ### p1 — type codes
 
@@ -302,6 +303,34 @@ the board's reason. `1` means the move timed out before reaching its target.
 board reported a failure without a specific reason. The result still belongs
 to the original addressed move, including when the board retries transmission.
 
+#### Request token
+
+`SROT_MOVE` param6 may carry a token: a whole number `1..8388607`
+(`SROT_MOVE_TOKEN_MAX`) that the requester picks, new for each request. `0` means
+no token, and the replies are then exactly as described above.
+
+With a token, every `COMMAND_ACK` for that request has
+
+```
+result_param2 = (token << 8) | detail      detail = result_param2 & 0xFF
+target_system, target_component = the requester
+```
+
+That covers the immediate result (including a refusal), the progress ACKs, the
+terminal ACK, the `CANCELLED` a preempted request gets, and a queued request the
+inbox cancels or lets expire. The token and the result are one frame, so USB and
+the LoRa bridge deliver them together or not at all.
+
+- The detail values keep their meaning and move to the low byte.
+- A param6 that is not `0` and not a token (fractional, negative, too large) is
+  `DENIED`. A non-finite param6 is refused with every other non-finite param,
+  before the command is read. Neither reply carries a token.
+- Two requesters may pick the same number; the address tells them apart.
+- `MOVE_CAP` bit 0 says this firmware does this. A client that sends tokens to a
+  board without it gets replies with no token and must not treat that as proof
+  of anything. With it, a reply with no token does not answer a tokened request.
+- `COMMAND_INT` carries the token in `y`.
+
 - Immediately: `COMMAND_ACK(command=31000, result=MAV_RESULT_IN_PROGRESS)`.
 - While running: `COMMAND_ACK(..., IN_PROGRESS, progress=0..99)` at **~3 Hz** (`progress` = percent),
   plus live `NAMED_VALUE_FLOAT`s (below).
@@ -334,10 +363,11 @@ Behaviour revision 15 binds a terminal outcome to `mv_done_seq`. Idle telemetry 
 a missed state snapshot cannot establish success. DIVE timeout stops advancing the
 old goal and only adopts measured depth when finite and fresh under the existing
 barometer checks. `MV_STATE` phase values and command type numbers are unchanged.
-The internal one-slot command state still cannot preserve an arbitrary burst of
-multiple preemptions between communications snapshots. See
-[`docs/MOVEMENT_RESULTS.md`](docs/MOVEMENT_RESULTS.md) for the precise retry and
-correlation limits.
+The first accepted MOVE is retained before a new one can preempt it. A request
+that arrives before the previous MOVE can be tracked receives a token-addressed
+`TEMPORARILY_REJECTED` and may be retried. Repeating an active token leaves the
+move and deadline intact. The board can replay its four most recent tokened
+terminal results. See [movement results](docs/MOVEMENT_RESULTS.md).
 
 A tumble / leak / over-angle safety abort disarms and ends the stream.
 
@@ -456,6 +486,7 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 |------------|---------------------------------------------------------------------|
 | `MV_STATE` | movement phase: 0 idle · 1 cruise · 2 brake · 3 turn · 4 dive · 5 style · **6 hold** · **7 done** |
 | `MV_PROG`  | move progress 0..1                                                   |
+| `MOVE_CAP` | once a second, bit flags for what `SROT_MOVE` does here. Bit 0 (`1`): request tokens. Also relayed over LoRa |
 | `MV_TYPE`  | active `movement::Type` (1 fwd … 10 arc; 0 = idle)                  |
 | `LEAK`     | leak detected (1/0)                                                  |
 | `WTEMP`    | water temp °C                                                       |

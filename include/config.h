@@ -68,6 +68,13 @@
 #define SROT_MOVE_DETAIL_NOT_STARTED   2
 #define SROT_MOVE_DETAIL_REACHED       4
 #define SROT_MOVE_DETAIL_VELOCITY_LOST 3
+// SROT_MOVE param6 is an optional request token (include/move_token.h). A tokened
+// request's ACKs carry it in result_param2 above the detail byte. MOVE_CAP is sent
+// once a second so a client can tell this firmware from one that ignores param6.
+#define SROT_MOVE_DETAIL_MASK          0xFF
+#define SROT_MOVE_TOKEN_SHIFT          8
+#define SROT_MOVE_TOKEN_MAX            0x7FFFFF
+#define SROT_MOVE_CAP_TOKEN            1
 #define SROT_MOVE_MAX_STANDARD_WIRE    9
 #define SROT_MOVE_DIST_WIRE            10
 #ifdef SROT_DISTANCE_CONTROL

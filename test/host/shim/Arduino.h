@@ -32,9 +32,15 @@ inline void pinMode(int, int) {}
 inline void digitalWrite(int pin, int level) { host_pin[pin] = level; }
 inline int digitalRead(int pin) { return host_pin[pin]; }
 inline int analogRead(int) { return 1500; }
+inline int host_serial_room = 1 << 20;
+inline unsigned host_serial_written = 0;
 struct HostSerial {
     void begin(int) {}
     void flush() {}
+    int availableForWrite() { return host_serial_room; }
+    size_t write(const uint8_t*, size_t n) { host_serial_written += n; return n; }
+    int available() { return 0; }
+    int read() { return -1; }
     template<class... T> void print(T...) {}
     template<class... T> void println(T...) {}
 };

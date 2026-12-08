@@ -32,6 +32,8 @@ int32_t getMessageInterval(uint32_t msgid);   // µs; -1 disabled, 0 unknown/def
 
 // Force one HEARTBEAT now (used on mode/arm change for snappy GCS feedback).
 void sendHeartbeatNow();
+// Replay a terminal reply for a recent retried MOVE request. Core 0 only.
+bool repeatMoveAck(uint8_t sys, uint8_t comp, int32_t token);
 
 // Send a STATUSTEXT (severity = MAV_SEVERITY_*). Used for arming feedback and
 // calibration prompts/results.

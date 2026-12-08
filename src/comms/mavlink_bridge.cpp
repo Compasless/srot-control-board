@@ -57,16 +57,19 @@ static SemaphoreHandle_t ringMutex() {
 static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t len) {
     if (!s_lora_tap || len > UINT8_MAX) return;
     switch (msg.msgid) {
-#ifdef SROT_DISTANCE_CONTROL
         case MAVLINK_MSG_ID_NAMED_VALUE_FLOAT: {
-            // Decode only the payload bytes. MAVLink 2 trims trailing zeros.
+            // Capabilities only. Decode the payload: MAVLink 2 trims trailing zeros.
             mavlink_named_value_float_t named;
             mavlink_msg_named_value_float_decode(&msg, &named);
+            static constexpr char move_cap_name[10] = "MOVE_CAP";
+            bool capability = memcmp(named.name, move_cap_name, sizeof(named.name)) == 0;
+#ifdef SROT_DISTANCE_CONTROL
             static constexpr char distance_cap_name[10] = "DIST_CAP";
-            if (memcmp(named.name, distance_cap_name, sizeof(named.name)) != 0) break;
+            capability |= memcmp(named.name, distance_cap_name, sizeof(named.name)) == 0;
+#endif
+            if (!capability) break;
         }
         // fall through
-#endif
         case MAVLINK_MSG_ID_PARAM_VALUE:
         case MAVLINK_MSG_ID_COMMAND_ACK:
         case MAVLINK_MSG_ID_STATUSTEXT:
