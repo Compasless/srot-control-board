@@ -203,6 +203,10 @@ struct ControlState {
     bool        mv_active = false;
     uint32_t    mv_done_seq = 0;     // sequence of the terminal outcome below
     MoveOutcome mv_done_outcome = MoveOutcome::NONE;
+    uint32_t    mv_tracked_seq = 0;  // current request retained by the comms tracker
+    uint32_t    mv_running_seq = 0;  // active control-loop request, even during handover
+    uint32_t    mv_displaced_seq = 0;
+    MoveOutcome mv_displaced_outcome = MoveOutcome::NONE;
 };
 
 // -----------------------------------------------------------------------------

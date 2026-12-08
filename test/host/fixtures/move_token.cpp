@@ -101,6 +101,13 @@ int main() {
     radio.clear(); moveLong(255,191,(float)SROT_MOVE_TOKEN_MAX); drainRadio();
     assert(radio[0].result==MAV_RESULT_IN_PROGRESS && token(radio[0])==SROT_MOVE_TOKEN_MAX);
     assert(radio[0].result_param2>0);
+    const uint32_t admitted=g_state.control.mv_seq;
+    radio.clear(); moveLong(255,191,(float)SROT_MOVE_TOKEN_MAX); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_IN_PROGRESS);
+    assert(g_state.control.mv_seq==admitted);
+    radio.clear(); moveLong(42,195,21); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_TEMPORARILY_REJECTED);
+    assert(token(radio[0])==21 && g_state.control.mv_seq==admitted);
     track(1000); radio.clear(); drainRadio();
 
     // A, then B from the same recipient before A resolves. A's CANCELLED is sent
@@ -120,17 +127,31 @@ int main() {
     assert(radio.size()==1 && radio[0].result==MAV_RESULT_ACCEPTED);
     assert(token(radio[0])==9 && detail(radio[0])==SROT_MOVE_DETAIL_REACHED);
 
-    // Two recipients may pick the same token; the address tells them apart.
-    radio.clear(); moveLong(255,191,7); track(2500); drainRadio(); radio.clear();
-    moveLong(42,195,7); track(2900); drainRadio();
+    // A late retry gets the same terminal ACK without starting another move.
+    const uint32_t completed=g_state.control.mv_seq;
+    radio.clear(); moveLong(255,191,9); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_ACCEPTED);
+    assert(token(radio[0])==9 && detail(radio[0])==SROT_MOVE_DETAIL_REACHED);
+    assert(g_state.control.mv_seq==completed);
+    // Two recipients may pick the same new token.
+    radio.clear(); moveLong(255,191,13); track(2500); drainRadio(); radio.clear();
+    moveLong(42,195,13); track(2900); drainRadio();
     assert(radio.size()==3);
-    assert(radio[0].result==MAV_RESULT_IN_PROGRESS && radio[0].target_system==42 && token(radio[0])==7);
-    assert(radio[1].result==MAV_RESULT_CANCELLED && radio[1].target_system==255 && token(radio[1])==7);
-    assert(radio[2].result==MAV_RESULT_IN_PROGRESS && radio[2].target_system==42 && token(radio[2])==7);
+    assert(radio[0].result==MAV_RESULT_IN_PROGRESS && radio[0].target_system==42 && token(radio[0])==13);
+    assert(radio[1].result==MAV_RESULT_CANCELLED && radio[1].target_system==255 && token(radio[1])==13);
+    assert(radio[2].result==MAV_RESULT_IN_PROGRESS && radio[2].target_system==42 && token(radio[2])==13);
 
     // COMMAND_INT carries the token in y.
+    g_state.control.mv_done_seq=g_state.control.mv_seq;
+    g_state.control.mv_done_outcome=MoveOutcome::TIMED_OUT;
     radio.clear(); moveInt(255,191,11); drainRadio();
     assert(radio[0].result==MAV_RESULT_IN_PROGRESS && token(radio[0])==11);
+    g_state.control.mv_done_seq=g_state.control.mv_seq;
+    g_state.control.mv_done_outcome=MoveOutcome::REACHED;
+    radio.clear(); track(3300); drainRadio();
+    assert(radio.size()==2);
+    assert(token(radio[0])==13 && detail(radio[0])==SROT_MOVE_DETAIL_TIMED_OUT);
+    assert(token(radio[1])==11 && detail(radio[1])==SROT_MOVE_DETAIL_REACHED);
 
     // A queued request the inbox cancels or expires is answered through the same
     // helper (the inbox case checks the call): token and requester, no dispatch.

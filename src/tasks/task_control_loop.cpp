@@ -1086,6 +1086,7 @@ void Task_ControlLoop(void* pv) {
                 if (lk.ok()) {
                     auto& control = g_state.control;
                     control.mv_active   = now_active;
+                    control.mv_running_seq = now_active ? prev_mv_seq : 0;
                     control.mv_state    = movement::phase();
                     control.mv_progress = movement::progress();
                     const MoveOutcome outcome = movement::outcome();

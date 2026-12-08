@@ -170,6 +170,7 @@ int main() {
 #ifdef SROT_DISTANCE_CONTROL
     g_state.control.armed = true;
     g_state.control.mode = FlightMode::DEPTH_HOLD;
+    g_state.control.mv_tracked_seq = g_state.control.mv_seq;
     float measured[7] = {SROT_MOVE_DIST_WIRE, -0.3f, 0.2f, 1.0f, 5, 0, 0};
     assert(command(measured)==MAV_RESULT_DENIED);
     assert(g_state.control.mode==FlightMode::DEPTH_HOLD);

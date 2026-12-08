@@ -208,6 +208,13 @@ static void ackRequest(const mavlink_message_t& msg, uint8_t result) {
     }
     const int32_t token = command == MAV_CMD_SROT_MOVE ? srotMoveToken(p6) : 0;
     if (token == 0) { ackCommand(command, result); return; }
+    if (mav_stream::repeatMoveAck(msg.sysid, msg.compid, token)) return;
+    if (result == MAV_RESULT_CANCELLED || result == MAV_RESULT_TEMPORARILY_REJECTED) {
+        StateLock lk(g_state.mtx_control, 0);
+        const auto& control = g_state.control;
+        if (lk.ok() && control.mv_token == token && control.mv_src_sys == msg.sysid &&
+            control.mv_src_comp == msg.compid) result = MAV_RESULT_IN_PROGRESS;
+    }
     mavlink_message_t m;
     mavlink_msg_command_ack_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         command, result, 0, srotMoveAckParam2(token, 0), msg.sysid, msg.compid);
@@ -439,6 +446,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             const int32_t token = srotMoveToken(p[5]);
             if (p[5] != 0.0f && token == 0) return MAV_RESULT_DENIED;
             bool admitted = false;
+            bool tracking_busy = false;
 #ifdef SROT_DISTANCE_CONTROL
             const bool measured = wire == SROT_MOVE_DIST_WIRE;
             if (measured && (p[1] == 0 || fabsf(p[1]) > SROT_DIST_MAX_M ||
@@ -452,9 +460,19 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #endif
             {
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
+                if (lk.ok() && token && token == g_state.control.mv_token &&
+                    s_cmd_src_sys == g_state.control.mv_src_sys &&
+                    s_cmd_src_comp == g_state.control.mv_src_comp) {
+                    // A transport retry is the same request. Keep the original deadline
+                    // and progress. The reply path replays a retained terminal result.
+                    return MAV_RESULT_IN_PROGRESS;
+                }
                 if (lk.ok() && g_state.control.armed && !g_state.control.failsafe_surface &&
                     g_state.control.mode != FlightMode::SURFACE) {
                     auto& c = g_state.control;
+                    if (c.mv_seq != c.mv_tracked_seq) {
+                        tracking_busy = true;
+                    } else
 #ifdef SROT_DISTANCE_CONTROL
                     if (measured && (c.mode != FlightMode::DEPTH_HOLD ||
                                      !c.companion_velocity.fresh(now_us))) {
@@ -462,6 +480,11 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                     } else
 #endif
                     {
+                        // Freeze this result at admission. The new move may finish
+                        // before the comms tracker can send the predecessor's reply.
+                        c.mv_displaced_seq = c.mv_seq;
+                        c.mv_displaced_outcome = c.mv_done_seq == c.mv_seq
+                            ? c.mv_done_outcome : MoveOutcome::CANCELLED;
                         c.mode        = FlightMode::AUTO;
                         c.mv_type     = (uint8_t)(wire + 1);
                         c.mv_primary  = p[1];
@@ -476,7 +499,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                         c.mv_src_sys  = s_cmd_src_sys;
                         c.mv_src_comp = s_cmd_src_comp;
                         c.mv_token    = token;
-                        c.mv_seq++;
+                        if (++c.mv_seq == 0) ++c.mv_seq;
                         admitted = true;
                     }
                 }
@@ -490,7 +513,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #endif
             if (!admitted) {
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
-                                           "SROT_MOVE refused: arm first / state busy");
+                    tracking_busy ? "SROT_MOVE refused: previous request pending"
+                                  : "SROT_MOVE refused: arm first / state busy");
                 return MAV_RESULT_TEMPORARILY_REJECTED;
             }
             mav_stream::sendHeartbeatNow();             // reflect AUTO immediately
@@ -789,6 +813,8 @@ static void onCommandLong(const mavlink_message_t& msg) {
     mavlink_command_long_t c;
     mavlink_msg_command_long_decode(&msg, &c);
     if (c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) return;
+    if (c.command == MAV_CMD_SROT_MOVE &&
+        mav_stream::repeatMoveAck(msg.sysid, msg.compid, srotMoveToken(c.param6))) return;
     s_cmd_src_sys = msg.sysid; s_cmd_src_comp = msg.compid;
     float p[7] = { c.param1, c.param2, c.param3, c.param4, c.param5, c.param6, c.param7 };
     uint8_t res = dispatchCommand(c.command, p);
@@ -799,6 +825,8 @@ static void onCommandInt(const mavlink_message_t& msg) {
     mavlink_command_int_t c;
     mavlink_msg_command_int_decode(&msg, &c);
     if (c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) return;
+    if (c.command == MAV_CMD_SROT_MOVE &&
+        mav_stream::repeatMoveAck(msg.sysid, msg.compid, srotMoveToken((float)c.y))) return;
     s_cmd_src_sys = msg.sysid; s_cmd_src_comp = msg.compid;
     float p[7] = { c.param1, c.param2, c.param3, c.param4,
                    (float)c.x, (float)c.y, c.z };

@@ -61,7 +61,7 @@ for name, modules in cases.items():
         if name=='move_token':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static void ackCommand(')
-            (Path(d)/'request_replies.inc').write_text(source[start:source.index('static bool setArmed(bool armed);',start)])
+            (Path(d)/'request_replies.inc').write_text(source[start:source.index('static uint8_t dispatchArmingCommand(',start)])
             start=source.index('static uint8_t dispatchCommand(')
             end=source.index('    switch (command) {',start)+len('    switch (command) {')
             (Path(d)/'dispatch_guard.inc').write_text(source[start:end])

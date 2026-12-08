@@ -356,10 +356,11 @@ Behaviour revision 15 binds a terminal outcome to `mv_done_seq`. Idle telemetry 
 a missed state snapshot cannot establish success. DIVE timeout stops advancing the
 old goal and only adopts measured depth when finite and fresh under the existing
 barometer checks. `MV_STATE` phase values and command type numbers are unchanged.
-The internal one-slot command state still cannot preserve an arbitrary burst of
-multiple preemptions between communications snapshots. See
-[`docs/MOVEMENT_RESULTS.md`](docs/MOVEMENT_RESULTS.md) for the precise retry and
-correlation limits.
+The first accepted MOVE is retained before a new one can preempt it. A request
+that arrives before the previous MOVE can be tracked receives a token-addressed
+`TEMPORARILY_REJECTED` and may be retried. Repeating an active token leaves the
+move and deadline intact. The board can replay its four most recent tokened
+terminal results. See [movement results](docs/MOVEMENT_RESULTS.md).
 
 A tumble / leak / over-angle safety abort disarms and ends the stream.
 

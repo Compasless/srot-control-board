@@ -54,8 +54,10 @@ struct Snap {
     uint8_t  mv_type = 0, mv_state = 0, mv_src_sys = 0, mv_src_comp = 0;
     float    mv_progress = 0;
     uint32_t mv_seq = 0, mv_done_seq = 0;
+    uint32_t mv_running_seq = 0, mv_displaced_seq = 0, mv_retired_seq = 0;
     int32_t  mv_token = 0;
     MoveOutcome mv_done_outcome = MoveOutcome::NONE;
+    MoveOutcome mv_displaced_outcome = MoveOutcome::NONE;
 };
 
 static void snapshot(Snap& s) {
@@ -93,6 +95,10 @@ static void snapshot(Snap& s) {
             s.mv_progress = c.mv_progress;
             s.mv_seq = c.mv_seq; s.mv_done_seq = c.mv_done_seq;
             s.mv_done_outcome = c.mv_done_outcome;
+            s.mv_running_seq = c.mv_running_seq;
+            s.mv_displaced_seq = c.mv_displaced_seq;
+            s.mv_displaced_outcome = c.mv_displaced_outcome;
+            s.mv_retired_seq = c.mv_retired_seq;
             s.mv_src_sys = c.mv_src_sys; s.mv_src_comp = c.mv_src_comp;
             s.mv_token = c.mv_token;
         }
@@ -604,6 +610,24 @@ static bool sendMoveAck(uint8_t sys, uint8_t comp, uint8_t result, uint8_t progr
     return mav::txReliable(m);
 }
 
+struct MoveReceipt {
+    uint8_t sys, comp, result, progress;
+    int32_t token, detail;
+};
+static MoveReceipt s_move_receipts[4]{};
+static unsigned s_next_move_receipt = 0;
+
+bool repeatMoveAck(uint8_t sys, uint8_t comp, int32_t token) {
+    if (token <= 0) return false;
+    for (const auto& reply : s_move_receipts) {
+        if (reply.token == token && reply.sys == sys && reply.comp == comp) {
+            sendMoveAck(sys, comp, reply.result, reply.progress, reply.detail, token);
+            return true;
+        }
+    }
+    return false;
+}
+
 // What this firmware does with SROT_MOVE that an older one does not, as bits.
 // A client that sends a token needs to know a reply without one is not its own.
 static void sendMoveCapability(uint32_t now) {
@@ -627,7 +651,7 @@ static uint8_t moveResult(MoveOutcome outcome) {
 // idle phase implies success. Preserve the chosen result/address across TX retries.
 static void updateMove(const Snap& s, uint32_t now) {
     if (!s.control_valid) return;
-    static uint32_t s_seq = 0, t_ack = 0, s_track_ms = 0;
+    static uint32_t s_seq = 0, s_registered_seq = 0, t_ack = 0, s_track_ms = 0;
     static bool s_seen_active = false, s_resolved = false;
     static uint8_t s_src_sys = 0, s_src_comp = 0;
     static uint8_t s_result = MAV_RESULT_IN_PROGRESS;
@@ -646,6 +670,12 @@ static void updateMove(const Snap& s, uint32_t now) {
     auto terminal = [&]() -> bool {
         const uint8_t pct = s_result == MAV_RESULT_ACCEPTED ? 100 : 0;
         if (!sendMoveAck(s_src_sys, s_src_comp, s_result, pct, s_detail, s_token)) return false;
+        if (s_token) {
+            s_move_receipts[s_next_move_receipt] = {s_src_sys, s_src_comp, s_result, pct,
+                                                   s_token, s_detail};
+            s_next_move_receipt = (s_next_move_receipt + 1) %
+                (sizeof(s_move_receipts) / sizeof(s_move_receipts[0]));
+        }
         sendNamed(now, "MV_STATE", 0); // phase values are unchanged
         sendNamed(now, "MV_PROG", s_result == MAV_RESULT_ACCEPTED ? 1.0f : 0.0f);
         s_resolved = true;
@@ -655,7 +685,8 @@ static void updateMove(const Snap& s, uint32_t now) {
     if (s.mv_seq != 0 && s.mv_seq != s_seq) {
         if (s_seq != 0 && !s_resolved) {
             if (s_result == MAV_RESULT_IN_PROGRESS) {
-                setOutcome(s.mv_done_seq == s_seq ? s.mv_done_outcome : MoveOutcome::CANCELLED);
+                setOutcome(s.mv_displaced_seq == s_seq ? s.mv_displaced_outcome :
+                    s.mv_done_seq == s_seq ? s.mv_done_outcome : MoveOutcome::CANCELLED);
             }
             if (!terminal()) return; // keep old peer/result until this frame is accepted
         }
@@ -663,12 +694,21 @@ static void updateMove(const Snap& s, uint32_t now) {
         s_resolved = false; s_result = MAV_RESULT_IN_PROGRESS; s_detail = 0;
         s_src_sys = s.mv_src_sys; s_src_comp = s.mv_src_comp; s_token = s.mv_token;
     }
+    if (s_seq != s_registered_seq) {
+        StateLock lk(g_state.mtx_control, 0);
+        if (lk.ok() && g_state.control.mv_seq == s_seq) {
+            g_state.control.mv_tracked_seq = s_registered_seq = s_seq;
+        }
+    }
     if (s_seq == 0 || s_resolved) return;
-    if (s.mv_active) s_seen_active = true;
+    const bool running = s.mv_running_seq == s_seq;
+    if (running) s_seen_active = true;
 
     if (s_result == MAV_RESULT_IN_PROGRESS) {
         if (s.mv_done_seq == s_seq) {
             setOutcome(s.mv_done_outcome);
+        } else if (s.mv_retired_seq == s_seq) {
+            setOutcome(MoveOutcome::CANCELLED);
         } else if (!s_seen_active && s.mode != (uint8_t)FlightMode::AUTO &&
                    (now-s_track_ms) > 500) {
             // Existing refused-AUTO escape hatch, now retried on TX failure too.
@@ -679,10 +719,10 @@ static void updateMove(const Snap& s, uint32_t now) {
     if (s_result != MAV_RESULT_IN_PROGRESS) { terminal(); return; }
     if (now-t_ack >= 300) {
         t_ack = now;
-        const uint8_t pct = (uint8_t)constrain(s.mv_progress*100.0f, 0.0f, 99.0f);
+        const uint8_t pct = running ? (uint8_t)constrain(s.mv_progress*100.0f, 0.0f, 99.0f) : 0;
         sendMoveAck(s_src_sys, s_src_comp, MAV_RESULT_IN_PROGRESS, pct, 0, s_token);
-        sendNamed(now, "MV_STATE", (float)s.mv_state);
-        sendNamed(now, "MV_PROG", s.mv_progress);
+        sendNamed(now, "MV_STATE", running ? (float)s.mv_state : 0.0f);
+        sendNamed(now, "MV_PROG", running ? s.mv_progress : 0.0f);
         sendNamed(now, "MV_TYPE", (float)s.mv_type);
     }
 }
