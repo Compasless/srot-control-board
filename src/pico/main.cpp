@@ -393,22 +393,39 @@ void loop() {
     //     n=<n> only     -> nothing coming back at all: wiring / common ground / ESC power.
     //     pres=1 rpm=0 with no motor attached is the correct healthy bench result. ---
     static uint32_t dbg_ms = 0;
-    if (now - dbg_ms >= 500) {
+    static char dbg_line[1024];
+    static size_t dbg_size = 0, dbg_sent = 0;
+    if (now - dbg_ms >= 500 && dbg_sent == dbg_size) {
         dbg_ms = now;
-        Serial.printf("link=%d armed=%d bidir=%d rpm_mode=%d loop=%d | ",
-                      link_ok, armed, s_bidir, rpm_mode, g_rpm_loop);
+        dbg_size = snprintf(dbg_line, sizeof(dbg_line),
+                            "link=%d armed=%d bidir=%d rpm_mode=%d loop=%d | ",
+                            link_ok, armed, s_bidir, rpm_mode, g_rpm_loop);
+        dbg_sent = 0;
         for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
             // cmd = what the ESP32 asked for (raw DShot in test/raw mode, target RPM in RPM
             // mode); out = the DShot value actually clocked out (-1 = beacon chirp).
             // A steady healthy `out` while the motor only judders means the firmware is
             // doing its job and the fault is in the ESC settings or motor wiring.
-            Serial.printf("M%d[cmd=%d out=%d rpm=%d pres=%d e=%u d=%u c=%u n=%u] ",
-                          i + 1, cmd[i], rv[i], rpm[i],
-                          (status[i] & TL_ST_PRESENT) ? 1 : 0,
-                          s_tc_erpm[i], s_tc_edt[i], s_tc_crc[i], s_tc_none[i]);
+            const int length = snprintf(dbg_line + dbg_size, sizeof(dbg_line) - dbg_size,
+                "M%d[cmd=%d out=%d rpm=%d pres=%d e=%u d=%u c=%u n=%u] ",
+                i + 1, cmd[i], rv[i], rpm[i], (status[i] & TL_ST_PRESENT) ? 1 : 0,
+                s_tc_erpm[i], s_tc_edt[i], s_tc_crc[i], s_tc_none[i]);
+            if (length < 0 || static_cast<size_t>(length) >= sizeof(dbg_line) - dbg_size) {
+                dbg_size = 0;
+                break;
+            }
+            dbg_size += length;
             s_tc_erpm[i] = s_tc_edt[i] = s_tc_crc[i] = s_tc_none[i] = 0;
         }
-        Serial.println();
+        if (dbg_size && dbg_size < sizeof(dbg_line)) dbg_line[dbg_size++] = '\n';
+    }
+    // SerialUSB::write waits up to a second if its FIFO fills. One writer sends only room available.
+    if (dbg_sent < dbg_size) {
+        const int room = Serial.availableForWrite();
+        if (room > 0) {
+            const size_t count = min(dbg_size - dbg_sent, static_cast<size_t>(room));
+            dbg_sent += Serial.write(reinterpret_cast<const uint8_t*>(dbg_line + dbg_sent), count);
+        }
     }
 
     rp2040.wdt_reset();

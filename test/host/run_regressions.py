@@ -27,6 +27,7 @@ cases = {
     'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'rpm_freshness': [],
     'velocity_receiver': [],
+    'pico_usb': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],
@@ -107,6 +108,10 @@ for name, modules in cases.items():
             source=(root/'src/comms/params.cpp').read_text()
             start=source.index('bool persistenceAllowed(')
             (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
+        if name == 'pico_usb':
+            source=(root/'src/pico/main.cpp').read_text()
+            start=source.index('    static uint32_t dbg_ms = 0;')
+            (Path(d)/'pico_usb.inc').write_text(source[start:source.index('    rp2040.wdt_reset();',start)])
         if name == 'velocity_receiver':
             source=(root/'src/tasks/task_mavlink.cpp').read_text()
             start=source.index('static vision_speed_bench::Receiver s_speed_bench;')

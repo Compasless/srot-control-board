@@ -22,6 +22,7 @@ and may not compile against an older API.
 | motor_tune / motor_tune_mongla7 | Actual tuning state machine and flight output line, including direct duty, break-away confirmation without a rising stimulus, successful-result averages, per-cycle Pico integral units, frame output count and abort. |
 | rpm_freshness | Actual UART poll and RPM publication blocks. Fresh eRPM flags survive a burst of telemetry, held values retain their sample stamp, and corrupt frames provide no sample. |
 | velocity_receiver | Actual MAVLink camera receiver and publication blocks. Busy locks retain accepted samples, publication retries between reports, bursts coalesce to the latest sample and delayed publication preserves capture-time expiry. |
+| pico_usb | Actual Pico diagnostic block. A full transmit FIFO causes no write, available capacity bounds every chunk, short writes retry and the complete eight-motor line survives backpressure. |
 | trim | Actual attitude/depth/feedforward modules: nonunit/zero Ki, signed transfers, clamps and current/next-cycle effort conservation. |
 | dshot | Actual RMT driver: initial and repeated stop frames, valid bit timing/CRC, nonzero-to-stop and restart. |
 | mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |

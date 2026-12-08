@@ -135,6 +135,16 @@ keep the **OLED on a clean 5 V** run, and a ~1 kΩ base resistor. The startup me
 | **GP25** (LED_BUILTIN) | out | onboard LED | power + status indicator |
 | USB | — | dev PC (bench) | debug console (`Serial`) + UF2 flashing |
 
+The Pico debug console buffers one diagnostic line and drains only the space
+reported by its USB transmit FIFO. A paused monitor retains that line while
+the output loop continues. Further diagnostic snapshots wait for it to drain.
+The 250 ms watchdog remains enabled. Hardware timing and paused-host qualification
+are still required after flashing the Pico image.
+
+The Pico environment uses the compiler's `gcc-ar` and `gcc-ranlib` wrappers
+to select its matching archive plugin. The Windows bare `ar` tool stalled
+on library creation during this build qualification.
+
 **Onboard LED status** (the Pico 2 has no power LED, so GP25 shows both "powered" and state).
 On at boot = powered. Then:
 
