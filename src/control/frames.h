@@ -141,6 +141,49 @@ static const Thruster VECTORED8_T[8] = {
     { "v_RL", { -0.150f, -0.150f, 0.0f }, {  0.0f, 0.0f, 1.0f } },
 };
 
+// ── FRAME 3: MONGLA-7 — the final hull ───────────────────────────────────────
+//
+// The mongla-5 tunnels and axial unit, plus a roll pair in pods either side of
+// the body. Seven thrusters on six axes: every axis is actuated and there is one
+// redundant direction (four vertical-axis thrusters span heave, pitch and roll).
+//
+// PROVENANCE. Mongla.step, exported from Onshape 2026-11-30T14:51:34Z, sha256
+// 8ca3353b13bc8c8e222f825bc54e07870ecb40ce0f708237940b1337530275b0, read with
+// OpenCascade by mongla_ws `tools/site/step_to_glb.py --thrusters`. Each position
+// is a PROPELLER HUB, in metres from the hull axis at the middle of the 702.0 mm
+// length. That origin is a construction datum, NOT the centre of mass, which is
+// unknown: Onshape assigns no material to any part.
+//
+// The STEP's axes are x across, y up, z along the hull with the axial unit at
+// +z. This file's are +X starboard, +Y forward, +Z up, so
+//        X = -x_step      Y = z_step      Z = y_step
+// which is a rotation, not a mirror. `test/native/test_mongla7.cpp` holds the
+// STEP numbers as exported and checks this table against them through that map.
+//
+// What the CAD says and a symmetric table would not: the lateral hubs sit
+// 1.061 mm below the axis, so sway carries a small roll moment; the lateral
+// pair is 353.057 mm apart and not centred (177.358 / 175.699 mm); the roll
+// hubs differ by 0.370 mm across and 0.839 mm along. None is rounded away.
+//
+// Caution: THE ORDER IS THE OUTPUT CHANNEL ORDER. Rows 1 to 5 keep mongla-5's
+// order, so a hull wired for that frame keeps its first five channels; the roll
+// pair takes outputs 6 and 7 and output 8 is unused. If the vehicle is wired
+// otherwise, the table is reordered to match the vehicle, not the reverse.
+//
+// Caution: WHICH END IS THE BOW IS NOT SETTLED BY THE CAD. The axial unit is at
+// +Y here; whether it is a tractor at the bow or a pusher at the stern is fixed
+// against the vehicle. So is every sign: MOT_n_DIRECTION, one output at a time.
+static const Thruster MONGLA7_T[7] = {
+    // name          position (m)                          axis (unit)
+    { "lat_aft",   { -0.008350f, -0.175699f, -0.001061f }, { 1.0f, 0.0f, 0.0f } },
+    { "lat_fwd",   { -0.008350f,  0.177358f, -0.001061f }, { 1.0f, 0.0f, 0.0f } },
+    { "vert_aft",  {  0.0f,      -0.260500f,  0.007450f }, { 0.0f, 0.0f, 1.0f } },
+    { "vert_fwd",  {  0.0f,       0.258500f,  0.007450f }, { 0.0f, 0.0f, 1.0f } },
+    { "axial",     {  0.0f,       0.323550f,  0.0f      }, { 0.0f, 1.0f, 0.0f } },
+    { "roll_stbd", {  0.115941f,  0.001383f,  0.005482f }, { 0.0f, 0.0f, 1.0f } },
+    { "roll_port", { -0.115571f,  0.002222f,  0.005802f }, { 0.0f, 0.0f, 1.0f } },
+};
+
 // FRAME_CLASS parameter values. 0 is deliberately NOT in this table: it is the
 // legacy literal matrix in `mixer.cpp` and must stay reachable without any of
 // this code running, so that adopting the allocator can never be the reason a
@@ -149,16 +192,27 @@ enum Class : int {
     CLASS_LEGACY_VECTORED8 = 0,   // mixer.cpp's +-1 matrix, unchanged
     CLASS_MONGLA5          = 1,
     CLASS_VECTORED8_GEOM   = 2,   // needs measured arms — see above
+    CLASS_MONGLA7          = 3,   // the final hull: seven thrusters, six axes
 };
 
 inline const Frame* get(int cls) {
     static const Frame f1 = { "mongla5",       5, MONGLA5_T   };
     static const Frame f2 = { "vectored8_geom", 8, VECTORED8_T };
+    static const Frame f3 = { "mongla7",        7, MONGLA7_T   };
     switch (cls) {
         case CLASS_MONGLA5:        return &f1;
         case CLASS_VECTORED8_GEOM: return &f2;
+        case CLASS_MONGLA7:        return &f3;
         default:                   return nullptr;   // 0 = legacy, handled elsewhere
     }
+}
+
+// Whether a FRAME_CLASS parameter value names a geometric frame in this file.
+// The one test `params::set` and boot both apply, so a class added to the table
+// above is selectable without a second list to forget. Only whole numbers.
+inline bool selectable(float value) {
+    const int cls = static_cast<int>(value);
+    return static_cast<float>(cls) == value && get(cls) != nullptr;
 }
 
 }  // namespace frames

@@ -385,8 +385,24 @@ Release builds use the legacy eight-thruster matrix. An experimental build can
 enable the geometry selector with `-DSROT_ENABLE_GEOMETRIC_FRAMES=1`. In that
 build, `FRAME_CLASS = 0` still uses the legacy mixer. Class 1 is the historical
 five-thruster reference layout with no roll authority. Class 2 also requires
-measured vectored-eight station arms (`FRAME_ARMS_OK`). The final seven-thruster
-hull has a separate geometry and channel map.
+measured vectored-eight station arms (`FRAME_ARMS_OK`). Class 3 is the final
+seven-thruster hull, read from the CAD: all six axes, one redundant direction.
+Its outputs are 1 `lat_aft`, 2 `lat_fwd`, 3 `vert_aft`, 4 `vert_fwd`, 5 `axial`,
+6 `roll_stbd`, 7 `roll_port`; output 8 is unused. The `esp32-mongla7` environment
+builds with the selector enabled.
+
+| axis | authority, class 3 (one thruster's full output = 1) |
+|---|---|
+| sway | 1.9906 |
+| surge | 1.0000 |
+| heave | 3.9876 |
+| pitch | 0.5162 m |
+| roll | 0.2313 m |
+| yaw | 0.3531 m |
+
+Surge has one thruster and no reserve; losing a lateral or the axial unit loses
+an axis, while any one vertical or roll unit can be lost and all six remain
+(`test/native/test_mongla7.cpp`).
 
 `FRAME_CLASS` takes effect after reboot. Check motor output mapping and direction
 for the installed hull before arming an experimental build. An active geometric
