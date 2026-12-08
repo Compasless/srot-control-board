@@ -5,24 +5,26 @@ NVS transactions and deferred calibration/tune saves. UART requests dispatch on
 that task. `Task_LoRaSD` parses incoming frames and enqueues complete messages; it
 does not call the handlers or open the shared `Preferences` object.
 
-The static inbox holds four records. Each carries the complete MAVLink message,
-its actual receive time and its origin. A short ESP32 `portMUX` protects only the
-bounded copy and indices. No handler, state mutex, UART or NVS operation runs
-under that spinlock. One communications pass drains at most four inbox records
-and accepts at most four decoded UART messages before servicing periodic work.
-This bounds dispatch count, not each handler's duration or malformed-byte parsing.
+The static inbox holds four ordinary records and one reserved DISARM record.
+Each carries the complete MAVLink message, its actual receive time and its
+origin. A short ESP32 `portMUX` protects only the bounded copy and indices.
+No handler, state mutex, UART or NVS operation runs under that spinlock. One
+communications pass drains at most four inbox records and accepts at most four
+decoded UART messages before servicing periodic work. This bounds dispatch
+count and leaves handler duration and byte parsing to their own limits.
 
-A full inbox rejects the new record and queues a warning. A record whose age has
-reached the existing `MANUAL_FRESH_MS` budget is discarded with a retry warning;
-no new physical timeout was introduced. Neither path sends an accepted command
-ACK. Clients may therefore time out and retry. Accepted heartbeat and manual
-records keep their receive timestamp, so delayed dispatch cannot manufacture
-current link presence or extend the full-authority pilot interval.
+A valid DISARM takes priority and cancels prior queued commands and pilot input.
+A full ordinary inbox withholds the LoRa admission receipt. An expired command
+that had already been admitted receives `TEMPORARILY_REJECTED`; a cancelled
+command receives `CANCELLED`. An arm or disarm that times out waiting for the
+control-state lock reports `TEMPORARILY_REJECTED` so the client can retry.
+Heartbeat and manual records keep their receive timestamp, so delayed dispatch
+cannot manufacture current link presence or extend the pilot freshness window.
 
-Source and target identities remain in the copied frame. Existing replies still
-use UART plus the enabled LoRa downlink tap. There is no new per-link routing or
-delivery acknowledgement. The queue's origin is retained so link policy can be
-applied consistently; a LoRa request does not masquerade as a UART receive.
+Source and target identities remain in the copied frame. Replies still use UART
+and the enabled LoRa downlink tap. The radio admission receipt confirms that
+the inbox accepted a transaction. The terminal MAVLink outcome and fresh
+vehicle state confirm whether DISARM took effect.
 
 ## What ownership fixes
 

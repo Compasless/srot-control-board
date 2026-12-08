@@ -36,12 +36,13 @@ void Task_SensorRead(void* pv) {
     bar30::Sample  baro;
     analog_mon::Sample an;
 
-    // Decimation counters off the TASK_SENSOR_HZ (500 Hz) base. A Bar30 read busy-waits
-    // ~2-3 ms, so keep it well off the fast path: ~20 Hz is plenty for depth.
-    const uint16_t BARO_DIV  = TASK_SENSOR_HZ / 20;   // ~20 Hz when healthy
-    const uint8_t  ANLG_DIV  = TASK_SENSOR_HZ / 10;   // ~10 Hz
-    uint16_t baro_cnt = 0, baro_div = BARO_DIV;       // baro_div backs off if reads fail
-    uint8_t  anlg_cnt = 0;
+    const uint8_t ANLG_DIV = TASK_SENSOR_HZ / 10;
+    uint8_t anlg_cnt = 0;
+#ifndef SROT_BAR30_OSR8192
+    // The standard Bar30 path decimates its blocking reads and backs off on failure.
+    const uint16_t BARO_DIV = TASK_SENSOR_HZ / 20;
+    uint16_t baro_cnt = 0, baro_div = BARO_DIV;
+#endif
 
     for (;;) {
         // --- Snapshot the calibration inputs we need (short lock) ---
@@ -61,6 +62,10 @@ void Task_SensorRead(void* pv) {
         // --- IMU every cycle ---
         bool imu_new = bno085::poll(imu);
 
+#ifdef SROT_BAR30_OSR8192
+        // --- Bar30, one conversion step per tick; it backs off by itself on failure ---
+        bool baro_new = (bar30::poll(baro, baro_zero) == bar30::Poll::SAMPLE);
+#else
         // --- Bar30 decimated, with back-off ---
         // A flaky/failing Bar30 can busy-wait each read; if it fails, back off to ~1/2 s so it
         // can't repeatedly stall Core 1 (which would starve the DShot task → Pico link flap).
@@ -69,6 +74,9 @@ void Task_SensorRead(void* pv) {
             baro_cnt = 0;
             baro_new = bar30::read(baro, baro_zero);
             baro_div = baro_new ? BARO_DIV : (uint16_t)(TASK_SENSOR_HZ / 2);
+        }
+#endif
+        if (baro_new) {
 
             // --- Auto-zero the barometer when it has NEVER been calibrated ---------------
             //
@@ -106,8 +114,11 @@ void Task_SensorRead(void* pv) {
                     snprintf(b, sizeof(b), "Depth auto-zeroed at %.1f mbar (not saved)",
                              baro.pressure_mbar);
                     mav_stream::queueStatusText(MAV_SEVERITY_WARNING, b);
-                    // Re-read against the new reference so this cycle already publishes ~0.
+#ifdef SROT_BAR30_OSR8192
+                    baro.depth_m = bar30::depthAt(baro_zero);
+#else
                     baro_new = bar30::read(baro, baro_zero);
+#endif
                 }
             }
         }

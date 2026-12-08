@@ -11,6 +11,7 @@ struct Entry {
     mavlink_message_t message;
     uint32_t received_ms;
     Origin origin;
+    bool cancelled;
 };
 constexpr uint8_t CAPACITY = 4;
 bool push(const mavlink_message_t& message, uint32_t received_ms, Origin origin);

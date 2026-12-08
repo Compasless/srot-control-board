@@ -29,6 +29,8 @@ cases = {
     'calibration_reports': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'inbox': ['comms/command_inbox.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
+    'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
+    'move_token': ['comms/mavlink_bridge.cpp'],
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'channel_selectors': [],
     'flare_order': [],
@@ -49,9 +51,21 @@ for name, modules in cases.items():
             start=source.index('bool enqueueLoRa(')
             end=source.index('void update(',start)
             (Path(d)/'inbox_dispatch.inc').write_text(source[start:end])
+            start=source.index('static bool setArmed(bool armed) {')
+            end=source.index('// Source of the in-flight', start)
+            (Path(d)/'inbox_arming.inc').write_text(source[start:end])
             source=(root/'src/comms/params.cpp').read_text()
             (Path(d)/'params_set.inc').write_text(source[source.index('bool set('):source.index('bool saveAll(')])
-        if name=='movement':
+        if name=='move_token':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('static void ackCommand(')
+            (Path(d)/'request_replies.inc').write_text(source[start:source.index('static bool setArmed(bool armed);',start)])
+            start=source.index('static uint8_t dispatchCommand(')
+            end=source.index('    switch (command) {',start)+len('    switch (command) {')
+            (Path(d)/'dispatch_guard.inc').write_text(source[start:end])
+            start=source.index('static void onCommandLong(')
+            (Path(d)/'command_handlers.inc').write_text(source[start:source.index('static void onParamSet(',start)])
+        if name in ('movement', 'movement_distance', 'move_token'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],
                     source[source.index('static void sendHeartbeat('):source.index('static void sendAttitude(')],
@@ -62,6 +76,9 @@ for name, modules in cases.items():
             start=source.index('        case MAV_CMD_SROT_MOVE:')
             end=source.index('        case MAV_CMD_DO_MOTOR_TEST:',start)
             (Path(d)/'move_command.inc').write_text(source[start:end])
+            helper_start=source.index('static bool integerInRange(')
+            helper_end=source.index('// p[0..6]',helper_start)
+            (Path(d)/'move_command_validation.inc').write_text(source[helper_start:helper_end])
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('        if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq) {')
             end=source.index('        // Tune modes.',start)
@@ -101,6 +118,9 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
+        if name == 'movement_distance':
+            cmd[-1] = str(HERE/'fixtures'/'movement.cpp')
+            cmd.insert(1, '-DSROT_DISTANCE_CONTROL')
         cmd += [str(root/'src'/m) for m in modules] + ['-o',str(binary)]
         build=subprocess.run(cmd,text=True,capture_output=True)
         if build.returncode:

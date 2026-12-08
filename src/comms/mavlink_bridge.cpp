@@ -4,6 +4,7 @@
 
 #include "comms/mavlink_bridge.h"
 #include "config.h"
+#include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
@@ -17,57 +18,87 @@ static SemaphoreHandle_t txMutex() {
     return m;
 }
 
-// --- LoRa downlink tap: length-prefixed byte ring (8 KB) ---------------------
-static const size_t   LORA_RING_SZ = 16384;   // holds a full 189-param burst + margin
-static uint8_t        s_ring[LORA_RING_SZ];
-static size_t         s_head = 0, s_tail = 0;   // head = write, tail = read
-static bool           s_lora_tap = false;
+// --- LoRa downlink tap: length-prefixed replies by priority -----------------
+template <size_t Capacity>
+struct LoRaRing {
+    uint8_t bytes[Capacity];
+    size_t head = 0, tail = 0;
+
+    bool empty() const { return head == tail; }
+    void clear() { tail = head; }
+    void push(const uint8_t* data, uint16_t length) {
+        if (length + 1u > (tail + Capacity - head - 1) % Capacity) return;
+        append(static_cast<uint8_t>(length));
+        for (uint16_t i = 0; i < length; ++i) append(data[i]);
+    }
+    uint16_t pop(uint8_t* data, uint16_t capacity) {
+        if (empty()) return 0;
+        const uint16_t length = take();
+        for (uint16_t i = 0; i < length; ++i) {
+            const uint8_t byte = take();
+            if (i < capacity) data[i] = byte;
+        }
+        return length <= capacity ? length : 0;
+    }
+private:
+    void append(uint8_t byte) { bytes[head] = byte; head = (head + 1) % Capacity; }
+    uint8_t take() { const uint8_t byte = bytes[tail]; tail = (tail + 1) % Capacity; return byte; }
+};
+
+static LoRaRing<16384> s_bulk;
+static LoRaRing<1024> s_priority;
+static LoRaRing<768> s_acks;
+static std::atomic<bool> s_lora_tap{false};
 static SemaphoreHandle_t ringMutex() {
     static SemaphoreHandle_t m = xSemaphoreCreateMutex();
     return m;
 }
-static inline size_t ringFree() {
-    return (s_tail + LORA_RING_SZ - s_head - 1) % LORA_RING_SZ;
-}
-static void ringPush(const uint8_t* buf, uint16_t len) {
-    xSemaphoreTake(ringMutex(), portMAX_DELAY);
-    if ((size_t)(len + 2) <= ringFree()) {   // drop whole frame if it won't fit
-        s_ring[s_head] = (uint8_t)(len & 0xff);        s_head = (s_head + 1) % LORA_RING_SZ;
-        s_ring[s_head] = (uint8_t)((len >> 8) & 0xff); s_head = (s_head + 1) % LORA_RING_SZ;
-        for (uint16_t i = 0; i < len; ++i) { s_ring[s_head] = buf[i]; s_head = (s_head + 1) % LORA_RING_SZ; }
-    }
-    xSemaphoreGive(ringMutex());
-}
-
 // Copy whitelisted control-plane messages into the LoRa ring when the tap is on.
 static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t len) {
-    if (!s_lora_tap) return;
+    if (!s_lora_tap || len > UINT8_MAX) return;
     switch (msg.msgid) {
+        case MAVLINK_MSG_ID_NAMED_VALUE_FLOAT: {
+            // Capabilities only. Decode the payload: MAVLink 2 trims trailing zeros.
+            mavlink_named_value_float_t named;
+            mavlink_msg_named_value_float_decode(&msg, &named);
+            static constexpr char move_cap_name[10] = "MOVE_CAP";
+            bool capability = memcmp(named.name, move_cap_name, sizeof(named.name)) == 0;
+#ifdef SROT_DISTANCE_CONTROL
+            static constexpr char distance_cap_name[10] = "DIST_CAP";
+            capability |= memcmp(named.name, distance_cap_name, sizeof(named.name)) == 0;
+#endif
+            if (!capability) break;
+        }
+        // fall through
         case MAVLINK_MSG_ID_PARAM_VALUE:
         case MAVLINK_MSG_ID_COMMAND_ACK:
         case MAVLINK_MSG_ID_STATUSTEXT:
         case MAVLINK_MSG_ID_AUTOPILOT_VERSION:
-            ringPush(buf, len);
+            xSemaphoreTake(ringMutex(), portMAX_DELAY);
+            if (s_lora_tap) {
+                if (msg.msgid == MAVLINK_MSG_ID_COMMAND_ACK) s_acks.push(buf, len);
+                else if (msg.msgid == MAVLINK_MSG_ID_PARAM_VALUE) s_bulk.push(buf, len);
+                else s_priority.push(buf, len);
+            }
+            xSemaphoreGive(ringMutex());
             break;
         default: break;
     }
 }
 
-void loraTapEnable(bool on) { s_lora_tap = on; }
+void loraTapEnable(bool on) {
+    if (s_lora_tap == on) return;
+    xSemaphoreTake(ringMutex(), portMAX_DELAY);
+    s_lora_tap = on;
+    if (!on) { s_bulk.clear(); s_priority.clear(); s_acks.clear(); }
+    xSemaphoreGive(ringMutex());
+}
 
 uint16_t loraTapPop(uint8_t* buf, uint16_t cap) {
-    uint16_t len = 0;
     xSemaphoreTake(ringMutex(), portMAX_DELAY);
-    if (s_head != s_tail) {
-        uint16_t lo = s_ring[s_tail]; s_tail = (s_tail + 1) % LORA_RING_SZ;
-        uint16_t hi = s_ring[s_tail]; s_tail = (s_tail + 1) % LORA_RING_SZ;
-        len = (uint16_t)(lo | (hi << 8));
-        for (uint16_t i = 0; i < len; ++i) {
-            uint8_t b = s_ring[s_tail]; s_tail = (s_tail + 1) % LORA_RING_SZ;
-            if (i < cap) buf[i] = b;
-        }
-        if (len > cap) len = 0;   // shouldn't happen; frame consumed either way
-    }
+    uint16_t len = s_acks.pop(buf, cap);
+    if (!len) len = s_priority.pop(buf, cap);
+    if (!len) len = s_bulk.pop(buf, cap);
     xSemaphoreGive(ringMutex());
     return len;
 }

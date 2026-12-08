@@ -16,6 +16,7 @@
 #include "drivers/bar30.h"           // jitterP2P() — why depth withdrew
 #include "comms/ui_log.h"
 #include "config.h"
+#include "move_token.h"
 #include "state_types.h"
 
 // Diagnostics globals (defined in main.cpp).
@@ -52,7 +53,7 @@ struct Snap {
     uint8_t  mv_type = 0, mv_state = 0, mv_src_sys = 0, mv_src_comp = 0;
     float    mv_progress = 0;
     uint32_t mv_seq = 0, mv_done_seq = 0;
-    float    mv_token = 0;
+    int32_t  mv_token = 0;
     MoveOutcome mv_done_outcome = MoveOutcome::NONE;
 };
 
@@ -89,9 +90,10 @@ static void snapshot(Snap& s) {
             s.atune = c.autotune_active;
             s.mv_active = c.mv_active; s.mv_type = c.mv_type; s.mv_state = c.mv_state;
             s.mv_progress = c.mv_progress;
-            s.mv_seq = c.mv_seq; s.mv_done_seq = c.mv_done_seq; s.mv_token = c.mv_token;
+            s.mv_seq = c.mv_seq; s.mv_done_seq = c.mv_done_seq;
             s.mv_done_outcome = c.mv_done_outcome;
             s.mv_src_sys = c.mv_src_sys; s.mv_src_comp = c.mv_src_comp;
+            s.mv_token = c.mv_token;
         }
     }
     {
@@ -588,21 +590,22 @@ void sendAutopilotVersion() {
 }
 
 // COMMAND_ACK addressed back to the move's sender (Jetson), carrying progress %.
+// A tokened request's ACK carries its token above the detail byte (move_token.h).
 static bool sendMoveAck(uint8_t sys, uint8_t comp, uint8_t result, uint8_t progress,
-                        int32_t detail = 0) {
+                        int32_t detail = 0, int32_t token = 0) {
     mavlink_message_t m;
     mavlink_msg_command_ack_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-        MAV_CMD_SROT_MOVE, result, progress, detail, sys, comp);
+        MAV_CMD_SROT_MOVE, result, progress, srotMoveAckParam2(token, detail), sys, comp);
     return mav::txReliable(m);
 }
 
-// The request token, sent reliably immediately before each ACK of that request:
-// the host pairs a terminal ACK with the MV_TOKEN just before it on this link.
-// Reliable on purpose: a dropped token would pair the ACK with an older one.
-static bool sendMoveToken(uint32_t t, float token) {
-    mavlink_message_t m;
-    mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t, "MV_TOKEN", token);
-    return mav::txReliable(m);
+// What this firmware does with SROT_MOVE that an older one does not, as bits.
+// A client that sends a token needs to know a reply without one is not its own.
+static void sendMoveCapability(uint32_t now) {
+    // Ten bytes, zero-padded: the packer copies the whole name field, and the
+    // LoRa tap compares all of it.
+    static constexpr char name[10] = "MOVE_CAP";
+    sendNamed(now, name, (float)SROT_MOVE_CAP_TOKEN);
 }
 
 static uint8_t moveResult(MoveOutcome outcome) {
@@ -622,21 +625,22 @@ static void updateMove(const Snap& s, uint32_t now) {
     static uint32_t s_seq = 0, t_ack = 0, s_track_ms = 0;
     static bool s_seen_active = false, s_resolved = false;
     static uint8_t s_src_sys = 0, s_src_comp = 0;
-    static float s_token = 0;
     static uint8_t s_result = MAV_RESULT_IN_PROGRESS;
-    static int32_t s_detail = 0;
+    static int32_t s_detail = 0, s_token = 0;
 
     auto setOutcome = [&](MoveOutcome outcome) {
         s_result = moveResult(outcome);
         s_detail = 0;
         if (outcome == MoveOutcome::TIMED_OUT) s_detail = SROT_MOVE_DETAIL_TIMED_OUT;
         if (outcome == MoveOutcome::REACHED) s_detail = SROT_MOVE_DETAIL_REACHED;
+#ifdef SROT_DISTANCE_CONTROL
+        if (outcome == MoveOutcome::VELOCITY_LOST) s_detail = SROT_MOVE_DETAIL_VELOCITY_LOST;
+#endif
     };
 
     auto terminal = [&]() -> bool {
         const uint8_t pct = s_result == MAV_RESULT_ACCEPTED ? 100 : 0;
-        if (!sendMoveToken(now, s_token)) return false;   // no ACK without its token
-        if (!sendMoveAck(s_src_sys, s_src_comp, s_result, pct, s_detail)) return false;
+        if (!sendMoveAck(s_src_sys, s_src_comp, s_result, pct, s_detail, s_token)) return false;
         sendNamed(now, "MV_STATE", 0); // phase values are unchanged
         sendNamed(now, "MV_PROG", s_result == MAV_RESULT_ACCEPTED ? 1.0f : 0.0f);
         s_resolved = true;
@@ -671,8 +675,7 @@ static void updateMove(const Snap& s, uint32_t now) {
     if (now-t_ack >= 300) {
         t_ack = now;
         const uint8_t pct = (uint8_t)constrain(s.mv_progress*100.0f, 0.0f, 99.0f);
-        if (sendMoveToken(now, s_token))
-            sendMoveAck(s_src_sys, s_src_comp, MAV_RESULT_IN_PROGRESS, pct);
+        sendMoveAck(s_src_sys, s_src_comp, MAV_RESULT_IN_PROGRESS, pct, 0, s_token);
         sendNamed(now, "MV_STATE", (float)s.mv_state);
         sendNamed(now, "MV_PROG", s.mv_progress);
         sendNamed(now, "MV_TYPE", (float)s.mv_type);
@@ -923,6 +926,19 @@ void update(uint32_t now) {
         sendNamed(now, "DEM_FWD", controlDemandFwd());
         sendNamed(now, "DEM_LAT", controlDemandLat());
         sendNamed(now, "CURR", s.curr);
+        static uint32_t last_move_cap_ms = 0;
+        if (now - last_move_cap_ms >= 1000) {
+            last_move_cap_ms = now;
+            sendMoveCapability(now);
+        }
+#ifdef SROT_DISTANCE_CONTROL
+        static constexpr char distance_cap_name[10] = "DIST_CAP";
+        static uint32_t last_distance_cap_ms = 0;
+        if (now - last_distance_cap_ms >= 1000) {
+            last_distance_cap_ms = now;
+            sendNamed(now, distance_cap_name, 1.0f);
+        }
+#endif
         // Live pilot gain — the gain buttons change this at runtime, so a joystick UI has
         // no other way to know the current value (JS_GAIN_DEFAULT is only the boot value).
         sendNamed(now, "GAIN", mav_commands::pilotGain());

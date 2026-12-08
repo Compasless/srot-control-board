@@ -20,7 +20,7 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 | `Task_MAVLink` | 0 | 2 | 100 Hz | MAVLink RX/TX, params, deferred flash |
 | `Task_UI_Status` | 0 | 1 | 30 Hz | OLED (+ "Booting SROT" splash) + PCA9685 aux + RGB |
 | `Task_Buzzer` | 0 | 1 | 200 Hz | buzzer melodies/alerts (uniform timing); self-detects events, gated by `BUZZ_MASK` |
-| `Task_LoRa_SD` | 0 | 1 | 20 Hz | LoRa mission RX + SD log + ESP-NOW |
+| `Task_LoRa_SD` | 0 | 1 | 8 Hz LoRa slots, 20 Hz maintenance | LoRa mission RX and GCS link, SD log, ESP-NOW |
 
 Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeRTOS tick.
 
@@ -63,6 +63,11 @@ Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeR
 ```
 
 ### Sensing
+
+The optional `esp32-bar30-osr8192` build advances pressure conversion and PROM
+recovery across sensor ticks. Use this profile for the still-pressure and
+output-isolated timing checks. The standard profile retains the OSR 256 path.
+
 Attitude comes from the **BNO085's onboard sensor fusion** (accel+gyro, **mag never fused**) —
 a ready GAME_ROTATION_VECTOR quaternion at 400 Hz over I2C, read **INT-gated** (only when the
 sensor signals a full packet). SROT does not run its own EKF. Quaternion→euler clamps the

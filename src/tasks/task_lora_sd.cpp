@@ -7,6 +7,7 @@
 #include "config.h"
 #include "state_types.h"
 #include <SPI.h>
+#include <esp_system.h>
 #include "comms/params.h"
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_stream.h"      // queueStatusText — thruster-pack link notices
@@ -20,24 +21,168 @@ extern volatile uint32_t g_stack_hw[6];   // [4] = this task
 // MAVLink received over LoRa (uplink from the ground station): parse on a dedicated
 // channel, then hand off to the sole dispatcher in Task_MAVLink. NVS and command
 // session state must never be entered concurrently by these two tasks.
-static volatile uint16_t s_ul_rx = 0;         // diag: decoded uplink MAVLink messages
-static volatile uint32_t s_last_uplink_ms = 0; // last LoRa uplink packet (→ LoRa GCS active)
-static void onLoraUplink(const uint8_t* buf, int len) {
-    s_last_uplink_ms = millis();
-    mavlink_message_t msg;
-    mavlink_status_t st;
-    for (int i = 0; i < len; ++i)
-        if (mavlink_parse_char(MAVLINK_COMM_1, buf[i], &msg, &st)) {
-            ++s_ul_rx;
-            if (!mav_commands::enqueueLoRa(msg, millis()))
-                mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
-                    "LoRa command queue full - request dropped");
+static uint32_t s_last_uplink_ms = 0;
+static uint32_t s_peer = 0;
+static uint16_t s_ul_slots = 0;
+static uint16_t s_manual_slots = 0;
+static uint16_t s_active_slot = 0;
+static uint16_t s_uplink_ack = 0;
+static uint16_t s_tx_skips = 0;
+static int8_t s_ul_snr = 0;
+static bool s_slot_open = false;
+static bool s_slot_received = false;
+
+static uint8_t s_reply[UINT8_MAX];
+static uint8_t s_reply_size = 0;
+static uint8_t s_reply_offset = 0;
+static uint16_t s_reply_id = 1;
+static bool s_reply_sent = false;
+
+static void nextReplyFragment() {
+    if (++s_reply_id == 0) ++s_reply_id;
+    s_reply_sent = false;
+}
+
+static void clearReply() {
+    mav::loraTapEnable(false);
+    s_reply_size = s_reply_offset = 0;
+    nextReplyFragment();
+}
+
+static void onLoraUplink(const uint8_t* buf, int len, float snr) {
+    if (len < static_cast<int>(sizeof(LoraUplink)) || !s_slot_open || s_slot_received) return;
+    LoraUplink frame;
+    memcpy(&frame, buf, sizeof(frame));
+    if (frame.slot != s_active_slot || !frame.peer_id) return;
+
+    mavlink_message_t scratch{}, msg{};
+    mavlink_status_t parser{}, result{};
+    const bool has_message = len > static_cast<int>(sizeof(frame));
+    if (has_message) {
+        if (buf[sizeof(frame)] != MAVLINK_STX) return;
+        uint8_t framing = MAVLINK_FRAMING_INCOMPLETE;
+        for (int i = sizeof(frame); i < len; ++i) {
+            framing = mavlink_frame_char_buffer(&scratch, &parser, buf[i], &msg, &result);
+            if (framing != MAVLINK_FRAMING_INCOMPLETE && i != len - 1) return;
         }
+        if (framing != MAVLINK_FRAMING_OK) return;
+    } else if (frame.transaction) {
+        return;
+    }
+
+    const uint32_t now = millis();
+    s_slot_received = true;
+    ++s_ul_slots;
+    s_ul_snr = static_cast<int8_t>(snr * 4);
+    s_last_uplink_ms = now;
+    if (s_peer != frame.peer_id) {
+        if (s_peer) clearReply();
+        s_peer = frame.peer_id;
+        s_uplink_ack = 0;
+    }
+    mav::loraTapEnable(true);
+    if (s_reply_sent && frame.reply_ack == s_reply_id) {
+        const uint16_t offset = s_reply_offset + LORA_REPLY_CHUNK;
+        if (offset >= s_reply_size) s_reply_offset = s_reply_size = 0;
+        else s_reply_offset = offset;
+        nextReplyFragment();
+    }
+    if (!has_message) return;
+    if (frame.transaction) {
+        // A retry can use a new slot while keeping the same transaction.
+        if (s_uplink_ack && static_cast<int16_t>(frame.transaction - s_uplink_ack) <= 0) return;
+        if (mav_commands::enqueueLoRa(msg, now)) s_uplink_ack = frame.transaction;
+    } else if (msg.msgid == MAVLINK_MSG_ID_HEARTBEAT || msg.msgid == MAVLINK_MSG_ID_MANUAL_CONTROL) {
+        if (mav_commands::enqueueLoRa(msg, now) && msg.msgid == MAVLINK_MSG_ID_MANUAL_CONTROL)
+            ++s_manual_slots;
+    }
+}
+
+static bool beacon(uint16_t sequence, uint32_t boot_id, uint32_t deadline) {
+    LoraTelem t{};
+    LoraSlow slow{};
+    t.magic0 = LORA_TELEM_MAGIC0;
+    t.magic1 = LORA_TELEM_MAGIC1;
+    t.seq = sequence;
+    const bool slow_slot = (sequence & 3u) == 0;
+    {
+        StateLock lock(g_state.mtx_control, pdMS_TO_TICKS(1));
+        if (!lock.ok()) return false;  // a missed slot is observable; a fabricated state is not
+        t.mode = static_cast<uint8_t>(g_state.control.mode);
+        if (g_state.control.armed) t.flags |= LT_FLAG_ARMED;
+    }
+    {
+        StateLock lock(g_state.mtx_sensors, 0);
+        if (lock.ok()) {
+            const SensorState& x = g_state.sensors;
+            t.roll_cd = static_cast<int16_t>(x.roll * 5729.578f);
+            t.pitch_cd = static_cast<int16_t>(x.pitch * 5729.578f);
+            t.yaw_cd = static_cast<int16_t>(x.yaw * 5729.578f);
+            t.depth_cm = static_cast<int16_t>(x.depth_m * 100.0f);
+            if (x.imu_valid) t.flags |= LT_FLAG_ATT_VALID;
+            if (x.leak) t.flags |= LT_FLAG_LEAK;
+            if (x.kill_switch) t.flags |= LT_FLAG_KILL;
+            const bool fresh = x.baro_valid && x.baro_stamp_ms &&
+                               millis() - x.baro_stamp_ms < DEPTH_STALE_MS;
+            if (fresh) t.flags |= LT_FLAG_DEPTH_VALID;
+            if (slow_slot) {
+                slow.batt_mv = static_cast<uint16_t>(x.pm1_voltage * 1000.0f);
+                slow.aux_mv = x.pm2_present ? static_cast<uint16_t>(x.pm2_voltage * 1000.0f) : 0;
+                slow.curr_ca = static_cast<int16_t>(x.curr_a * 100.0f);
+                if (fresh && x.water_temp_c > -127.0f && x.water_temp_c < 127.0f) {
+                    slow.wtemp_c = static_cast<int8_t>(x.water_temp_c);
+                    t.flags |= LT_FLAG_TEMP_VALID;
+                }
+                t.flags |= LT_FLAG_SLOW;
+            }
+        }
+    }
+    if (slow_slot) {
+        StateLock lock(g_state.mtx_thrusters, 0);
+        if (lock.ok()) {
+            for (int i = 0; i < 8 && i < NUM_THRUSTERS; ++i) slow.rpm[i] = g_state.thrusters.rpm[i];
+            if (g_state.thrusters.link_ok) t.flags |= LT_FLAG_THR_LINK;
+        }
+    }
+
+    t.boot_id = boot_id;
+    t.peer_id = s_peer;
+    t.uplink_ack = s_uplink_ack;
+    t.ul_slots = s_ul_slots;
+    t.ul_snr_qdb = s_ul_snr;
+    t.tx_skips = s_tx_skips;
+    t.manual_slots = s_manual_slots;
+
+    // Even slots reserve room for the largest uplink. Odd slots may carry one
+    // reliable reply fragment alongside current state and a fresh joystick reply.
+    uint8_t wire[sizeof(t) + LORA_REPLY_CHUNK];
+    size_t extra = 0;
+    if (t.flags & LT_FLAG_SLOW) {
+        memcpy(wire + sizeof(t), &slow, sizeof(slow));
+        extra = sizeof(slow);
+    } else if ((sequence & 1u) && s_peer) {
+        if (!s_reply_size) s_reply_size = mav::loraTapPop(s_reply, sizeof(s_reply));
+        if (s_reply_size) {
+            t.reply_id = s_reply_id;
+            t.reply_offset = s_reply_offset;
+            t.reply_size = s_reply_size;
+            extra = min(static_cast<int>(LORA_REPLY_CHUNK), s_reply_size - s_reply_offset);
+            memcpy(wire + sizeof(t), s_reply + s_reply_offset, extra);
+        }
+    }
+    const uint32_t remaining = deadline - millis();
+    if (remaining > LORA_SLOT_MS || remaining < LORA_SLOT_MS - 20u) return false;
+    t.slot_budget_ms = remaining;
+    t.crc = lora_telem_crc(&t);
+    memcpy(wire, &t, sizeof(t));
+    if (!lora_mission::sendRaw(wire, sizeof(t) + extra)) return false;
+    if (t.reply_id) s_reply_sent = true;
+    return true;
 }
 
 void Task_LoRa_SD(void* pv) {
     const TickType_t period = pdMS_TO_TICKS(1000 / TASK_LORA_SD_HZ);
-    TickType_t last = xTaskGetTickCount();
+    TickType_t maintenance_last = xTaskGetTickCount();
 
     // Shared VSPI bus for LoRa + SD.
     static SPIClass vspi(VSPI);
@@ -55,122 +200,38 @@ void Task_LoRa_SD(void* pv) {
 
     uint32_t log_last = 0;
     uint32_t stk_cnt = 0;
-    uint32_t tlm_last = 0;      // LoRa telemetry downlink pacing
+    uint32_t next_slot = millis();
+    const uint32_t boot_id = esp_random();
     uint16_t tlm_seq = 0;
 
     for (;;) {
-        if (++stk_cnt >= TASK_LORA_SD_HZ) { stk_cnt = 0; g_stack_hw[4] = uxTaskGetStackHighWaterMark(nullptr); }
         uint32_t now = millis();
-
-        // --- LoRa: receive + assemble mission chunks. ---
+        if (static_cast<int32_t>(now - next_slot) >= 0) s_slot_open = false;
         lora_mission::poll();
-
-        // --- LoRa: black-box telemetry downlink (~8 Hz) — this is also the TDM beacon;
-        //     the ground station replies with one uplink packet right after each frame,
-        //     so the two radios never transmit at once. ---
-        if (now - tlm_last >= 120) {
-            tlm_last = now;
-            LoraTelem t = {};
-            t.magic0 = LORA_TELEM_MAGIC0;
-            t.magic1 = LORA_TELEM_MAGIC1;
-            t.seq = tlm_seq++;
-            {
-                StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(2));
-                if (lk.ok()) {
-                    const SensorState& x = g_state.sensors;
-                    t.roll_cd  = (int16_t)(x.roll  * 5729.578f);   // rad → centideg (180/π*100)
-                    t.pitch_cd = (int16_t)(x.pitch * 5729.578f);
-                    t.yaw_cd   = (int16_t)(x.yaw   * 5729.578f);
-                    t.depth_cm = (int16_t)(x.depth_m * 100.0f);
-                    t.batt_mv  = (uint16_t)(x.pm1_voltage * 1000.0f);
-                    // Thruster pack, relayed from the 2nd board over ESP-NOW. Send 0 rather
-                    // than a stale number when the link is not fresh, so the ground station
-                    // can show "no data" instead of a value frozen at whatever arrived last.
-                    t.aux_mv   = x.pm2_present ? (uint16_t)(x.pm2_voltage * 1000.0f) : 0;
-                    t.curr_ca  = (int16_t)(x.curr_a * 100.0f);
-                    // INT8_MIN (-128) = "no data". The bare cast wrapped a corrupt -160 C to
-                    // +96 C -- it manufactured a plausible-looking number out of a fault,
-                    // which is the worst possible way to fail. The wire layout is unchanged,
-                    // so an un-reflashed ground station shows -128: degraded, not wrong.
-                    {
-                        const bool fresh = x.baro_valid && (x.baro_stamp_ms != 0) &&
-                                           (millis() - x.baro_stamp_ms < DEPTH_STALE_MS);
-                        const float wt = x.water_temp_c;
-                        t.wtemp_c = (fresh && wt > -127.0f && wt < 127.0f)
-                                        ? (int8_t)wt : (int8_t)INT8_MIN;
-                    }
-                    if (x.leak)        t.flags |= LT_FLAG_LEAK;
-                    if (x.kill_switch) t.flags |= LT_FLAG_KILL;
-                }
-            }
-            // LAST-GOOD CACHE for the two locks whose fields the ground station displays as
-            // vehicle STATE. `LoraTelem t = {}` plus `if (lk.ok())` with no `else` meant a
-            // contended lock shipped a frame asserting mode = 0 (STABILIZE) and DISARMED --
-            // with a VALID CRC, so nothing downstream could reject it, and the ground
-            // station's modeIsKnown() guard cannot help because 0 is a legal mode. That is a
-            // one-frame lie about the arm state of a 20 kg vehicle.
-            //
-            // Same shape as the s_rpm_last block in mav_stream::snapshot(), which exists for
-            // exactly this class of bug. Timeouts raised 2 -> 5 ms here as well; mtx_sensors
-            // stays at 2 ms because task_sensor_read documents its duty-cycle sensitivity.
-            static uint8_t s_mode_last = 0;
-            static uint8_t s_flags_last = 0;          // ARMED bit only
-            static int16_t s_rpm_last[8] = {0};
-            static uint8_t s_thrflag_last = 0;
-            static bool    s_have_control = false;
-            {
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
-                if (lk.ok()) {
-                    s_mode_last  = (uint8_t)g_state.control.mode;
-                    s_flags_last = g_state.control.armed ? LT_FLAG_ARMED : 0;
-                    s_have_control = true;
-                }
-            }
-            // If the control lock has NEVER been taken since boot there is no honest value to
-            // send. Guard the SEND only -- NOT with `continue`, which would also skip the SD
-            // log, the ESP-NOW poll, the TDM receive window and the config-plane relay below.
-            // At ~8 Hz one skipped frame costs nothing; inventing "STABILIZE, disarmed" costs
-            // the operator's trust in the arm indicator.
-            t.mode   = s_mode_last;
-            t.flags |= s_flags_last;
-            {
-                StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(5));
-                if (lk.ok()) {
-                    for (int i = 0; i < 8 && i < NUM_THRUSTERS; ++i)
-                        s_rpm_last[i] = g_state.thrusters.rpm[i];
-                    s_thrflag_last = g_state.thrusters.link_ok ? LT_FLAG_THR_LINK : 0;
-                }
-            }
-            for (int i = 0; i < 8 && i < NUM_THRUSTERS; ++i) t.rpm[i] = s_rpm_last[i];
-            t.flags |= s_thrflag_last;
-            t.ul_rx = s_ul_rx;
-            t.crc = lora_telem_crc(&t);
-            if (s_have_control) lora_mission::sendTelemetry(t);
-
-            // TDM receive window: right after beaconing, listen hard (~70 ms) for the
-            // ground station's uplink reply. parsePacket() drives one-shot RX, so poll
-            // it tightly here — otherwise the reply lands while we're not listening and
-            // commands never arrive (attitude/downlink still work; uplink doesn't).
-            uint32_t win = millis();
-            while (millis() - win < 70) {
-                lora_mission::poll();
-                vTaskDelay(1);
-            }
-
-            // Config-plane downlink: relay a couple of queued control-plane MAVLink frames
-            // (PARAM_VALUE / ACK / STATUSTEXT) over LoRa so Bondor's config tabs work. Only
-            // populated while a LoRa GCS is active (tap enabled below).
-            for (int k = 0; k < 2; ++k) {
-                uint8_t fbuf[MAVLINK_MAX_PACKET_LEN];
-                uint16_t flen = mav::loraTapPop(fbuf, sizeof(fbuf));
-                if (!flen) break;
-                lora_mission::sendRaw(fbuf, flen);
-            }
+        now = millis();
+        if (s_peer && now - s_last_uplink_ms >= LORA_USB_STALE_MS) {
+            s_peer = 0;
+            s_uplink_ack = 0;
+            clearReply();
+        }
+        if (static_cast<int32_t>(now - next_slot) >= 0) {
+            const uint32_t skipped = (now - next_slot) / LORA_SLOT_MS;
+            tlm_seq += skipped;
+            s_tx_skips += skipped;
+            next_slot += (skipped + 1) * LORA_SLOT_MS;
+            s_active_slot = tlm_seq++;
+            s_slot_received = false;
+            s_slot_open = beacon(s_active_slot, boot_id, next_slot);
+            if (!s_slot_open) ++s_tx_skips;
         }
 
-        // Enable the control-plane tap only while a LoRa GCS is present (uplink < 3 s ago),
-        // so we don't queue/relay params when the vehicle is on USB/UDP.
-        mav::loraTapEnable((now - s_last_uplink_ms) < 3000);
+        const TickType_t tick = xTaskGetTickCount();
+        if (tick - maintenance_last < period) { vTaskDelay(1); continue; }
+        maintenance_last = tick;
+        if (++stk_cnt >= TASK_LORA_SD_HZ) {
+            stk_cnt = 0;
+            g_stack_hw[4] = uxTaskGetStackHighWaterMark(nullptr);
+        }
 
         // --- ESP-NOW: start on demand, then read thruster-kill + aux voltage. ---
         // begin() was retried every loop (20 Hz) and its failure never reported, so a radio
@@ -309,6 +370,6 @@ void Task_LoRa_SD(void* pv) {
             sd_log::logRecord(rec);
         }
 
-        vTaskDelayUntil(&last, period);
+        vTaskDelay(1);
     }
 }

@@ -16,6 +16,10 @@
 #include "drivers/analog_mon.h"   // voltMultLooksStale() — PM1_VMULT advisory on set
 #include "config.h"
 #include "state_types.h"
+#include "move_token.h"
+#ifdef SROT_DISTANCE_CONTROL
+#include <esp_timer.h>
+#endif
 
 // Custom high-level move command (COMMAND_LONG, no dialect regen). See COMPANION_COMMS.md.
 #ifndef MAV_CMD_SROT_MOVE
@@ -185,7 +189,31 @@ static void ackCommand(uint16_t command, uint8_t result) {
     mav::txReliable(m);   // a dropped ACK makes QGC retry → looks like a hang
 }
 
-static void setArmed(bool armed);   // forward decl (defined below)
+// The reply to a request names it. A SROT_MOVE that carried a token is answered
+// to its sender with the token in result_param2, on every path that answers one
+// outside the move tracker: the dispatch result, and a queued request cancelled
+// or expired. Without a token, and for every other command, nothing changes.
+static void ackRequest(const mavlink_message_t& msg, uint8_t result) {
+    uint16_t command = 0;
+    float p6 = 0;
+    if (msg.msgid == MAVLINK_MSG_ID_COMMAND_LONG) {
+        command = mavlink_msg_command_long_get_command(&msg);
+        p6 = mavlink_msg_command_long_get_param6(&msg);
+    } else if (msg.msgid == MAVLINK_MSG_ID_COMMAND_INT) {
+        command = mavlink_msg_command_int_get_command(&msg);
+        p6 = (float)mavlink_msg_command_int_get_y(&msg);
+    } else {
+        return;
+    }
+    const int32_t token = command == MAV_CMD_SROT_MOVE ? srotMoveToken(p6) : 0;
+    if (token == 0) { ackCommand(command, result); return; }
+    mavlink_message_t m;
+    mavlink_msg_command_ack_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
+        command, result, 0, srotMoveAckParam2(token, 0), msg.sysid, msg.compid);
+    mav::txReliable(m);
+}
+
+static bool setArmed(bool armed);   // forward decl (defined below)
 
 // Gate for commands that are only safe on a DISARMED vehicle. Returns MAV_RESULT_ACCEPTED
 // ("go ahead") only when the vehicle is positively known to be disarmed; otherwise says why
@@ -314,9 +342,30 @@ static void runButtonFunction(int func) {
     }
 }
 
-static void setArmed(bool armed) {
+static bool setArmed(bool armed) {
     StateLock lk(g_state.mtx_control);
-    if (lk.ok()) g_state.control.armed = armed;
+    if (!lk.ok()) return false;
+    g_state.control.armed = armed;
+    return true;
+}
+
+static uint8_t dispatchArmingCommand(bool arm) {
+    if (arm) {
+        const char* reason = nullptr;
+        if (!arming::canArm(&reason)) {
+            char buf[50];
+            snprintf(buf, sizeof(buf), "PreArm: %s", reason ? reason : "check failed");
+            mav_stream::sendStatusText(MAV_SEVERITY_ERROR, buf);
+            return MAV_RESULT_FAILED;
+        }
+    }
+    if (!setArmed(arm)) {
+        mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "Arm/disarm state busy, retry");
+        return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
+    mav_stream::sendStatusText(MAV_SEVERITY_INFO, arm ? "SROT: Armed" : "SROT: Disarmed");
+    mav_stream::sendHeartbeatNow();
+    return MAV_RESULT_ACCEPTED;
 }
 
 // Source of the in-flight COMMAND_LONG/INT (captured before dispatch) so a
@@ -352,25 +401,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         }
     }
     switch (command) {
-        case MAV_CMD_COMPONENT_ARM_DISARM: {
-            bool want = p[0] > 0.5f;
-            if (want) {
-                const char* reason = nullptr;
-                if (!arming::canArm(&reason)) {
-                    char buf[50];
-                    snprintf(buf, sizeof(buf), "PreArm: %s", reason ? reason : "check failed");
-                    mav_stream::sendStatusText(MAV_SEVERITY_ERROR, buf);
-                    return MAV_RESULT_FAILED;
-                }
-                setArmed(true);
-                mav_stream::sendStatusText(MAV_SEVERITY_INFO, "SROT: Armed");
-            } else {
-                setArmed(false);
-                mav_stream::sendStatusText(MAV_SEVERITY_INFO, "SROT: Disarmed");
-            }
-            mav_stream::sendHeartbeatNow();
-            return MAV_RESULT_ACCEPTED;
-        }
+        case MAV_CMD_COMPONENT_ARM_DISARM:
+            return dispatchArmingCommand(p[0] > 0.5f);
 
         case MAV_CMD_DO_SET_MODE:
             if (!setMode((uint8_t)p[1])) return MAV_RESULT_DENIED;  // param2 = custom_mode
@@ -379,32 +411,70 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 
         case MAV_CMD_SROT_MOVE: {
             // High-level Jetson move. p1=type(0..9) p2=primary p3=speed|yawrate
-            //   p4=turn submode | arc yawrate  p5=timeout_s  p6=host request token.
+            //   p4=turn submode | arc yawrate  p5=timeout_s  p6=request token (0 = none).
             //   Auto-enters AUTO; preempts.
             //   Braking is on-board. See COMPANION_COMMS.md.  (wire type + 1 = movement::Type)
-            int wire = (int)p[0];
-            if (wire < 0 || wire > 9) return MAV_RESULT_DENIED;
+            constexpr int last_wire_type =
+#ifdef SROT_DISTANCE_CONTROL
+                SROT_MOVE_DIST_WIRE;
+#else
+                SROT_MOVE_MAX_STANDARD_WIRE;
+#endif
+            if (!integerInRange(p[0], 0, last_wire_type)) return MAV_RESULT_DENIED;
+            const int wire = (int)p[0];
+            if (wire == 4 && p[3] != 0.0f && p[3] != 1.0f) return MAV_RESULT_DENIED;
+            // A param6 that is neither 0 nor a token would be answered without one.
+            const int32_t token = srotMoveToken(p[5]);
+            if (p[5] != 0.0f && token == 0) return MAV_RESULT_DENIED;
             bool admitted = false;
+#ifdef SROT_DISTANCE_CONTROL
+            const bool measured = wire == SROT_MOVE_DIST_WIRE;
+            if (measured && (p[1] == 0 || fabsf(p[1]) > SROT_DIST_MAX_M ||
+                             p[2] <= 0 || p[2] > SROT_DIST_MAX_SPEED_MPS ||
+                             !integerInRange(p[3], 0, 1) ||
+                             p[4] <= 0 || p[4] > SROT_DIST_MAX_TIMEOUT_S)) {
+                return MAV_RESULT_DENIED;
+            }
+            bool waiting_for_distance = false;
+            const uint64_t now_us = esp_timer_get_time();
+#endif
             {
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
                 if (lk.ok() && g_state.control.armed) {
                     auto& c = g_state.control;
-                    c.mode        = FlightMode::AUTO;
-                    c.mv_type     = (uint8_t)(wire + 1);
-                    c.mv_primary  = p[1];
-                    c.mv_speed    = p[2];
-                    c.mv_submode  = (uint8_t)p[3];
-                    c.mv_aux      = p[3];
-                    c.mv_timeout  = p[4];
-                    // Host request id, echoed before each ACK so a late terminal ACK
-                    // cannot complete the next request. Not finite: no token (0).
-                    c.mv_token    = isfinite(p[5]) ? p[5] : 0.0f;
-                    c.mv_src_sys  = s_cmd_src_sys;
-                    c.mv_src_comp = s_cmd_src_comp;
-                    c.mv_seq++;
-                    admitted = true;
+#ifdef SROT_DISTANCE_CONTROL
+                    if (measured && (c.mode != FlightMode::DEPTH_HOLD ||
+                                     !c.companion_velocity.fresh(now_us))) {
+                        waiting_for_distance = true;
+                    } else
+#endif
+                    {
+                        c.mode        = FlightMode::AUTO;
+                        c.mv_type     = (uint8_t)(wire + 1);
+                        c.mv_primary  = p[1];
+                        c.mv_speed    = p[2];
+#ifdef SROT_DISTANCE_CONTROL
+                        c.mv_submode  = ((wire == 4 || measured) && p[3] == 1.0f) ? 1u : 0u;
+#else
+                        c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
+#endif
+                        c.mv_aux      = p[3];
+                        c.mv_timeout  = p[4];
+                        c.mv_src_sys  = s_cmd_src_sys;
+                        c.mv_src_comp = s_cmd_src_comp;
+                        c.mv_token    = token;
+                        c.mv_seq++;
+                        admitted = true;
+                    }
                 }
             } // release before snapshot()/UART; neither may run under mtx_control
+#ifdef SROT_DISTANCE_CONTROL
+            if (waiting_for_distance) {
+                mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
+                                           "DIST needs DEPTH_HOLD and fresh velocity");
+                return MAV_RESULT_DENIED;
+            }
+#endif
             if (!admitted) {
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
                                            "SROT_MOVE refused: arm first / state busy");
@@ -689,7 +759,7 @@ static void onCommandLong(const mavlink_message_t& msg) {
     s_cmd_src_sys = msg.sysid; s_cmd_src_comp = msg.compid;
     float p[7] = { c.param1, c.param2, c.param3, c.param4, c.param5, c.param6, c.param7 };
     uint8_t res = dispatchCommand(c.command, p);
-    ackCommand(c.command, res);
+    ackRequest(msg, res);
 }
 
 static void onCommandInt(const mavlink_message_t& msg) {
@@ -700,7 +770,7 @@ static void onCommandInt(const mavlink_message_t& msg) {
     float p[7] = { c.param1, c.param2, c.param3, c.param4,
                    (float)c.x, (float)c.y, c.z };
     uint8_t res = dispatchCommand(c.command, p);
-    ackCommand(c.command, res);
+    ackRequest(msg, res);
 }
 
 static void onParamSet(const mavlink_message_t& msg) {
@@ -893,8 +963,12 @@ static void serviceInbox() {
     // manual intent or turn an old heartbeat into fresh link evidence. Reuse the
     // existing full-authority pilot freshness budget; add no physical timeout.
     for (uint8_t n=0; n<command_inbox::CAPACITY && command_inbox::pop(entry); ++n) {
-        if (millis()-entry.received_ms >= MANUAL_FRESH_MS) {
-            expired = true;
+        const bool stale = millis() - entry.received_ms >= MANUAL_FRESH_MS;
+        if (stale || entry.cancelled) {
+            const auto& msg = entry.message;
+            const uint8_t result = entry.cancelled ? MAV_RESULT_CANCELLED : MAV_RESULT_TEMPORARILY_REJECTED;
+            ackRequest(msg, result);
+            expired |= stale;
             continue;
         }
         if (entry.origin == command_inbox::Origin::LORA) feedGcsAt(entry.received_ms);

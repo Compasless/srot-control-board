@@ -67,6 +67,21 @@
 #define SROT_MOVE_DETAIL_TIMED_OUT     1
 #define SROT_MOVE_DETAIL_NOT_STARTED   2
 #define SROT_MOVE_DETAIL_REACHED       4
+#define SROT_MOVE_DETAIL_VELOCITY_LOST 3
+// SROT_MOVE param6 is an optional request token (include/move_token.h). A tokened
+// request's ACKs carry it in result_param2 above the detail byte. MOVE_CAP is sent
+// once a second so a client can tell this firmware from one that ignores param6.
+#define SROT_MOVE_DETAIL_MASK          0xFF
+#define SROT_MOVE_TOKEN_SHIFT          8
+#define SROT_MOVE_TOKEN_MAX            0x7FFFFF
+#define SROT_MOVE_CAP_TOKEN            1
+#define SROT_MOVE_MAX_STANDARD_WIRE    9
+#define SROT_MOVE_DIST_WIRE            10
+#ifdef SROT_DISTANCE_CONTROL
+#define SROT_DIST_MAX_M                20.0f
+#define SROT_DIST_MAX_SPEED_MPS        0.5f
+#define SROT_DIST_MAX_TIMEOUT_S        300.0f
+#endif
 
 // -----------------------------------------------------------------------------
 // SECTION 2 — HARDWARE PINS  (strictly mapped to avoid flash/boot conflicts)
@@ -643,7 +658,7 @@
 #define DEF_DEPTH_I             0.1f
 #define DEF_DEPTH_D             0.01f
 
-// Depth sensor (Bar30/MS5837) health. Samples are published ~20 Hz; if none arrives for
+// Depth sensor (Bar30/MS5837) health. Standard samples arrive at ~20 Hz; if none arrives for
 // this long the depth reading is treated as INVALID, which blocks DEPTH_HOLD/AUTO and
 // switches the SURFACE failsafe to a fixed open-loop ascent (see task_control_loop).
 #define DEPTH_STALE_MS          1500

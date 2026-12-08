@@ -54,6 +54,55 @@ m.wait_heartbeat()                      # vehicle is sysid 1
 #   m.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID,0,0,0)
 ```
 
+### Disarmed distance-uplink qualification
+
+The optional `esp32-vision-speed-bench` build reports samples from a direct-USB
+`VISION_SPEED_ESTIMATE` (103) stream while the board is disarmed. It uses the
+standard 115200 baud rate. For this test, use the exact companion ID configured
+in `FS_GCS_SYSID` and `FS_GCS_COMPID`, commonly 255/191, with both fields nonzero.
+Run the comparison with propulsion power disconnected. This build reports data
+only. The control loop does not consume the samples.
+
+The sender uses the board's clock for `usec`. The prototype accepts strictly
+increasing captures less than 400 ms old, rejects future captures, and checks
+that horizontal body FRD velocities and their positive variances are finite.
+Absolute velocity is limited to 3 m/s per horizontal axis. The 400 ms window
+matches the proposed DIST change and should be checked with the actual stream.
+
+After the first packet, `NAMED_VALUE_INT` reports cumulative `VEL_OK` and
+`VEL_REJ` counts. `DEBUG_VECT` named `VEL_BENCH` reports the latest newly
+accepted sample at up to 5 Hz. Its `time_usec` is the original capture stamp,
+`x` and `y` are forward and right velocity in m/s, and `z` is capture age
+at receipt in milliseconds. Compare the sender and board logs, repeat with
+delayed and reordered packets, and check that the accepted count stops when
+the feed stops. Bench diagnostics pause during a parameter-list download.
+
+---
+
+### Experimental measured distance
+
+The `esp32-distance-test` profile advertises `DIST_CAP = 1` once per second
+through USB and the LoRa bridge's MAVLink reply path. Velocity samples continue
+to use direct companion USB. Send `SROT_MOVE` p1=10 only with live capability and the paired
+Mongla flow-qualified velocity sender. Start in armed DEPTH_HOLD. Use p2 for
+signed metres (maximum magnitude 20), p3 for the positive velocity-reference
+cap (maximum 0.5 m/s), p4=0 for surge or 1 for sway, and p5 for a positive
+timeout in seconds (maximum 300). The standard firmware continues to accept
+existing p1 values 0 through 9.
+
+The distance controller holds starting yaw and integrates projected horizontal
+velocity once per strictly ordered capture. It requires a stream with capture
+gaps below 400 ms. A move succeeds after new captures stay within 3 cm of
+target and below 3 cm/s for 400 ms. Distance timeout or loss of velocity drops
+horizontal demand and retains the existing mode-safety precedence. The terminal
+failure detail is 3 for velocity unavailable or stale. The path keeps the
+existing sequence-bound completion and cancellation rules.
+
+The velocity-only controller is a candidate for the rig. The historic #23
+controller also used BNO acceleration, which still has a four-pose axis check
+pending in the Mongla evidence. This candidate needs measured stopping and
+sign verification on the final installed frame before a water mission.
+
 ---
 
 ## 2. Arm / disarm — `MAV_CMD_COMPONENT_ARM_DISARM` (400)
@@ -149,7 +198,7 @@ heading- and depth-hold are all on the ESP32.
 | **p3** | **speed 0..1** (translation & arc forward) · **yaw rate deg/s** (turn) · *ignored for dive* |
 | **p4** | **turn**: `0` relative / `1` absolute-shortest-path · **arc**: signed **yaw rate deg/s** (+right / −left) · else 0 |
 | **p5** | **timeout_s** (safety cap; ESP32 brakes out if exceeded, `0` → 60 s default)               |
-| p6     | **request token**, optional: any finite value the host chooses (`0` = none). Echoed as `MV_TOKEN` immediately before every `COMMAND_ACK` of this request, so a late terminal ACK of one move cannot complete the next |
+| p6     | **request token**, optional: a whole number `1..8388607` chosen by the requester, `0` = none. See *Request token* below. Anything else is `DENIED` |
 | p7     | reserved (0)                                                                              |
 
 ### p1 — type codes
@@ -233,6 +282,34 @@ the board's reason. `1` means the move timed out before reaching its target.
 `2` means AUTO did not start the move. A missing or zero detail means the
 board reported a failure without a specific reason. The result still belongs
 to the original addressed move, including when the board retries transmission.
+
+#### Request token
+
+`SROT_MOVE` param6 may carry a token: a whole number `1..8388607`
+(`SROT_MOVE_TOKEN_MAX`) that the requester picks, new for each request. `0` means
+no token, and the replies are then exactly as described above.
+
+With a token, every `COMMAND_ACK` for that request has
+
+```
+result_param2 = (token << 8) | detail      detail = result_param2 & 0xFF
+target_system, target_component = the requester
+```
+
+That covers the immediate result (including a refusal), the progress ACKs, the
+terminal ACK, the `CANCELLED` a preempted request gets, and a queued request the
+inbox cancels or lets expire. The token and the result are one frame, so USB and
+the LoRa bridge deliver them together or not at all.
+
+- The detail values keep their meaning and move to the low byte.
+- A param6 that is not `0` and not a token (fractional, negative, too large) is
+  `DENIED`. A non-finite param6 is refused with every other non-finite param,
+  before the command is read. Neither reply carries a token.
+- Two requesters may pick the same number; the address tells them apart.
+- `MOVE_CAP` bit 0 says this firmware does this. A client that sends tokens to a
+  board without it gets replies with no token and must not treat that as proof
+  of anything. With it, a reply with no token does not answer a tokened request.
+- `COMMAND_INT` carries the token in `y`.
 
 - Immediately: `COMMAND_ACK(command=31000, result=MAV_RESULT_IN_PROGRESS)`.
 - While running: `COMMAND_ACK(..., IN_PROGRESS, progress=0..99)` at **~3 Hz** (`progress` = percent),
@@ -381,7 +458,7 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 |------------|---------------------------------------------------------------------|
 | `MV_STATE` | movement phase: 0 idle · 1 cruise · 2 brake · 3 turn · 4 dive · 5 style · **6 hold** · **7 done** |
 | `MV_PROG`  | move progress 0..1                                                   |
-| `MV_TOKEN` | the `SROT_MOVE` p6 token of the request the **next** `COMMAND_ACK` answers; sent reliably just before it, and an ACK is never sent without it |
+| `MOVE_CAP` | once a second, bit flags for what `SROT_MOVE` does here. Bit 0 (`1`): request tokens. Also relayed over LoRa |
 | `MV_TYPE`  | active `movement::Type` (1 fwd … 10 arc; 0 = idle)                  |
 | `LEAK`     | leak detected (1/0)                                                  |
 | `WTEMP`    | water temp °C                                                       |
@@ -505,7 +582,14 @@ selector to a different actuator.
 - Mission upload requests and all mission replies target the actual requester's
   MAVLink system/component. Items from a different upload peer cannot advance
   the active upload. Mission execution remains unimplemented (upstream #38).
-- LoRa messages enter a bounded queue and dispatch only on Task_MAVLink. Full or
+- LoRa v2 uses 125 ms half-duplex slots on the existing 433 MHz / 250 kHz / SF7 / 4:5
+  profile. The ground bridge and vehicle must run matching v2 firmware. The link
+  acknowledges radio admission separately from terminal `COMMAND_ACK`. Slower ESC and
+  power data run every fourth slot and bounded LoRa reply fragments share other slots.
+  The companion USB MAVLink contract is unchanged. For the paired update and
+  rollback procedure, see the [ground-station rollout notes](https://github.com/Compasless/srot-ground-station/blob/main/tests/bridge/README.md#paired-lora-v2-rollout).
+- LoRa messages enter a bounded queue and dispatch only on Task_MAVLink. DISARM has a
+  reserved entry and cancels earlier pending actuation. Full or
   expired requests are not acknowledged as accepted. Their original receive time
   is retained; waiting in the queue does not refresh pilot/link liveness. See
   [`docs/COMMAND_DISPATCH.md`](docs/COMMAND_DISPATCH.md).
