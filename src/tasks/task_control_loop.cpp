@@ -77,7 +77,7 @@ struct LoopIn {
     int16_t    rpm[NUM_THRUSTERS];
     // AUTO-mode move command (from Task_MAVLink)
     uint8_t    mv_type; float mv_primary, mv_speed, mv_aux; uint8_t mv_submode; float mv_timeout;
-    uint32_t   mv_seq;
+    uint32_t   mv_seq, mv_retired_seq;
 #ifdef SROT_DISTANCE_CONTROL
     vision_speed_bench::Receiver companion_velocity;
 #endif
@@ -98,6 +98,7 @@ static void readInputs(LoopIn& in) {
             in.mv_type = c.mv_type; in.mv_primary = c.mv_primary; in.mv_speed = c.mv_speed;
             in.mv_aux = c.mv_aux; in.mv_submode = c.mv_submode; in.mv_timeout = c.mv_timeout;
             in.mv_seq = c.mv_seq;
+            in.mv_retired_seq = c.mv_retired_seq;
 #ifdef SROT_DISTANCE_CONTROL
             in.companion_velocity = c.companion_velocity;
 #endif
@@ -308,6 +309,7 @@ void Task_ControlLoop(void* pv) {
     bool prev_armed = false;         // disarmed->armed edge: reset controllers
     bool prev_autotune = false;
     bool prev_mtune = false;
+    bool s_fs_surface = false;
     uint32_t prev_mv_seq = 0;        // AUTO move-command edge
     float at_depth0 = 0;             // depth captured at autotune start (runaway guard)
     const float dt = CONTROL_LOOP_DT;
@@ -317,6 +319,17 @@ void Task_ControlLoop(void* pv) {
 
     for (;;) {
         readInputs(in);
+        if (s_fs_surface) {
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            if (lk.ok()) {
+                auto& control = g_state.control;
+                s_fs_surface = control.armed;
+                control.failsafe_surface = s_fs_surface;
+                if (s_fs_surface) control.mode = FlightMode::SURFACE;
+                else in.armed = false;
+            }
+            if (s_fs_surface) in.mode = FlightMode::SURFACE;
+        }
         in.depth_ok = in.depth_ok && in.depth_stamp_ms != 0 &&
                       millis()-in.depth_stamp_ms < DEPTH_STALE_MS && isfinite(in.depth);
         if (++stk_cnt >= CONTROL_LOOP_HZ) { stk_cnt = 0; g_stack_hw[2] = uxTaskGetStackHighWaterMark(nullptr); }
@@ -553,7 +566,8 @@ void Task_ControlLoop(void* pv) {
         // than insert a brake (which would add an unbounded stall to every mission sequence,
         // and the companion sequences legs back-to-back deliberately), the doc is corrected to
         // describe what actually happens. See Stage C3 of the L0 plan.
-        if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq) {
+        if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq &&
+            in.mv_seq != in.mv_retired_seq) {
             bool prior_result_saved = true;
             if (prev_mv_seq != 0 && movement::type() == movement::Type::NONE &&
                 movement::outcome() != MoveOutcome::NONE) {
@@ -581,7 +595,8 @@ void Task_ControlLoop(void* pv) {
         // Both require ARMED: previously the state machines advanced while disarmed, so a
         // tune "ran" against dead motors, consumed its phases, and then drove the motors on
         // the next arm. Requiring armed also makes DISARM the universal stop button.
-        bool at_active = (in.autotune || in.mode == FlightMode::AUTOTUNE) && in.armed;
+        bool at_active = in.armed && in.mode != FlightMode::SURFACE &&
+                         (in.autotune || in.mode == FlightMode::AUTOTUNE);
         bool mt_active = (in.mode == FlightMode::MOTOR_TUNE) && (g_params.mtune_en > 0.5f) && in.armed;
         g_mtune_active = mt_active;
         if (at_active && !prev_autotune) {
@@ -698,15 +713,11 @@ void Task_ControlLoop(void* pv) {
         // The auto-disarm below must only apply to the failsafe case. SURFACE is a normal,
         // directly selectable mode (JS_MODE_SURFACE / DO_SET_MODE 9), and a pilot who chooses
         // it to end a dive and hold at the top would otherwise be disarmed out from under
-        // themselves after FS_SURFACE_HOLD_MS. Nothing in ControlState distinguishes the two,
-        // so the distinction is latched here, where the failsafe actually forces the mode.
-        static bool     s_fs_surface = false;
+        // themselves after FS_SURFACE_HOLD_MS. Latch the failsafe at its source and
+        // publish it for command admission. A confirmed disarm clears the latch.
         static uint32_t s_at_surface_since = 0;
         if (in.mode != FlightMode::SURFACE) {
-            // Left SURFACE (operator, or the failsafe cleared and something re-selected a
-            // mode). Drop both latches: the next surfacing must observe its own full hold
-            // window, not inherit a timestamp from a previous one.
-            s_fs_surface = false;
+            // A new surfacing must observe its own full hold window.
             s_at_surface_since = 0;
             bool fs = false;
             const char* fs_why = nullptr;
@@ -765,10 +776,18 @@ void Task_ControlLoop(void* pv) {
             // (Comparing pointers is fine — every fs_why is a string literal.)
             static const char* s_fs_last = nullptr;
             if (fs && in.armed) {
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
-                if (lk.ok()) g_state.control.mode = FlightMode::SURFACE;
+                s_fs_surface = true;
                 in.mode = FlightMode::SURFACE;
-                s_fs_surface = true;     // this surfacing is the failsafe's, not the pilot's
+                if (at_active) autotune::abort();
+                if (mt_active) motor_tune::abort();
+                at_active = mt_active = g_mtune_active = false;
+                prev_autotune = prev_mtune = false;
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                if (lk.ok()) {
+                    g_state.control.mode = FlightMode::SURFACE;
+                    g_state.control.failsafe_surface = true;
+                    g_state.control.autotune_active = false;
+                }
                 if (fs_why != s_fs_last) {           // was silent: it just started surfacing
                     s_fs_last = fs_why;
                     // 64, not more: queueStatusText copies into a 64-byte queue slot, so a
@@ -876,7 +895,7 @@ void Task_ControlLoop(void* pv) {
         }
 
         // --- Motor test override takes precedence over the mixer. ---
-        bool test_active = armed && in.test_override &&
+        bool test_active = armed && in.mode != FlightMode::SURFACE && in.test_override &&
                            ((int32_t)(in.test_expire - millis()) > 0);
         if (in.test_override && !test_active) {
             // Motor test keep-alive lapsed (normally: the operator released the button).

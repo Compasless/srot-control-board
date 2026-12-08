@@ -188,7 +188,7 @@ static void ackCommand(uint16_t command, uint8_t result) {
     mav::txReliable(m);   // a dropped ACK makes QGC retry → looks like a hang
 }
 
-static bool setArmed(bool armed);   // forward decl (defined below)
+static uint8_t dispatchArmingCommand(bool arm);
 
 // Gate for commands that are only safe on a DISARMED vehicle. Returns MAV_RESULT_ACCEPTED
 // ("go ahead") only when the vehicle is positively known to be disarmed; otherwise says why
@@ -235,7 +235,12 @@ static bool setMode(uint8_t mode) {
     }
     StateLock lk(g_state.mtx_control);
     if (!lk.ok()) return false;
-    g_state.control.mode = (FlightMode)mode;
+    auto& control = g_state.control;
+    const auto requested = static_cast<FlightMode>(mode);
+    if (control.failsafe_surface && requested != FlightMode::SURFACE) return false;
+    if (requested != FlightMode::AUTOTUNE) control.autotune_active = false;
+    if (control.mode != requested) control.mv_retired_seq = control.mv_seq;
+    control.mode = requested;
     return true;
 }
 
@@ -288,12 +293,17 @@ static void adjustGain(float delta) { setGain(pilotGain() + delta); }
 // Run one joystick button function (called on button press edge).
 static void runButtonFunction(int func) {
     switch (func) {
-        case JS_ARM:              setArmed(true);  mav_stream::sendHeartbeatNow(); break;
-        case JS_DISARM:           setArmed(false); mav_stream::sendHeartbeatNow(); break;
+        case JS_ARM:    dispatchArmingCommand(true); break;
+        case JS_DISARM: dispatchArmingCommand(false); break;
         case JS_ARM_TOGGLE: {
-            bool armed = false;
-            { StateLock lk(g_state.mtx_control); if (lk.ok()) armed = g_state.control.armed; }
-            setArmed(!armed); mav_stream::sendHeartbeatNow(); break;
+            bool armed;
+            {
+                StateLock lk(g_state.mtx_control);
+                if (!lk.ok()) break;
+                armed = g_state.control.armed;
+            }
+            dispatchArmingCommand(!armed);
+            break;
         }
         case JS_MODE_MANUAL:      setMode((uint8_t)FlightMode::MANUAL); mav_stream::sendHeartbeatNow(); break;
         case JS_MODE_STABILIZE:   setMode((uint8_t)FlightMode::STABILIZE); mav_stream::sendHeartbeatNow(); break;
@@ -319,8 +329,9 @@ static void runButtonFunction(int func) {
 
 static bool setArmed(bool armed) {
     StateLock lk(g_state.mtx_control);
-    if (!lk.ok()) return false;
+    if (!lk.ok() || (armed && g_state.control.failsafe_surface)) return false;
     g_state.control.armed = armed;
+    if (!armed) g_state.control.mv_retired_seq = g_state.control.mv_seq;
     return true;
 }
 
@@ -411,7 +422,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #endif
             {
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(5));
-                if (lk.ok() && g_state.control.armed) {
+                if (lk.ok() && g_state.control.armed && !g_state.control.failsafe_surface &&
+                    g_state.control.mode != FlightMode::SURFACE) {
                     auto& c = g_state.control;
 #ifdef SROT_DISTANCE_CONTROL
                     if (measured && (c.mode != FlightMode::DEPTH_HOLD ||
@@ -467,16 +479,25 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "bad throttle type");
                 return MAV_RESULT_DENIED;
             }
-            { bool armed = false;
-              StateLock lk(g_state.mtx_control); if (lk.ok()) armed = g_state.control.armed;
-              if (!armed) { mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
-                              "Arm motors before testing motors."); return MAV_RESULT_FAILED; } }
+            bool armed;
+            {
+                StateLock lk(g_state.mtx_control);
+                if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+                if (g_state.control.failsafe_surface || g_state.control.mode == FlightMode::SURFACE)
+                    return MAV_RESULT_DENIED;
+                armed = g_state.control.armed;
+            }
+            if (!armed) {
+                mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "Arm motors before testing motors.");
+                return MAV_RESULT_FAILED;
+            }
             // Normalize to −1..1 for the mixer/DShot mapping.
             float thr;
             if (ttype == 1) thr = ((float)p[2] - 1500.0f) / 400.0f;  // PWM µs (1100..1900) → −1..1
             else            thr = p[2] / 100.0f;                     // percent 0..100 → 0..1
             StateLock lk(g_state.mtx_thrusters);
-            if (lk.ok()) {
+            if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+            {
                 g_state.thrusters.test_override = true;
                 g_state.thrusters.test_motor = motor;
                 g_state.thrusters.test_throttle = constrain(thr, -1.0f, 1.0f);
@@ -629,7 +650,11 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                                                          : StuntAxis::ROLL;
             float spins = (p[0] > 0) ? p[0] : g_params.stunt_spin_cnt;
             StateLock lk(g_state.mtx_control);
-            if (lk.ok()) {
+            if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+            if (!g_state.control.armed || g_state.control.failsafe_surface ||
+                g_state.control.mode == FlightMode::SURFACE || g_state.control.mode == FlightMode::STUNT)
+                return MAV_RESULT_DENIED;
+            {
                 g_state.control.mode = FlightMode::STUNT;
                 g_state.control.stunt_axis = axis;
                 g_state.control.stunt_target_deg = spins * 360.0f;
@@ -642,7 +667,11 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         case MAV_CMD_USER_4: {  // complex pattern
             float headroom = (p[0] > 0) ? p[0] : g_params.headroom_depth;
             StateLock lk(g_state.mtx_control);
-            if (lk.ok()) {
+            if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+            if (!g_state.control.armed || g_state.control.failsafe_surface ||
+                g_state.control.mode == FlightMode::SURFACE || g_state.control.mode == FlightMode::PATTERN)
+                return MAV_RESULT_DENIED;
+            {
                 g_state.control.mode = FlightMode::PATTERN;
                 g_state.control.pattern_step = PatternStep::TURN_360;
                 g_state.control.pattern_return_depth = headroom;  // provisional; SM refines
@@ -652,7 +681,10 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 
         case MAV_CMD_USER_5: {  // start relay auto-tune
             StateLock lk(g_state.mtx_control);
-            if (lk.ok()) g_state.control.autotune_active = true;
+            if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+            if (!g_state.control.armed || g_state.control.failsafe_surface ||
+                g_state.control.mode == FlightMode::SURFACE) return MAV_RESULT_DENIED;
+            g_state.control.autotune_active = true;
             return MAV_RESULT_ACCEPTED;
         }
 
