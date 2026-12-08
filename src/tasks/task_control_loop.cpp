@@ -266,7 +266,7 @@ static void computeDemands(const LoopIn& in, float dt,
 #endif
             movement::Demand md = movement::update(in.roll, in.pitch, in.yaw,
                                                    in.gx, in.gy, in.gz, in.depth, in.rpm, dt, running,
-                                                   in.depth_ok);
+                                                   in.imu_ok, in.depth_ok, in.depth_stamp_ms);
             if (md.spin) {
                 roll = md.roll; pitch = md.pitch; yaw = md.yaw; thr = in.sp_throttle;
                 fwd = 0; lat = 0;
@@ -310,6 +310,7 @@ void Task_ControlLoop(void* pv) {
     bool prev_autotune = false;
     bool prev_mtune = false;
     bool s_fs_surface = false;
+    uint32_t preserve_auto_hold_seq = 0;
     uint32_t prev_mv_seq = 0;        // AUTO move-command edge
     float at_depth0 = 0;             // depth captured at autotune start (runaway guard)
     const float dt = CONTROL_LOOP_DT;
@@ -493,9 +494,15 @@ void Task_ControlLoop(void* pv) {
 
         // On mode entry, reset controllers and arm the stunt/pattern SMs.
         if (in.mode != prev_mode) {
-            attitude::reset();
-            depth::reset(in.depth);
-            feedforward::reset();   // don't carry a learned trim across modes
+            const bool auto_to_depth_hold = preserve_auto_hold_seq != 0 &&
+                preserve_auto_hold_seq == in.mv_seq && in.armed &&
+                prev_mode == FlightMode::AUTO && in.mode == FlightMode::DEPTH_HOLD;
+            preserve_auto_hold_seq = 0;
+            if (!auto_to_depth_hold) {
+                attitude::reset();
+                depth::reset(in.depth);
+                feedforward::reset();   // don't carry a learned trim across modes
+            }
             if (in.mode == FlightMode::STUNT) {
                 stunt::start(in.stunt_axis, in.stunt_target_deg, g_params.stunt_rate);
             } else if (in.mode == FlightMode::PATTERN) {
@@ -716,7 +723,8 @@ void Task_ControlLoop(void* pv) {
         // themselves after FS_SURFACE_HOLD_MS. Latch the failsafe at its source and
         // publish it for command admission. A confirmed disarm clears the latch.
         static uint32_t s_at_surface_since = 0;
-        if (in.mode != FlightMode::SURFACE) {
+        // An operator-selected ascent can become a failsafe ascent if a fault appears.
+        if (!s_fs_surface) {
             // A new surfacing must observe its own full hold window.
             s_at_surface_since = 0;
             bool fs = false;
@@ -895,7 +903,9 @@ void Task_ControlLoop(void* pv) {
         }
 
         // --- Motor test override takes precedence over the mixer. ---
-        bool test_active = armed && in.mode != FlightMode::SURFACE && in.test_override &&
+        bool test_active = armed && in.test_override &&
+                           (in.mode == FlightMode::MANUAL || in.mode == FlightMode::STABILIZE ||
+                            in.mode == FlightMode::MOTOR_DETECT) &&
                            ((int32_t)(in.test_expire - millis()) > 0);
         if (in.test_override && !test_active) {
             // Motor test keep-alive lapsed (normally: the operator released the button).
@@ -964,6 +974,7 @@ void Task_ControlLoop(void* pv) {
             } else if (in.mode == FlightMode::STUNT) {
                 bool running = stunt::update(in.roll, in.pitch, in.gx, in.gy, in.gz, dt,
                                              roll, pitch, yaw);
+                fwd = lat = 0;
                 thr = in.sp_throttle;
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
                 if (lk.ok()) {
@@ -974,6 +985,7 @@ void Task_ControlLoop(void* pv) {
                 bool running = pattern::update(in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz,
                                                in.depth, dt, millis(),
                                                roll, pitch, yaw, thr);
+                fwd = lat = 0;
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
                 if (lk.ok()) {
                     g_state.control.pattern_step = pattern::step();
@@ -1100,6 +1112,11 @@ void Task_ControlLoop(void* pv) {
                         control.mv_done_outcome = outcome;
                         if (handoff) {
                             control.mode = in.depth_ok ? FlightMode::DEPTH_HOLD : FlightMode::STABILIZE;
+                            // Only an input received after the handoff can take over.
+                            control.sp_stamp_ms = 0;
+                            control.pilot_resume_after_ms = millis();
+                            control.pilot_resume_pending = true;
+                            preserve_auto_hold_seq = in.depth_ok ? prev_mv_seq : 0;
                         }
                     }
                 }

@@ -483,7 +483,9 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             {
                 StateLock lk(g_state.mtx_control);
                 if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
-                if (g_state.control.failsafe_surface || g_state.control.mode == FlightMode::SURFACE)
+                if (g_state.control.failsafe_surface ||
+                    (g_state.control.mode != FlightMode::MANUAL &&
+                     g_state.control.mode != FlightMode::STABILIZE))
                     return MAV_RESULT_DENIED;
                 armed = g_state.control.armed;
             }
@@ -882,6 +884,12 @@ static void onManualControl(const mavlink_message_t& msg) {
     {
         StateLock lk(g_state.mtx_control);
         if (lk.ok()) {
+            auto& control = g_state.control;
+            if (control.pilot_resume_pending) {
+                if (static_cast<int32_t>(s_received_ms - control.pilot_resume_after_ms) <= 0)
+                    return;
+                control.pilot_resume_pending = false;
+            }
             g_state.control.sp_forward  = (x / 1000.0f) * gain;
             g_state.control.sp_lateral  = (y / 1000.0f) * gain;
             g_state.control.sp_throttle = ((z - 500.0f) / 500.0f) * gain;
