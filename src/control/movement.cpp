@@ -80,15 +80,7 @@ static float wrapPi(float e) {
 }
 static uint32_t brakeMs(float cruise) { return (uint32_t)(g_params.move_brake_k * fabsf(cruise) * 1000.0f); }
 
-// PILOT_YAW_RATE is a GCS-editable param with no lower clamp, and it is used here as a
-// DIVISOR to normalise a deg/s rate into a -1..1 yaw demand. At 0 the division gives Inf
-// (constrain() saves it) or, when the numerator is also 0, NaN — which stabilize() reads as
-// a centred stick, so the commanded TURN/ARC silently never turns. attitude_control.cpp
-// already guards the same param the same way; this brings movement into line.
-static float pilotYawRate() {
-    float r = g_params.pilot_yaw_rate;
-    return (r > 1.0f) ? r : DEF_PILOT_YAW_RATE;
-}
+static constexpr float DEGREES_TO_RADIANS = 0.01745329252f;
 
 static bool settled(bool within_limits, uint32_t now) {
     if (!within_limits) {
@@ -190,7 +182,8 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
         case Type::RIGHT: s_ul = +1; break;
         case Type::ARC:   s_uf = +1; s_yaw_rate = aux; break;       // fwd + signed yaw rate
         case Type::TURN:
-            s_yaw_rate = (speed > 1.0f) ? speed : g_params.move_yaw_rate;   // deg/s
+            s_yaw_rate = speed > 1.0f ? speed : g_params.move_yaw_rate;
+            if (!(isfinite(s_yaw_rate) && s_yaw_rate > 0.0f)) s_yaw_rate = DEF_MOVE_YAW_RATE;
             s_target_yaw = (submode == 1) ? (primary * (float)M_PI / 180.0f)               // absolute
                                           : wrapPi(cur_yaw + primary * (float)M_PI / 180.0f); // relative
             s_span = s_remain = fabsf(wrapPi(s_target_yaw - cur_yaw));   // for progress()
@@ -343,7 +336,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             d.fwd = s_uf * s_cur_speed;
             d.lat = s_ul * s_cur_speed;
             if (s_yaw_rate != 0.0f)   // ARC: turn while translating
-                d.yaw = constrain(s_yaw_rate / pilotYawRate(), -1.0f, 1.0f);
+                d.yaw_rate_rad_s = s_yaw_rate * DEGREES_TO_RADIANS;
             if (now - s_start_ms >= s_dur_ms) { s_phase = PH_BRAKE; s_start_ms = now; s_brake_ms = brakeMs(s_speed); }
             break;
         }
@@ -368,7 +361,10 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
                 d.yaw_lock = s_target_yaw;
                 d.yaw_lock_valid = true;
             } else if (yaw_valid) {
-                d.yaw = constrain((err > 0 ? 1.0f : -1.0f) * s_yaw_rate / pilotYawRate(), -1.0f, 1.0f);
+                const float max_rate = s_yaw_rate * DEGREES_TO_RADIANS;
+                const float gain = g_params.ang_yaw_p > 0.0f ? g_params.ang_yaw_p : DEF_ANG_YAW_P;
+                const float heading_rate = err * gain;
+                d.yaw_rate_rad_s = constrain(heading_rate, -max_rate, max_rate);
             }
             if (settled(near && isfinite(gz) && fabsf(gz) <= TURN_SETTLE_RATE_RAD_S, now)) {
                 s_phase = PH_DONE;

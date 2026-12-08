@@ -511,7 +511,9 @@ whenever the yaw demand is centred**. Concretely:
   the braking phase. A companion does **not** need its own heading loop for straight lines.
 - A completed `TURN` locks the heading it was **commanded** to reach, not wherever the
   completion threshold stopped — so a sequence of turns does not accumulate error.
-- `ARC` is the exception: it commands a yaw rate by design, so no lock.
+- `ARC` drives a signed yaw-rate target directly. `TURN` uses a yaw-rate
+  ceiling and slows as its heading error closes. Both use the rate controller
+  without joystick shaping and respect the limit set by `PILOT_YAW_RATE`.
 - A yaw command (stick or `TURN`) always **overrides** the lock and the new heading becomes
   the held one on release.
 

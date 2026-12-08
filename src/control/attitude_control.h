@@ -32,10 +32,12 @@ void holdYaw(float yaw_rad);
 // STABILIZE: hold target roll/pitch angles (rad); yaw is fine rate-command when the
 // stick is active and heading-hold when centred. Inputs: pilot roll/pitch/yaw sticks
 // (−1..1); measured roll/pitch/yaw + body rates. Outputs torque demands (−1..1).
+// A finite body yaw-rate target is in rad/s and bypasses pilot stick shaping.
 void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
                float meas_roll, float meas_pitch, float meas_yaw,
                float gx, float gy, float gz, float dt,
-               float& out_roll, float& out_pitch, float& out_yaw);
+               float& out_roll, float& out_pitch, float& out_yaw,
+               float yaw_rate_target = NAN);
 
 // ACRO: rate-only control. Sticks map to body-rate targets.
 void acro(float stick_roll, float stick_pitch, float stick_yaw,

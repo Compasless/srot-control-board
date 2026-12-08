@@ -5,6 +5,7 @@
 #include "comms/params.h"
 #include "comms/mavlink_bridge.h"
 #include "control/movement.h"
+#include "control/attitude_control.h"
 #include "move_token.h"
 SystemState g_state;
 Params g_params{};
@@ -221,5 +222,19 @@ int main() {
     float measured[7] = {SROT_MOVE_DIST_WIRE, -0.3f, 0.2f, 1.0f, 5, 0, 0};
     assert(command(measured)==MAV_RESULT_DENIED);
 #endif
-    puts("movement: heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries");
+    // ARC requests a physical yaw rate for both signs, independent of stick expo.
+    g_params.rat_yaw_p = 1;
+    g_params.pilot_expo = 1;
+    for (float sign : {-1.0f, 1.0f}) {
+        movement::enter(1);
+        movement::start(movement::Type::ARC, 1, .2f, 0, sign * 4, 2, 0, 1);
+        const auto arc = tick(1);
+        assert(fabsf(arc.yaw_rate_rad_s - sign * .06981317f) < 1e-6f);
+        attitude::reset();
+        float roll, pitch, yaw;
+        attitude::stabilize(0, 0, 0, 0, 0, 0, 0, 0, 0, .02f, roll, pitch, yaw,
+                            arc.yaw_rate_rad_s);
+        assert(fabsf(yaw - arc.yaw_rate_rad_s) < 1e-6f);
+    }
+    puts("movement: heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries and signed ARC yaw rate");
 }
