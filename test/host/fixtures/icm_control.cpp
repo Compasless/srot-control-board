@@ -115,6 +115,42 @@ int main() {
     assert(notch.update({.4f,0,0},441*5000,NAN).x == .4f);
     assert(notch.update({.7f,0,0},443*5000,40).x == .7f);
 
+    attitude::RpmNotch uneven;
+    uint32_t gyroTime = 100000;
+    float squaredResidual = 0;
+    const uint32_t intervals[] = {4200,5800,4500,5300,4900,5700};
+    for (unsigned i=0; i<1200; ++i) {
+        gyroTime += intervals[i%6];
+        const float seconds = (gyroTime-100000)*1e-6f;
+        const float pilotRate = .2f*std::sin(6.2831853f*2*seconds);
+        const float vibration = std::sin(6.2831853f*40*seconds);
+        const Vector filtered = uneven.update({pilotRate+vibration,.3f,0},gyroTime,40);
+        assert(std::fabs(filtered.y-.3f) < .001f);
+        assert(uneven.update({4,0,0},gyroTime,70).x == filtered.x);
+        if (i >= 200) {
+            const float remaining = filtered.x-pilotRate;
+            squaredResidual += remaining*remaining;
+        }
+    }
+    assert(std::sqrt(squaredResidual/1000) < .008f);
+    // A large RPM step should fade the old centre while it is still slewing.
+    for (unsigned i=0; i<40; ++i) {
+        gyroTime += 5000;
+        const auto output = uneven.update({.62f,0,0},gyroTime,70);
+        if (i >= 25) assert(output.x == .62f);
+    }
+
+    tl_rpm_sample_t motor{1200, 4, 10000, 0, TL_ST_RPM_VALID | TL_ST_DIR_TRACKED};
+    constexpr uint64_t receipt = 600000;
+    assert(attitude::motorHarmonicHz(motor,receipt,receipt+39069,2,930) == 40);
+    assert(attitude::motorHarmonicHz(motor,receipt,receipt+39070,2,930) == 0);
+    assert(attitude::motorHarmonicHz(motor,receipt,receipt-1,2,930) == 0);
+    assert(attitude::motorHarmonicHz(motor,0,receipt,2,930) == 0);
+    motor.flags |= TL_ST_REVERSING;
+    assert(attitude::motorHarmonicHz(motor,receipt,receipt,2,930) == 0);
+    motor.flags = TL_ST_DIR_TRACKED;
+    assert(attitude::motorHarmonicHz(motor,receipt,receipt,2,930) == 0);
+
     g_params.ang_rll_p = g_params.ang_pit_p = g_params.ang_yaw_p = 4;
     g_params.rat_rll_p = g_params.rat_pit_p = g_params.rat_yaw_p = 1;
     g_params.rat_rll_fltt = g_params.rat_pit_fltt = g_params.rat_yaw_fltt = 0;
@@ -132,5 +168,14 @@ int main() {
     attitude::holdYaw(-3.13f);
     attitude::stabilize(0,1,0,0,.9f,3.13f,0,0,0,.002f,r,p,y);
     assert(r < 0 && p < 0 && y > 0);
-    puts("ICM attitude: calibration, timeout, bounded holdover, yaw isolation and rate shaping PASS");
+
+    attitude::reset();
+    const Vector filtered{.1f,-.2f,.3f};
+    attitude::setMeasurement({},65000,&filtered);
+    assert(std::fabs(attitude::rateAxis(0,0,.8f,.002f)+.1f) < 1e-6f);
+    attitude::acro(0,0,0,0,0,0,.002f,r,p,y);
+    assert(std::fabs(r+.1f)+std::fabs(p-.2f)+std::fabs(y+.3f) < 1e-6f);
+    attitude::setMeasurement({},70000);
+    assert(std::fabs(attitude::rateAxis(0,0,.8f,.002f)+.8f) < 1e-6f);
+    puts("ICM attitude: holdover, rate shaping, timestamped notch and rate feedback PASS");
 }

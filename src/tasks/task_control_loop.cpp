@@ -90,8 +90,9 @@ struct LoopIn {
     bool       pico_recovery_pending;
 #ifdef SROT_ICM_NOTCH_MOTOR
     uint64_t rpm_receipt_us;
+    uint32_t rpm_output_stamp_ms;
+    uint16_t rpm_evidence_epoch;
     tl_rpm_sample_t notch_rpm;
-    rotation::Vector filtered_rates;
 #endif
     uint32_t   pico_recovery_seq;
     // AUTO-mode move command (from Task_MAVLink)
@@ -218,9 +219,19 @@ static void readInputs(LoopIn& in) {
             in.pico_recovery_pending = g_state.thrusters.pico_recovery_pending;
 #ifdef SROT_ICM_NOTCH_MOTOR
             constexpr unsigned notchMotor = SROT_ICM_NOTCH_MOTOR-1;
+            constexpr uint8_t motorBit = 1u << notchMotor;
             const auto& thrusters = g_state.thrusters;
-            in.rpm_receipt_us = thrusters.link_ok && !thrusters.pico_recovery_pending &&
-                (mixer::activeOutputMask() & (1u << notchMotor)) ? thrusters.rpm_evidence_stamp_us : 0;
+            const int16_t duty = thrusters.throttle[notchMotor];
+            const bool usableMotor = (mixer::activeOutputMask() & motorBit) &&
+                (thrusters.esc_present & motorBit) && !(thrusters.esc_fault & motorBit) &&
+                !(thrusters.esc_status[notchMotor] & TL_ST_STARTING) &&
+                duty >= DSHOT_THROTTLE_MIN && duty <= DSHOT_THROTTLE_MAX &&
+                duty != mixer::dutyToDshot(0.0f);
+            in.rpm_receipt_us = usableMotor && thrusters.link_ok && thrusters.armed &&
+                thrusters.output_valid && !thrusters.test_override &&
+                !thrusters.pico_recovery_pending ? thrusters.rpm_evidence_stamp_us : 0;
+            in.rpm_output_stamp_ms = thrusters.output_stamp_ms;
+            in.rpm_evidence_epoch = thrusters.rpm_evidence_epoch;
             in.notch_rpm = thrusters.rpm_evidence.sample[notchMotor];
 #endif
             in.pico_recovery_seq = g_state.thrusters.pico_recovery_seq;
@@ -261,11 +272,7 @@ static void computeDemands(const LoopIn& in, float dt,
                            float& roll, float& pitch, float& yaw,
                            float& thr, float& fwd, float& lat) {
     roll = pitch = yaw = thr = fwd = lat = 0;
-#ifdef SROT_ICM_NOTCH_MOTOR
-    const float gx = in.filtered_rates.x, gy = in.filtered_rates.y, gz = in.filtered_rates.z;
-#else
     const float gx = in.gx, gy = in.gy, gz = in.gz;
-#endif
     // Forward/lateral: scale by PILOT_SPEED and shape with PILOT_EXPO so small stick
     // = small, precise translation (thrust itself is linearized in the mixer).
     {
@@ -407,19 +414,29 @@ void Task_ControlLoop(void* pv) {
 #ifdef SROT_ICM_CONTROL
         in.imu_ok = in.imu_ok && in.control_gyro_stamp_us &&
                     micros()-in.control_gyro_stamp_us < inertial::Attitude::gyroMaxAgeUs;
-        attitude::setMeasurement(in.attitude, in.imu_ok ? in.control_gyro_stamp_us : 0);
-#endif
 #ifdef SROT_ICM_NOTCH_MOTOR
         static attitude::RpmNotch notch;
-        in.filtered_rates = {in.gx,in.gy,in.gz};
-        if (in.imu_ok) {
-            const uint64_t now = esp_timer_get_time();
-            const bool fresh = in.armed && in.rpm_receipt_us && now >= in.rpm_receipt_us &&
-                now-in.rpm_receipt_us+in.notch_rpm.age_us < 50000u &&
-                (in.notch_rpm.flags & TL_ST_RPM_VALID);
-            const float hz = fresh ? in.notch_rpm.magnitude*(SROT_ICM_NOTCH_ORDER/60.f) : 0;
-            in.filtered_rates = notch.update(in.filtered_rates,in.control_gyro_stamp_us,hz);
+        static uint16_t previousEpoch = 0;
+        const bool filterRates = in.armed && in.imu_ok && in.mode != FlightMode::AUTOTUNE &&
+                                 (!in.autotune || in.mode == FlightMode::SURFACE);
+        if (!filterRates || in.rpm_evidence_epoch != previousEpoch) {
+            notch = {};
         }
+        previousEpoch = in.rpm_evidence_epoch;
+        constexpr uint32_t frameTransitUs =
+            (sizeof(tl_rpm_evidence_t)*10000000u + PICO_LINK_BAUD-1)/PICO_LINK_BAUD;
+        const bool demandFresh = in.rpm_output_stamp_ms &&
+                                 millis()-in.rpm_output_stamp_ms < CTRL_OUTPUT_MAX_AGE_MS;
+        const float hz = demandFresh && filterRates ?
+            attitude::motorHarmonicHz(in.notch_rpm, in.rpm_receipt_us, esp_timer_get_time(),
+                                      SROT_ICM_NOTCH_ORDER, frameTransitUs) : 0;
+        const auto rates = notch.update({in.gx,in.gy,in.gz},
+                                       in.imu_ok ? in.control_gyro_stamp_us : 0, hz);
+        attitude::setMeasurement(in.attitude, in.imu_ok ? in.control_gyro_stamp_us : 0,
+                                  filterRates ? &rates : nullptr);
+#else
+        attitude::setMeasurement(in.attitude, in.imu_ok ? in.control_gyro_stamp_us : 0);
+#endif
 #endif
         const int kill_state = !in.kill_valid ? 2 : (in.kill ? 1 : 0);
         const bool was_kill_inhibited = kill_inhibit;

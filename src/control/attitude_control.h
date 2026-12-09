@@ -25,7 +25,9 @@ constexpr float MAX_ACRO_RATE = 4.0f;   // rad/s per-axis acro rate
 // heading-hold engages immediately on arm / mode entry.
 void reset();
 #ifdef SROT_ICM_CONTROL
-void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs);
+// Optional filtered rates are copied for the inner PID only.
+void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
+                    const rotation::Vector* filteredRates = nullptr);
 #endif
 
 // Force the heading-hold target to an explicit absolute heading (rad) and engage the

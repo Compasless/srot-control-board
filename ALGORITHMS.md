@@ -137,11 +137,15 @@ of the tune under load is required.
 Once a loaded spectrum correlates with particular ESC evidence, the local
 control build can specify `SROT_ICM_NOTCH_MOTOR` (1–8) and
 `SROT_ICM_NOTCH_ORDER` (1–5). The centre frequency is order × mechanical RPM
-÷ 60. The optional filter accepts qualified fresh (<50 ms) evidence from an
-active motor, rejects centres outside 8–70 Hz, slews coefficient changes,
-and fades to the unfiltered gyro when the evidence expires. A dropped gyro
-sample resets the notch state. The filtered rates go to the flight-mode
-PIDs. Attitude propagation and the safety monitor keep the original rates.
+÷ 60. The optional filter uses RPM magnitude from an active, driven ESC.
+It rejects reversing or faulted motors and evidence 50 ms old, including
+sample age on the Pico, serial transit, and time since receipt. A
+trapezoidal notch uses the measured gyro interval to place the centre
+within 8–70 Hz. The centre slews, and filtering fades out when RPM
+expires or the centre falls behind the requested frequency. Gyro gaps,
+disarming, and Pico evidence resets clear filter state. Filtered rates
+feed the shared rate PIDs. Attitude propagation, the safety monitor,
+manoeuvre tracking, and autotune use the original rates.
 The notch is disabled unless both selections are explicitly provided.
 Pico converts electrical speed to mechanical RPM using seven pole pairs.
 Confirm this matches the installed motor before correlating gyro frequencies.
