@@ -9,6 +9,9 @@
 // =============================================================================
 
 #include <Arduino.h>
+#ifdef SROT_ICM_CONTROL
+#include "control/rotation.h"
+#endif
 
 namespace attitude {
 
@@ -21,6 +24,9 @@ constexpr float MAX_ACRO_RATE = 4.0f;   // rad/s per-axis acro rate
 // heading capture: the next centred-yaw cycle latches the current heading, so
 // heading-hold engages immediately on arm / mode entry.
 void reset();
+#ifdef SROT_ICM_CONTROL
+void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs);
+#endif
 
 // Force the heading-hold target to an explicit absolute heading (rad) and engage the
 // hold now. Used by AUTO to LOCK the heading a translate leg started with, and to

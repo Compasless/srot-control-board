@@ -25,6 +25,26 @@ int main() {
     g_state.thrusters.pico_identity.protocol_rev = TL_PROTOCOL_REV;
     g_state.thrusters.esc_present = 0xFF;
     const char* reason = nullptr;
+#if defined(SROT_ICM42605) && !defined(SROT_ICM_CONTROL)
+    g_state.sensors.aux_valid = true;
+    g_state.sensors.aux_stamp_ms = host_millis;
+    for (float checks : {0.0f, 1.0f}) {
+        g_params.arming_check = checks;
+        assert(!arming::canArm(&reason));
+        assert(!strcmp(reason, "ICM logging profile is disarmed only"));
+    }
+    return 0;
+#endif
+#ifdef SROT_ICM_CONTROL
+    g_params.arming_check = 0;
+    assert(!arming::canArm(&reason) && !strcmp(reason, "ICM attitude unavailable"));
+    g_state.sensors.control_gyro_stamp_us = micros()-20000;
+    assert(!arming::canArm(&reason) && !strcmp(reason, "ICM attitude unavailable"));
+    g_state.sensors.control_gyro_stamp_us = micros();
+    g_state.mtx_sensors->fail_next = 1;
+    assert(!arming::canArm(&reason) && !strcmp(reason, "state busy"));
+    g_params.arming_check = 1;
+#endif
     assert(!arming::canArm(&reason));
     assert(!strcmp(reason, "thruster power state unknown"));
 

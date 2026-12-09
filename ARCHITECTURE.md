@@ -65,6 +65,34 @@ Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeR
 
 ### Sensing
 
+The optional `esp32-icm-bench` profile acquires ICM-42605 gyro and acceleration
+at a configured 200 Hz using GPIO13 data-ready timestamps on the 400 kHz sensor
+bus. Arming is refused in this logging profile. Named telemetry includes
+`ICM_OK`, `ICM_N`, `ICM_MISS`, `ICM_IO` (I2C read errors),
+`ICM_AGE` (maximum sample age at sensor-state publication, ms),
+`ICM_TASK` (maximum interval between sensor-task passes, ms),
+`ICM_BNO` and `ICM_BARO` (maximum poll durations, ms), and the six raw axes.
+The driver expects
+device ID 0x42 at address 0x68. GPIO13 belongs to RMT thruster 3 in RMT builds.
+
+For an output-isolated control build, extend `esp32-icm-bench` in a local
+PlatformIO config and inherit its build flags. Add `-DSROT_ICM_CONTROL`
+and `-DSROT_ICM_ROLL_DEG=<measured>`, `-DSROT_ICM_PITCH_DEG=<measured>`,
+`-DSROT_ICM_YAW_DEG=<measured>`. They define the Z-Y-X proper rotation
+from the chip axes to the vehicle's forward-right-down body, in degrees.
+Verify all three positive rotations on the hull before selecting these
+values. Stationary gravity only constrains two mounting degrees of freedom.
+`ICM_CTRL=1` indicates usable ICM attitude and rates in this build.
+
+The ICM-control path uses stationary gyro bias calibration and ICM quaternion
+propagation. The BNO085 seeds attitude and contributes tilt corrections
+matched by host receipt time. The existing BNO calibration routines and SCALED_IMU2 retain
+their BNO measurements. The controller, ATTITUDE stream and fused DIST path
+consume the ICM estimate. See ALGORITHMS.md for freshness and rate shaping.
+RPM speed control and RPM-based thrust-trim learning are inhibited in the
+ICM-control build. The optional gyro notch consumes RPM evidence exclusively
+as a frequency hint.
+
 All ESP32 profiles advance pressure conversions and runtime PROM recovery across
 sensor ticks. The standard profile retains OSR 256 at a wall-clock 20 Hz.
 The optional `esp32-bar30-osr8192` profile uses continuous OSR 8192 conversions.

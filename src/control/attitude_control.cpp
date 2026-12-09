@@ -13,6 +13,26 @@ static const float DEG2RAD = 0.01745329252f;
 
 // Inner rate PIDs, one per axis.
 static PID s_rate_roll, s_rate_pitch, s_rate_yaw;
+static uint32_t s_gyro_stamp_us = 0;
+#ifdef SROT_ICM_CONTROL
+static rotation::Quaternion s_attitude;
+static rotation::Vector s_shaped_rate;
+static constexpr float maxAngularAccel = 3.0f; // commissioning limit, rad/s²
+
+void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs) {
+    s_attitude = attitude;
+    s_gyro_stamp_us = gyroStampUs;
+}
+
+static float shapedRate(float current, float desired, float dt) {
+    return rotation::moveToward(current, desired, maxAngularAccel*dt);
+}
+
+static float closingRate(float error, float gain, float limit) {
+    const float stopRate = sqrtf(2*maxAngularAccel*fabsf(error));
+    return constrain(gain*error, -fminf(stopRate,limit), fminf(stopRate,limit));
+}
+#endif
 
 // Yaw heading-hold: when the yaw stick is centred we hold this captured heading.
 static float s_yaw_target = 0.0f;
@@ -59,6 +79,9 @@ void reset() {
     s_rate_roll.reset();
     s_rate_pitch.reset();
     s_rate_yaw.reset();
+#ifdef SROT_ICM_CONTROL
+    s_shaped_rate = {};
+#endif
     s_yaw_hold = false;
     s_yaw_capture_pending = true;   // capture heading on the next centred-stick cycle
 }
@@ -91,7 +114,8 @@ void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
     float yaw_stick = applyExpo(stick_yaw, expo);
     float des_yaw_rate;
     const bool direct_yaw_rate = isfinite(yaw_rate_target);
-    if (direct_yaw_rate || fabsf(yaw_stick) > 0.02f) {
+    const bool steering = direct_yaw_rate || fabsf(yaw_stick) > 0.02f;
+    if (steering) {
         des_yaw_rate = direct_yaw_rate
             ? constrain(yaw_rate_target, -max_yaw_rate, max_yaw_rate)
             : yaw_stick * max_yaw_rate;
@@ -110,13 +134,34 @@ void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
         des_yaw_rate = constrain(err * g_params.ang_yaw_p, -max_yaw_rate, max_yaw_rate);
     }
 
+#ifdef SROT_ICM_CONTROL
+    const auto target = rotation::Quaternion::fromEuler(tgt_roll, tgt_pitch, s_yaw_target);
+    const auto tilt = rotation::tiltError(s_attitude, target);
+    auto error = tilt;
+    if (!steering) {
+        const auto tiltStep = rotation::Quaternion::fromVector(tilt);
+        const auto heading = ((s_attitude*tiltStep).inverse()*target).shortestVector();
+        const float weight = constrain(1.f-tilt.norm()/1.57f, 0.f, 1.f);
+        error = error + tiltStep.rotate(heading)*weight;
+        des_yaw_rate = closingRate(error.z, g_params.ang_yaw_p, max_yaw_rate);
+    } else {
+        des_yaw_rate = constrain(des_yaw_rate+closingRate(tilt.z, g_params.ang_yaw_p, max_yaw_rate),
+                                 -max_yaw_rate, max_yaw_rate);
+    }
+    des_roll_rate = s_shaped_rate.x = shapedRate(s_shaped_rate.x,
+        closingRate(error.x, g_params.ang_rll_p, MAX_ACRO_RATE), dt);
+    des_pitch_rate = s_shaped_rate.y = shapedRate(s_shaped_rate.y,
+        closingRate(error.y, g_params.ang_pit_p, MAX_ACRO_RATE), dt);
+    des_yaw_rate = s_shaped_rate.z = shapedRate(s_shaped_rate.z, des_yaw_rate, dt);
+#endif
+
     // Inner rate loop → torque, with feedforward (crisper small commands).
     out_roll  = s_rate_roll.update(des_roll_rate, gx, dt,
-                                   g_params.rat_rll_ff * des_roll_rate);
+                                   g_params.rat_rll_ff * des_roll_rate, s_gyro_stamp_us);
     out_pitch = s_rate_pitch.update(des_pitch_rate, gy, dt,
-                                   g_params.rat_pit_ff * des_pitch_rate);
+                                   g_params.rat_pit_ff * des_pitch_rate, s_gyro_stamp_us);
     out_yaw   = s_rate_yaw.update(des_yaw_rate, gz, dt,
-                                   g_params.rat_yaw_ff * des_yaw_rate);
+                                   g_params.rat_yaw_ff * des_yaw_rate, s_gyro_stamp_us);
 }
 
 void acro(float stick_roll, float stick_pitch, float stick_yaw,
@@ -127,9 +172,14 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
     float rr = applyExpo(stick_roll,  expo) * MAX_ACRO_RATE;
     float pr = applyExpo(stick_pitch, expo) * MAX_ACRO_RATE;
     float yr = applyExpo(stick_yaw,   expo) * MAX_ACRO_RATE;
-    out_roll  = s_rate_roll.update(rr, gx, dt, g_params.rat_rll_ff * rr);
-    out_pitch = s_rate_pitch.update(pr, gy, dt, g_params.rat_pit_ff * pr);
-    out_yaw   = s_rate_yaw.update(yr, gz, dt, g_params.rat_yaw_ff * yr);
+#ifdef SROT_ICM_CONTROL
+    rr = s_shaped_rate.x = shapedRate(s_shaped_rate.x, rr, dt);
+    pr = s_shaped_rate.y = shapedRate(s_shaped_rate.y, pr, dt);
+    yr = s_shaped_rate.z = shapedRate(s_shaped_rate.z, yr, dt);
+#endif
+    out_roll  = s_rate_roll.update(rr, gx, dt, g_params.rat_rll_ff * rr, s_gyro_stamp_us);
+    out_pitch = s_rate_pitch.update(pr, gy, dt, g_params.rat_pit_ff * pr, s_gyro_stamp_us);
+    out_yaw   = s_rate_yaw.update(yr, gz, dt, g_params.rat_yaw_ff * yr, s_gyro_stamp_us);
 }
 
 void setAuthority(float roll, float pitch, float yaw) {
@@ -173,9 +223,9 @@ float bleedRateIntegralOutput(int axis, float amount) {
 float rateAxis(int axis, float rate_cmd, float meas_rate, float dt) {
     loadGains();
     switch (axis) {
-        case 0:  return s_rate_roll.update(rate_cmd, meas_rate, dt);
-        case 1:  return s_rate_pitch.update(rate_cmd, meas_rate, dt);
-        default: return s_rate_yaw.update(rate_cmd, meas_rate, dt);
+        case 0:  return s_rate_roll.update(rate_cmd, meas_rate, dt, 0, s_gyro_stamp_us);
+        case 1:  return s_rate_pitch.update(rate_cmd, meas_rate, dt, 0, s_gyro_stamp_us);
+        default: return s_rate_yaw.update(rate_cmd, meas_rate, dt, 0, s_gyro_stamp_us);
     }
 }
 

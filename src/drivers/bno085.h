@@ -27,8 +27,14 @@ struct Sample {
     // Board receipt times for independent SH-2 report families (0 = invalid).
     uint32_t attitude_stamp_ms = 0, gyro_stamp_ms = 0, gravity_stamp_ms = 0;
     uint32_t linear_stamp_ms = 0, mag_stamp_ms = 0, generation = 0;
+#ifdef SROT_ICM_CONTROL
+    uint32_t attitude_receipt_us = 0;
+#endif
     void invalidate() {
         attitude_stamp_ms = gyro_stamp_ms = gravity_stamp_ms = linear_stamp_ms = mag_stamp_ms = 0;
+#ifdef SROT_ICM_CONTROL
+        attitude_receipt_us = 0;
+#endif
         if (++generation == 0) ++generation;
     }
     uint8_t mag_accuracy = 0;

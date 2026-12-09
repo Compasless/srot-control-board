@@ -37,7 +37,11 @@ static bool     s_attitude_current = false;
 // stays at 50 Hz to keep the SHTP link lightly loaded. 400 Hz is only safe because
 // the INT pin IS wired (PIN_BNO_INT) and reads are INT-gated — without INT this rate
 // pushes the polled link toward desync/resets, so drop to 200 Hz if INT is ever lost.
+#ifdef SROT_ICM42605
+static const uint32_t REPORT_FAST_US = 10000;   // 100 Hz reference and diagnostics on the shared bus
+#else
 static const uint32_t REPORT_FAST_US = 2500;    // 400 Hz — rotation + gyro (sensor max)
+#endif
 static const uint32_t REPORT_SLOW_US = 20000;   // 50 Hz  — gravity (cal only)
 
 // INT pin (H_INTN, active-LOW). The Adafruit I2C driver ignores INT, so we gate our
@@ -293,6 +297,10 @@ bool poll(Sample& out) {
                 s_attitude_ever = s_attitude_current = true;
                 s_last_attitude_ms = millis();
                 out.attitude_stamp_ms = s_last_attitude_ms;
+#ifdef SROT_ICM_CONTROL
+                // The I2C SH-2 HAL does not populate a host-clock IRQ timestamp.
+                out.attitude_receipt_us = micros();
+#endif
                 break;
 #ifdef SROT_FUSED_DISTANCE
             case SH2_LINEAR_ACCELERATION:

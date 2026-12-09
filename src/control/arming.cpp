@@ -33,6 +33,10 @@ static const char* modeRefusal(FlightMode m, bool autotune_pending) {
 }
 
 bool canArm(const char** reason) {
+#if defined(SROT_ICM42605) && !defined(SROT_ICM_CONTROL)
+    if (reason) *reason = "ICM logging profile is disarmed only";
+    return false;
+#endif
     // Mode check FIRST, and NOT bypassed by ARMING_CHECK=0: that switch exists to skip
     // sensor pre-arm checks on a bench, not to let arming launch a queued manoeuvre.
     {
@@ -84,12 +88,17 @@ bool canArm(const char** reason) {
     {
         StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(5));
         if (!lk.ok()) {
+#ifndef SROT_ICM_CONTROL
             if (g_params.arming_check < 0.5f) return true;
+#endif
             if (reason) *reason = "state busy";
             return false;
         }
         const SensorState& s = g_state.sensors;
         imu_ok = s.imuFresh(millis());
+#ifdef SROT_ICM_CONTROL
+        if (!imu_ok) { if (reason) *reason = "ICM attitude unavailable"; return false; }
+#endif
         leak   = s.leak;
         // Same freshness triple the control loop uses — a held voltage must not be read as
         // a live one, here least of all.

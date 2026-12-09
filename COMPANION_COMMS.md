@@ -127,6 +127,14 @@ the feed stops. Bench diagnostics pause during a parameter-list download.
 
 ### Experimental measured distance
 
+The opt-in ICM-control build uses timestamped ICM acceleration and body
+attitude from the same sample for prediction. The standard fused-distance
+profile uses BNO085 acceleration. The same camera source admission, message
+fields, units and terminal outcomes apply to both. ATTITUDE reports the active
+control solution. SCALED_IMU2 retains the BNO085 source. The disarmed-only ICM
+bench profile exposes ICM sensor-axis gyro (rad/s) and specific force (m/s²)
+as named diagnostics, with sample and missed-edge counters.
+
 The opt-in `esp32-mongla7-fused-distance` build connects the variance-aware
 estimator to DIST. It uses direct-USB camera velocity, gyro-derived heading
 at camera capture, and fresh gravity-free BNO085 acceleration. The BNO085

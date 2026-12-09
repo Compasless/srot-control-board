@@ -209,7 +209,12 @@ void Task_DShot_RMT(void* pv) {
         // while this side kept sending raw DShot frames tagged raw — one feature with two
         // disagreeing switches, and the runtime one silently did nothing. Open vs closed
         // loop is the operator's call, so it lives in the param.
-        bool rpm_mode = recovery_output == ThrusterRecovery::Output::DEMAND && (g_params.rpm_loop >= 0.5f) && !testing && !g_mtune_active;
+#ifdef SROT_ICM_CONTROL
+        const bool rpm_closed_loop = false;
+#else
+        const bool rpm_closed_loop = g_params.rpm_loop >= 0.5f;
+#endif
+        bool rpm_mode = recovery_output == ThrusterRecovery::Output::DEMAND && rpm_closed_loop && !testing && !g_mtune_active;
         int16_t tgt[NUM_THRUSTERS] = {0};   // target rpm (rpm_mode) — kept for the stall message
         if (rpm_mode) {   // always send (cached command on a lock miss) — never starve the link
             // Scale by the RPM_MAX *param*, not the THR_MAX_RPM #define: the Pico
@@ -266,6 +271,9 @@ void Task_DShot_RMT(void* pv) {
                 // test/tune is stimulating the thrusters, and never without telemetry.
                 bool allow = armed && !testing && !g_mtune_active && thruster_link::linkOk() &&
                              (g_params.dshot_bidir >= 0.5f);
+#ifdef SROT_ICM_CONTROL
+                allow = false; // ESC RPM is used for gyro filtering and diagnostics in this profile.
+#endif
                 uint8_t present = 0;
                 int16_t rpm_now[NUM_THRUSTERS] = {0};
                 { StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
@@ -293,7 +301,7 @@ void Task_DShot_RMT(void* pv) {
             thruster_link::sendConfig(g_params.rpm_kp, g_params.rpm_ki, g_params.rpm_ff_a,
                                       g_params.rpm_idle, g_params.rpm_max,
                                       g_params.rpm_filt, g_params.rpm_slew,
-                                      (uint8_t)(g_params.rpm_loop >= 0.5f ? 1 : 0),
+                                      (uint8_t)rpm_closed_loop,
                                       (uint8_t)(g_params.dshot_bidir >= 0.5f ? 1 : 0),
                                       g_params.mot_spin_min, g_params.rpm_min_tgt);
         }

@@ -84,6 +84,57 @@ adds the mag to the fusion.
 
 ## 2. Cascade attitude control (`control/attitude_control.cpp`, `control/pid.h`)
 
+### ICM-control commissioning profile
+
+The ICM driver reads six axes in one burst against the latest data-ready
+edge. It rejects a read if a new edge arrives during the transaction and
+counts edges skipped before the next accepted sample. A stopped stream
+triggers sensor reinitialization. The shared sensor task owns the bus.
+On the commissioning board, direct reads delivered more fresh samples
+than the FIFO reader under mixed sensor traffic.
+The ESP-IDF 4.4.7 I2C driver can wait one second for a lost completion
+interrupt even with a short Wire timeout. The mixed-sensor bench recorded
+second-scale stalls. The logging profile is disarmed-only. Qualify on-board
+timing and measure the mount before enabling active control.
+[Espressif timeout fix](https://github.com/espressif/esp-idf/commit/976b847ca17a162c0a6060b81c7943b3a2b73e20)
+
+After 200 consecutive disarmed still samples that agree with the BNO tilt
+reference, the observer seeds its quaternion and estimates gyro bias.
+Each new ICM sample propagates the estimate using the edge-to-edge interval.
+In both ICM profiles the BNO rotation and gyro report rates are 100 Hz to
+share the bus. The I2C SH-2 library lacks host-clock capture timestamps, so
+the observer compares BNO tilt at host receipt to recent ICM quaternion
+history. Tilt corrections are small, gated on specific force
+and angular motion of the gravity direction, with yaw excluded from the correction. Gravity is removed
+using the estimate at the acceleration sample for measured DIST. A gyro
+age or gap of 20 ms, clipping, or 3 s without qualified tilt invalidates
+control. Recovery requires a disarmed reseed. Existing automatic manoeuvre
+safety monitoring disarms on invalid ICM attitude with a STATUSTEXT reason.
+Other stabilized paths withdraw attitude torque immediately and retain the
+existing depth and MANUAL paths.
+
+The outer loop computes body-frame tilt error before admitting heading
+correction. Large tilt reduces heading correction. The demanded rates
+use bounded stopping speed and a 3 rad/s² commissioning slew limit in
+STABILIZE, ACRO, DEPTH_HOLD, AUTO steering, and SURFACE. The existing rate
+PID retains gains and allocator anti-windup. The derivative advances on a
+new gyro sample only and uses the measurement interval. Requalification
+of the tune under load is required.
+
+Once a loaded spectrum correlates with particular ESC evidence, the local
+control build can specify `SROT_ICM_NOTCH_MOTOR` (1–8) and
+`SROT_ICM_NOTCH_ORDER` (1–5). The centre frequency is order × mechanical RPM
+÷ 60. The optional filter accepts qualified fresh (<50 ms) evidence from an
+active motor, rejects centres outside 8–70 Hz, slews coefficient changes,
+and fades to the unfiltered gyro when the evidence expires. A dropped gyro
+sample resets the notch state. The filtered rates go to the flight-mode
+PIDs. Attitude propagation and the safety monitor keep the original rates.
+The notch is disabled unless both selections are explicitly provided.
+Pico converts electrical speed to mechanical RPM using seven pole pairs.
+Confirm this matches the installed motor before correlating gyro frequencies.
+
+### Standard profile
+
 Two nested loops per axis. **Outer (angle) loop** turns an angle error into a desired rate;
 **inner (rate) loop** turns a rate error into a torque.
 

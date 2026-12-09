@@ -11,6 +11,12 @@
 #include "drivers/bar30.h"   // healthReason() — name WHY depth was refused
 #include "control/arming.h"
 #include "control/attitude_control.h"
+#ifdef SROT_ICM_CONTROL
+#include "control/inertial_attitude.h"
+#endif
+#ifdef SROT_ICM_NOTCH_MOTOR
+#include "control/rpm_notch.h"
+#endif
 #include "control/depth_control.h"
 #include "control/feedforward.h"
 #include "control/calibration.h"
@@ -82,11 +88,23 @@ struct LoopIn {
     int16_t    rpm[NUM_THRUSTERS];
     uint32_t   rpm_stamp_ms[NUM_THRUSTERS];
     bool       pico_recovery_pending;
+#ifdef SROT_ICM_NOTCH_MOTOR
+    uint64_t rpm_receipt_us;
+    tl_rpm_sample_t notch_rpm;
+    rotation::Vector filtered_rates;
+#endif
     uint32_t   pico_recovery_seq;
     // AUTO-mode move command (from Task_MAVLink)
     uint8_t    mv_type; float mv_primary, mv_speed, mv_aux; uint8_t mv_submode; float mv_timeout;
     uint32_t   mv_seq, mv_retired_seq;
     uint32_t imu_attitude_stamp_ms, imu_gyro_stamp_ms;
+#ifdef SROT_ICM_CONTROL
+    rotation::Quaternion attitude;
+    uint32_t control_gyro_stamp_us;
+    Vec3f bno_angles, bno_gyro;
+    uint32_t bno_attitude_stamp_ms, bno_gyro_stamp_ms;
+    bool bno_valid;
+#endif
 #ifdef SROT_DISTANCE_CONTROL
     vision_speed_bench::Receiver companion_velocity;
 #ifdef SROT_FUSED_DISTANCE
@@ -159,6 +177,15 @@ static void readInputs(LoopIn& in) {
             in.imu_ok   = s.imuFresh(millis());
             in.imu_attitude_stamp_ms = s.imu_attitude_stamp_ms;
             in.imu_gyro_stamp_ms = s.imu_gyro_stamp_ms;
+#ifdef SROT_ICM_CONTROL
+            in.attitude = {s.quat_w, {s.quat_x,s.quat_y,s.quat_z}};
+            in.control_gyro_stamp_us = s.control_gyro_stamp_us;
+            in.bno_angles = s.bno_angles;
+            in.bno_gyro = s.bno_gyro;
+            in.bno_attitude_stamp_ms = s.bno_attitude_stamp_ms;
+            in.bno_gyro_stamp_ms = s.bno_gyro_stamp_ms;
+            in.bno_valid = s.bno_valid;
+#endif
 #ifdef SROT_FUSED_DISTANCE
             in.imu_linear_stamp_ms = s.imu_linear_stamp_ms;
             in.imu_generation = s.imu_generation;
@@ -189,6 +216,13 @@ static void readInputs(LoopIn& in) {
             in.test_throttle = g_state.thrusters.test_throttle;
             in.test_expire   = g_state.thrusters.test_expire_ms;
             in.pico_recovery_pending = g_state.thrusters.pico_recovery_pending;
+#ifdef SROT_ICM_NOTCH_MOTOR
+            constexpr unsigned notchMotor = SROT_ICM_NOTCH_MOTOR-1;
+            const auto& thrusters = g_state.thrusters;
+            in.rpm_receipt_us = thrusters.link_ok && !thrusters.pico_recovery_pending &&
+                (mixer::activeOutputMask() & (1u << notchMotor)) ? thrusters.rpm_evidence_stamp_us : 0;
+            in.notch_rpm = thrusters.rpm_evidence.sample[notchMotor];
+#endif
             in.pico_recovery_seq = g_state.thrusters.pico_recovery_seq;
             for (int i = 0; i < NUM_THRUSTERS; ++i) {
                 in.rpm[i] = g_state.thrusters.rpm[i];
@@ -227,6 +261,11 @@ static void computeDemands(const LoopIn& in, float dt,
                            float& roll, float& pitch, float& yaw,
                            float& thr, float& fwd, float& lat) {
     roll = pitch = yaw = thr = fwd = lat = 0;
+#ifdef SROT_ICM_NOTCH_MOTOR
+    const float gx = in.filtered_rates.x, gy = in.filtered_rates.y, gz = in.filtered_rates.z;
+#else
+    const float gx = in.gx, gy = in.gy, gz = in.gz;
+#endif
     // Forward/lateral: scale by PILOT_SPEED and shape with PILOT_EXPO so small stick
     // = small, precise translation (thrust itself is linearized in the mixer).
     {
@@ -248,13 +287,13 @@ static void computeDemands(const LoopIn& in, float dt,
 
         case FlightMode::ACRO:
             attitude::acro(in.sp_roll, in.sp_pitch, in.sp_yaw,
-                           in.gx, in.gy, in.gz, dt, roll, pitch, yaw);
+                           gx, gy, gz, dt, roll, pitch, yaw);
             thr = in.sp_throttle;
             break;
 
         case FlightMode::DEPTH_HOLD: {
             attitude::stabilize(in.sp_roll, in.sp_pitch, in.sp_yaw,
-                                in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz, dt,
+                                in.roll, in.pitch, in.yaw, gx, gy, gz, dt,
                                 roll, pitch, yaw);
             float tgt;
             thr = depth::update(in.sp_throttle, in.depth, dt, tgt);
@@ -277,7 +316,7 @@ static void computeDemands(const LoopIn& in, float dt,
             // is surfacing for an unrelated reason (a leak with the pilot still on the sticks).
             fwd = 0; lat = 0;
             attitude::stabilize(0, 0, 0,
-                                in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz, dt,
+                                in.roll, in.pitch, in.yaw, gx, gy, gz, dt,
                                 roll, pitch, yaw);
             if (in.depth_ok) {
                 depth::setTarget(0.0f);
@@ -312,7 +351,7 @@ static void computeDemands(const LoopIn& in, float dt,
                 // Centred yaw then holds exactly that, so "forward 3 s" tracks straight
                 // instead of relying on whatever the attitude loop last latched.
                 if (md.yaw_lock_valid) attitude::holdYaw(md.yaw_lock);
-                attitude::stabilize(0, 0, 0, in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz, dt,
+                attitude::stabilize(0, 0, 0, in.roll, in.pitch, in.yaw, gx, gy, gz, dt,
                                     roll, pitch, yaw, md.yaw_rate_rad_s);
                 depth::setTarget(md.depth_target);
                 float tgt; thr = depth::update(0, in.depth, dt, tgt);
@@ -327,7 +366,7 @@ static void computeDemands(const LoopIn& in, float dt,
         case FlightMode::MOTOR_DETECT:
         default:
             attitude::stabilize(in.sp_roll, in.sp_pitch, in.sp_yaw,
-                                in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz, dt,
+                                in.roll, in.pitch, in.yaw, gx, gy, gz, dt,
                                 roll, pitch, yaw);
             thr = in.sp_throttle;
             break;
@@ -365,6 +404,23 @@ void Task_ControlLoop(void* pv) {
         in.imu_ok = in.imu_ok && in.imu_attitude_stamp_ms && in.imu_gyro_stamp_ms &&
             millis() - in.imu_attitude_stamp_ms < IMU_STALE_MS &&
             millis() - in.imu_gyro_stamp_ms < IMU_STALE_MS;
+#ifdef SROT_ICM_CONTROL
+        in.imu_ok = in.imu_ok && in.control_gyro_stamp_us &&
+                    micros()-in.control_gyro_stamp_us < inertial::Attitude::gyroMaxAgeUs;
+        attitude::setMeasurement(in.attitude, in.imu_ok ? in.control_gyro_stamp_us : 0);
+#endif
+#ifdef SROT_ICM_NOTCH_MOTOR
+        static attitude::RpmNotch notch;
+        in.filtered_rates = {in.gx,in.gy,in.gz};
+        if (in.imu_ok) {
+            const uint64_t now = esp_timer_get_time();
+            const bool fresh = in.armed && in.rpm_receipt_us && now >= in.rpm_receipt_us &&
+                now-in.rpm_receipt_us+in.notch_rpm.age_us < 50000u &&
+                (in.notch_rpm.flags & TL_ST_RPM_VALID);
+            const float hz = fresh ? in.notch_rpm.magnitude*(SROT_ICM_NOTCH_ORDER/60.f) : 0;
+            in.filtered_rates = notch.update(in.filtered_rates,in.control_gyro_stamp_us,hz);
+        }
+#endif
         const int kill_state = !in.kill_valid ? 2 : (in.kill ? 1 : 0);
         const bool was_kill_inhibited = kill_inhibit;
         if (!in.armed) kill_inhibit = false;
@@ -408,6 +464,14 @@ void Task_ControlLoop(void* pv) {
 #ifdef SROT_FUSED_DISTANCE
         {
             const uint64_t now_us = esp_timer_get_time();
+#ifdef SROT_ICM_CONTROL
+            const uint64_t sample_us = in.imu_ok
+                ? now_us-(static_cast<uint32_t>(now_us)-in.control_gyro_stamp_us) : 0;
+            movement::setDistancePose({sample_us, sample_us,
+                in.roll, in.pitch, in.yaw, in.linear_accel.x, in.linear_accel.y, in.linear_accel.z,
+                in.imu_generation
+            });
+#else
             const uint32_t now_ms = static_cast<uint32_t>(now_us / 1000);
             auto toBootUs = [&](uint32_t stamp, uint32_t max_age_ms) -> uint64_t {
                 const uint32_t age_ms = now_ms - stamp;
@@ -419,6 +483,7 @@ void Task_ControlLoop(void* pv) {
                 in.roll, in.pitch, in.yaw, in.linear_accel.x, in.linear_accel.y, in.linear_accel.z,
                 in.imu_generation
             });
+#endif
         }
 #endif
         if (s_fs_surface) {
@@ -443,9 +508,19 @@ void Task_ControlLoop(void* pv) {
         // Advance any active calibration routine (it may drive motors via the
         // test-override hook, honoured below).
         if (in.armed && in.pico_recovery_pending) calibration::cancelMotorTests();
+#ifdef SROT_ICM_CONTROL
+        const uint32_t cal_now = millis();
+        const bool cal_imu_fresh = in.bno_valid && in.bno_attitude_stamp_ms && in.bno_gyro_stamp_ms &&
+            cal_now-in.bno_attitude_stamp_ms < IMU_STALE_MS && cal_now-in.bno_gyro_stamp_ms < IMU_STALE_MS;
+        calibration::update(in.bno_angles.x, in.bno_angles.y, in.bno_angles.z,
+                            in.bno_gyro.x, in.bno_gyro.y, in.bno_gyro.z,
+                            in.grav_x, in.grav_y, in.grav_z, in.mx, in.my, in.mz,
+                            in.pressure, cal_now, cal_imu_fresh,
+#else
         calibration::update(in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz,
                             in.grav_x, in.grav_y, in.grav_z, in.mx, in.my, in.mz,
                             in.pressure, millis(), in.imu_ok,
+#endif
                             in.depth_ok && millis() - in.depth_stamp_ms <= 250,
                             in.gravity_stamp_ms && millis() - in.gravity_stamp_ms < IMU_STALE_MS,
                             in.mag_stamp_ms && millis() - in.mag_stamp_ms < IMU_STALE_MS);
@@ -816,8 +891,16 @@ void Task_ControlLoop(void* pv) {
             bool safe = safety_monitor::ok(in.roll, in.pitch, in.gx, in.gy, in.gz, in.depth, d0,
                                            mt_active ? in.rpm : nullptr, mt_active ? NUM_THRUSTERS : 0, &why,
                                            spinning, depth_ref_valid);
+#ifdef SROT_ICM_CONTROL
+            if (!in.imu_ok) { safe = false; why = "ICM attitude unavailable"; }
+#endif
             if (!safe) {
-                autotune::abort(); motor_tune::abort(); movement::abort(in.depth, in.depth_ok);
+                autotune::abort(); motor_tune::abort();
+#ifdef SROT_ICM_CONTROL
+                if (!in.imu_ok) movement::cancel(in.depth, in.depth_ok, MoveOutcome::FAILED);
+                else
+#endif
+                movement::abort(in.depth, in.depth_ok);
                 stunt::abort(); pattern::abort();
                 char b[64]; snprintf(b, sizeof(b), "Disarmed: %s", why ? why : "safety abort");
                 mav_stream::queueStatusText(MAV_SEVERITY_ERROR, b);   // -> GCS log + OLED
@@ -1079,7 +1162,11 @@ void Task_ControlLoop(void* pv) {
             // rate to the rate PIDs winds their integrators up against an error that can
             // never be corrected, so zero the rates instead of holding them.
             if (s_imu_bad) { in.gx = 0; in.gy = 0; in.gz = 0; }
+#ifdef SROT_ICM_CONTROL
+            imu_bad = !in.imu_ok;  // feedback gate is immediate and independent of warning debounce
+#else
             imu_bad = s_imu_bad;
+#endif
         }
 
         // --- Motor test override takes precedence over the mixer. ---

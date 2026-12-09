@@ -48,6 +48,17 @@ struct Snap {
     uint8_t mag_acc = 0;        // BNO085 magnetic accuracy 0..3 (published as MAGACC)
     bool    imu_ok = false, depth_ok = false;   // real sensor health for SYS_STATUS
     bool    acceleration_ok = false;
+#ifdef SROT_ICM_CONTROL
+    Vec3f bno_gyro;
+    bool  bno_imu_ok = false;
+#endif
+#ifdef SROT_ICM42605
+    Vec3f icm_gyro, icm_accel;
+    uint32_t icm_missed = 0, icm_received = 0;
+    uint32_t icm_io_errors = 0, icm_max_age_us = 0;
+    uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
+    bool icm_fresh = false;
+#endif
     float   stunt_prog = 0;
     bool    atune = false;
     uint8_t pilot_src_sys = 0, pilot_src_comp = 0;
@@ -95,11 +106,35 @@ static void snapshot(Snap& s) {
             s.kill_fault = x.aux_valid ? (x.kill_encoder_fault ? 1.0f : 0.0f) : NAN;
             s.mag_acc = x.cal_mag;
             s.imu_ok = x.imuFresh(millis());
+#ifdef SROT_ICM42605
+            s.icm_fresh = x.icm_stamp_us && micros()-x.icm_stamp_us < 20000u;
+            s.icm_gyro = x.icm_gyro;
+            s.icm_accel = x.icm_accel;
+            s.icm_missed = x.icm_missed;
+            s.icm_received = x.icm_received;
+            s.icm_io_errors = x.icm_io_errors;
+            s.icm_max_age_us = x.icm_max_age_us;
+            s.icm_bno_max_us = x.icm_bno_max_us;
+            s.icm_baro_max_us = x.icm_baro_max_us;
+            s.icm_task_max_us = x.icm_task_max_us;
+#endif
             s.acceleration_ok = x.imu_gravity_stamp_ms &&
                                 millis() - x.imu_gravity_stamp_ms < IMU_STALE_MS;
 #ifdef SROT_FUSED_DISTANCE
+#ifdef SROT_ICM_CONTROL
+            s.lx = x.bno_linear.x; s.ly = x.bno_linear.y; s.lz = x.bno_linear.z;
+            s.acceleration_ok = s.acceleration_ok && x.bno_linear_stamp_ms &&
+                                millis()-x.bno_linear_stamp_ms < IMU_STALE_MS;
+#else
             s.acceleration_ok = s.acceleration_ok && x.imu_linear_stamp_ms &&
                                 millis() - x.imu_linear_stamp_ms < IMU_STALE_MS;
+#endif
+#endif
+#ifdef SROT_ICM_CONTROL
+            const uint32_t now = millis();
+            s.bno_gyro = x.bno_gyro;
+            s.bno_imu_ok = x.bno_valid && x.bno_gyro_stamp_ms && x.bno_attitude_stamp_ms &&
+                now-x.bno_gyro_stamp_ms < IMU_STALE_MS && now-x.bno_attitude_stamp_ms < IMU_STALE_MS;
 #endif
             s.depth_ok = x.baro_valid && (x.baro_stamp_ms != 0) &&
                          (millis() - x.baro_stamp_ms < DEPTH_STALE_MS);
@@ -384,13 +419,19 @@ static bool sendAttitude(const Snap& s, uint32_t t) {
 }
 
 static bool sendScaledImu(const Snap& s, uint32_t t) {
+#ifdef SROT_ICM_CONTROL
+    if (!s.sensors_valid || !s.bno_imu_ok || !s.acceleration_ok) return false;
+    const Vec3f gyro = s.bno_gyro;
+#else
     if (!s.sensors_valid || !s.imu_ok || !s.acceleration_ok) return false;
+    const Vec3f gyro{s.gx,s.gy,s.gz};
+#endif
     // Validate before float-to-integer conversion, including overflow of finite inputs.
     const float scaled[] = {
         (s.lx + s.grx) / 9.80665f * 1000.0f,
         (s.ly + s.gry) / 9.80665f * 1000.0f,
         (s.lz + s.grz) / 9.80665f * 1000.0f,
-        s.gx * 1000.0f, s.gy * 1000.0f, s.gz * 1000.0f,
+        gyro.x * 1000.0f, gyro.y * 1000.0f, gyro.z * 1000.0f,
         s.mx * 10.0f, s.my * 10.0f, s.mz * 10.0f
     };
     int16_t axes[9];
@@ -1353,6 +1394,27 @@ void update(uint32_t now) {
     }
     if (iv_nvf && now - t_nvf >= iv_nvf) {
         t_nvf = now;
+#ifdef SROT_ICM42605
+        sendNamed(now, "ICM_OK", s.icm_fresh ? 1 : 0);
+        sendNamed(now, "ICM_MISS", (float)s.icm_missed);
+        sendNamed(now, "ICM_N", (float)s.icm_received);
+        sendNamed(now, "ICM_IO", (float)s.icm_io_errors);
+        sendNamed(now, "ICM_AGE", s.icm_max_age_us/1000.f);
+        sendNamed(now, "ICM_BNO", s.icm_bno_max_us/1000.f);
+        sendNamed(now, "ICM_BARO", s.icm_baro_max_us/1000.f);
+        sendNamed(now, "ICM_TASK", s.icm_task_max_us/1000.f);
+#ifdef SROT_ICM_CONTROL
+        sendNamed(now, "ICM_CTRL", s.imu_ok ? 1 : 0);
+#endif
+        if (s.icm_fresh) {
+            sendNamed(now, "ICM_GX", s.icm_gyro.x);
+            sendNamed(now, "ICM_GY", s.icm_gyro.y);
+            sendNamed(now, "ICM_GZ", s.icm_gyro.z);
+            sendNamed(now, "ICM_AX", s.icm_accel.x);
+            sendNamed(now, "ICM_AY", s.icm_accel.y);
+            sendNamed(now, "ICM_AZ", s.icm_accel.z);
+        }
+#endif
         sendPilotSource(s, now);
         sendNamed(now, "ESC_PRES", (float)s_esc_ever_seen);
         sendNamed(now, "ESC_WARN", s.esc_warning);

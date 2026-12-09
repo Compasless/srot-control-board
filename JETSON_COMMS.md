@@ -23,6 +23,12 @@ geometry and simulation motor indexing must use this bow and output ordering.
 MAVLink velocity conventions and movement wire codes retain their definitions.
 Fused measured-distance admission accepts frame 3 and frame 4.
 
+The opt-in ICM-control build supplies time-aligned body acceleration and
+attitude to measured DIST. Camera admission, units and terminal results use
+the same contract. ATTITUDE follows the active control estimate and
+SCALED_IMU2 retains its BNO085 source. The disarmed ICM bench profile adds
+named raw-axis diagnostics for commissioning.
+
 The paired ESP32/Pico command protocol advances to 3. A CRC-covered `active_mask`
 byte follows the eight int16 setpoints, making the command 23 bytes. The Pico
 enforces disabled outputs before raw output, RPM idle, startup and beacons.

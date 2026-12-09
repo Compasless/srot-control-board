@@ -189,6 +189,7 @@
 // reliable. GPIO4 is a normal (non-strapping) GPIO, so it never interferes with boot.
 #define PIN_BNO_RESET           -1
 #define PIN_BNO_INT              4
+#define PIN_ICM_INT              13
 // Swap the BNO085 roll and pitch axes (and their gyro rates) to match how the
 // sensor is physically mounted on this board.
 #define BNO_SWAP_ROLL_PITCH     1
@@ -228,6 +229,19 @@
 #endif
 #if THRUSTER_BACKEND != THRUSTER_RMT && THRUSTER_BACKEND != THRUSTER_PICO
 #error "THRUSTER_BACKEND must be THRUSTER_RMT or THRUSTER_PICO"
+#endif
+#if defined(SROT_ICM42605) && THRUSTER_BACKEND != THRUSTER_PICO
+#error "ICM data ready uses GPIO13, an RMT thruster pin"
+#endif
+#if defined(SROT_ICM_CONTROL) && (!defined(SROT_ICM42605) || !defined(SROT_ICM_ROLL_DEG) || \
+    !defined(SROT_ICM_PITCH_DEG) || !defined(SROT_ICM_YAW_DEG))
+#error "ICM control requires a qualified sensor-to-body mounting rotation"
+#endif
+#if defined(SROT_ICM_NOTCH_MOTOR) || defined(SROT_ICM_NOTCH_ORDER)
+#if !defined(SROT_ICM_CONTROL) || !defined(SROT_ICM_NOTCH_MOTOR) || !defined(SROT_ICM_NOTCH_ORDER) || \
+    SROT_ICM_NOTCH_MOTOR < 1 || SROT_ICM_NOTCH_MOTOR > 8 || SROT_ICM_NOTCH_ORDER < 1 || SROT_ICM_NOTCH_ORDER > 5
+#error "The qualified ICM notch needs control, motor 1-8 and harmonic order 1-5"
+#endif
 #endif
 
 // ESP32 <-> Pico 2 link (UART2; pins are freed former-DShot GPIOs, non-strapping).

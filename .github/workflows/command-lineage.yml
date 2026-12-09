@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [esp32doit-devkit-v1, esp32-rmt, esp32-mongla7-fused-distance, pico]
+        environment: [esp32doit-devkit-v1, esp32-rmt, esp32-mongla7-fused-distance, esp32-icm-bench, pico]
     env:
       PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
       FIRMWARE_ENVIRONMENT: ${{ matrix.environment }}

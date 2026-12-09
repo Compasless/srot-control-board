@@ -1,0 +1,94 @@
+#include <cassert>
+#include <cmath>
+#include "control/attitude_control.h"
+#include "control/inertial_attitude.h"
+#include "control/rpm_notch.h"
+#include "control/pid.h"
+#include "comms/params.h"
+
+Params g_params{};
+using rotation::Quaternion;
+using rotation::Vector;
+
+int main() {
+    // Quaternion sign ambiguity and coupled tilt/yaw at a steep pitch.
+    const Quaternion attitude = Quaternion::fromEuler(.2f,.9f,3.13f);
+    const Quaternion target = Quaternion::fromEuler(-.3f,.6f,-3.13f);
+    const Vector error = (attitude.inverse()*target).shortestVector();
+    const Vector opposite = (attitude.inverse()*Quaternion{-target.w,target.v*(-1)}).shortestVector();
+    assert((error-opposite).norm() < 1e-5f);
+    const auto tilt = rotation::tiltError(attitude, target);
+    const auto corrected = attitude*Quaternion::fromVector(tilt);
+    const Vector down{0,0,1};
+    assert((corrected.inverse().rotate(down)-target.inverse().rotate(down)).norm() < 1e-5f);
+
+    inertial::Attitude filter;
+    uint32_t stamp = 100000;
+    const Vector force{0,0,-inertial::Attitude::gravity};
+    const Vector bias{.01f,-.02f,.005f};
+    for (unsigned i=0; i<300; ++i, stamp+=5000)
+        assert(!filter.advance(stamp,bias,force*(-1),stamp,{},true));
+    for (unsigned i=0; i<201; ++i, stamp+=5000)
+        filter.advance(stamp,bias,force,stamp,{},true);
+    assert(filter.fresh(stamp) && filter.rate().norm() < 1e-5f && filter.linear().norm() < 1e-5f);
+    for (unsigned i=0; i<100; ++i, stamp+=5000) {
+        // A mismatch in the BNO relative yaw carries zero yaw authority.
+        assert(filter.advance(stamp,bias+Vector{0,0,.4f},force,stamp,
+                              Quaternion::fromEuler(0,0,-1),false));
+    }
+    assert(std::fabs(filter.attitude().euler().z-(.4f*.005f*99.5f)) < 1e-4f);
+    for (unsigned i=0; i<800; ++i, stamp+=5000) {
+        // Four seconds of yaw with still-valid gravity exceeds the tilt timeout.
+        assert(filter.advance(stamp,bias+Vector{0,0,.8f},force,stamp,{},false));
+    }
+    assert(filter.fresh(stamp-5000));
+    assert(!filter.fresh(stamp+20000));
+    const uint32_t generation = filter.generation();
+    assert(!filter.advance(stamp+30000,bias,force,stamp+30000,{},false));
+    assert(filter.generation() != generation);
+    for (unsigned i=0; i<220; ++i, stamp+=5000)
+        assert(!filter.advance(stamp+35000,bias,force,stamp+35000,{},false));
+
+    PID pid;
+    pid.setGains(0,0,.01f);
+    pid.setFilters(0,0);
+    assert(pid.update(0,0,.002f,0,1000) == 0);
+    assert(std::fabs(pid.update(0,.1f,.002f,0,6000)+.2f) < 1e-5f);
+    assert(std::fabs(pid.update(0,.1f,.002f,0,6000)+.2f) < 1e-5f);
+    assert(pid.update(0,.5f,.002f,0,30000) == 0);
+
+    attitude::RpmNotch notch;
+    float maxResidual = 0;
+    for (unsigned i=1; i<401; ++i) {
+        const float vibration = std::sin(6.2831853f*40*i/200);
+        const auto out = notch.update({vibration, .3f, 0}, i*5000, 40);
+        if (i>200) {
+            maxResidual = std::fmax(maxResidual,std::fabs(out.x));
+            assert(std::fabs(out.y-.3f) < .001f);
+        }
+    }
+    assert(maxResidual < .001f);
+    for (unsigned i=401; i<441; ++i)
+        notch.update({.4f,0,0},i*5000,NAN);
+    assert(notch.update({.4f,0,0},441*5000,NAN).x == .4f);
+    assert(notch.update({.7f,0,0},443*5000,40).x == .7f);
+
+    g_params.ang_rll_p = g_params.ang_pit_p = g_params.ang_yaw_p = 4;
+    g_params.rat_rll_p = g_params.rat_pit_p = g_params.rat_yaw_p = 1;
+    g_params.rat_rll_fltt = g_params.rat_pit_fltt = g_params.rat_yaw_fltt = 0;
+    float r,p,y;
+    attitude::reset();
+    attitude::setMeasurement({},50000);
+    attitude::stabilize(1,0,0,0,0,0,0,0,0,.002f,r,p,y);
+    assert(std::fabs(r-.006f) < 1e-6f && std::fabs(p)+std::fabs(y) < 1e-6f);
+    attitude::setMeasurement({},55000);
+    attitude::stabilize(1,0,0,0,0,0,0,0,0,.002f,r,p,y);
+    assert(std::fabs(r-.012f) < 1e-6f);
+
+    attitude::reset();
+    attitude::setMeasurement(Quaternion::fromEuler(0,.9f,3.13f),60000);
+    attitude::holdYaw(-3.13f);
+    attitude::stabilize(0,1,0,0,.9f,3.13f,0,0,0,.002f,r,p,y);
+    assert(r < 0 && p < 0 && y > 0);
+    puts("ICM attitude: calibration, timing, yaw isolation, large-angle tilt and rate shaping PASS");
+}

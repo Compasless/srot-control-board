@@ -21,6 +21,8 @@ parser.add_argument('--case', action='append')
 args = parser.parse_args()
 root = args.source.resolve()
 cases = {
+    'icm_control': ['control/attitude_control.cpp'],
+    'icm_driver': [],
     'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
     'imu_freshness': [],
@@ -38,6 +40,8 @@ cases = {
     'companion_link': [],
     'thruster_recovery': ['control/mixer.cpp', 'control/thrust_trim.cpp'],
     'arming': ['control/arming.cpp'],
+    'arming_icm_bench': ['control/arming.cpp'],
+    'arming_icm_control': ['control/arming.cpp'],
     'arming_rmt': ['control/arming.cpp'],
     'stunt': ['control/stunt.cpp', 'control/attitude_control.cpp'],
     'manoeuvre': [],
@@ -79,6 +83,10 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/(name + (".exe" if sys.platform == "win32" else ""))
+        if name == 'icm_driver':
+            source = (root/'src/drivers/icm42605.cpp').read_text()
+            start = source.index('uint16_t word(')
+            (Path(d)/'icm_driver.inc').write_text(source[start:source.index('} // namespace', start)])
         if name == 'torpedo7':
             source = (root/'src/tasks/task_lora_sd.cpp').read_text()
             start = source.index('    if (slow_slot) {\n        StateLock lock(g_state.mtx_thrusters')
@@ -397,9 +405,16 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
+        if name in ('icm_control', 'arming_icm_control'):
+            cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
+                        '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name == 'arming_rmt':
             cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
             cmd.insert(1, '-DTHRUSTER_BACKEND=0')
+        if name in ('arming_icm_bench', 'arming_icm_control'):
+            cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
+        if name == 'arming_icm_bench':
+            cmd.insert(1, '-DSROT_ICM42605')
         if name in ('imu_freshness', 'message_requests_fused'):
             cmd.insert(1, '-DSROT_FUSED_DISTANCE=1')
         if name == 'message_requests_fused':

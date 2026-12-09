@@ -70,7 +70,8 @@ public:
 
     // Feedforward participates in output saturation and allocation anti-windup.
     // Derivative is taken on the measurement (no setpoint-kick).
-    float update(float setpoint, float measurement, float dt, float feedforward = 0.0f) {
+    float update(float setpoint, float measurement, float dt, float feedforward = 0.0f,
+                 uint32_t measurement_us = 0) {
         // A non-finite input contributes nothing and must not touch stored state.
         if (!isfinite(setpoint) || !isfinite(measurement) || !isfinite(dt) ||
             !(dt > 0.0f) || !isfinite(feedforward)) {
@@ -93,22 +94,22 @@ public:
         const float err = setpoint - measurement;
 
         // --- filtered derivative-on-measurement -------------------------------
-        float d_raw = 0.0f;
-        if (!_first) d_raw = -(measurement - _prev_meas) / dt;
-        _prev_meas = measurement;
-
-        // Per-instance cutoff when set, else the compile-time default (back-compat).
-        const float fc = (_fltd >= 0.0f) ? _fltd
-                       : ((PID_D_FILT_HZ > 0.0f) ? (float)PID_D_FILT_HZ : 0.0f);
-        if (fc > 0.0f) {
-            // Single-pole RC low-pass: a = dt / (dt + 1/(2*pi*fc)).
-            const float rc = 1.0f / (2.0f * (float)M_PI * fc);
-            const float a  = constrain(dt / (dt + rc), 0.0f, 1.0f);
-            // Seed with the first sample rather than ramping up from 0, so D is not
-            // artificially suppressed for the first few cycles after a reset.
-            _deriv = _first ? d_raw : (_deriv + a * (d_raw - _deriv));
-        } else {
-            _deriv = d_raw;                      // filter disabled
+        if (!measurement_us || measurement_us != _measurement_us) {
+            const uint32_t interval = measurement_us-_measurement_us;
+            const bool continuous = !_first && (!measurement_us ||
+                (_measurement_us && interval <= 20000u));
+            const float sample_dt = measurement_us && continuous ? interval*1e-6f : dt;
+            const float d_raw = continuous ? -(measurement-_prev_meas)/sample_dt : 0;
+            const float fc = _fltd >= 0.0f ? _fltd : (float)PID_D_FILT_HZ;
+            if (continuous && fc > 0.0f) {
+                const float rc = 1.0f / (2.0f * (float)M_PI * fc);
+                const float a = sample_dt/(sample_dt+rc);
+                _deriv += a*(d_raw-_deriv);
+            } else {
+                _deriv = d_raw;
+            }
+            _prev_meas = measurement;
+            _measurement_us = measurement_us;
         }
         _first = false;
 
@@ -131,7 +132,7 @@ public:
     }
 
     void reset() { _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0;
-                   _authority = 1.0f; }
+                   _authority = 1.0f; _measurement_us = 0; }
 
     // Retain the error*time diagnostic API while storing weighted output effort.
     float integral() const {
@@ -171,6 +172,7 @@ private:
     float _kp = 0, _ki = 0, _kd = 0;
     float _imax = 1.0f, _outmax = 1.0f;
     float _integ = 0, _prev_meas = 0, _deriv = 0;
+    uint32_t _measurement_us = 0;
     float _sp_f  = 0;              // filtered setpoint (FLTT)
     float _fltd  = -1.0f;          // <0 = use PID_D_FILT_HZ
     float _fltt  = 0.0f;           // 0 = target filter off

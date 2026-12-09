@@ -144,7 +144,22 @@ struct SensorState {
     uint32_t imu_stamp_ms = 0;
     uint32_t baro_stamp_ms = 0;
     uint32_t bno_reset_count = 0;   // BNO085 resets since boot (HW-health signal)
+#ifdef SROT_ICM42605
+    Vec3f icm_gyro, icm_accel;
+    uint32_t icm_stamp_us = 0, icm_missed = 0, icm_received = 0;
+    uint32_t icm_io_errors = 0, icm_max_age_us = 0;
+    uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
+#endif
+#ifdef SROT_ICM_CONTROL
+    Vec3f bno_gyro, bno_angles, bno_linear;
+    uint32_t bno_gyro_stamp_ms = 0, bno_attitude_stamp_ms = 0, bno_linear_stamp_ms = 0;
+    uint32_t control_gyro_stamp_us = 0;
+    bool bno_valid = false;
+#endif
     bool imuFresh(uint32_t now) const {
+#ifdef SROT_ICM_CONTROL
+        if (!control_gyro_stamp_us || micros()-control_gyro_stamp_us >= 20000u) return false;
+#endif
         return imu_valid && imu_attitude_stamp_ms && imu_gyro_stamp_ms &&
                now - imu_attitude_stamp_ms < IMU_STALE_MS && now - imu_gyro_stamp_ms < IMU_STALE_MS;
     }

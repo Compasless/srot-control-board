@@ -1,0 +1,124 @@
+#include "drivers/icm42605.h"
+
+#ifdef SROT_ICM42605
+#include <Arduino.h>
+#include <Wire.h>
+#include "config.h"
+
+namespace icm42605 {
+namespace {
+constexpr uint8_t address = 0x68;
+constexpr uint8_t identity = 0x42;
+constexpr uint8_t odr200Hz = 0x07;
+volatile uint32_t edge_us;
+volatile uint32_t edges;
+uint32_t consumed, missed_edges, received_samples, io_errors;
+
+void IRAM_ATTR dataReady() {
+    edge_us = micros();
+    ++edges;
+}
+
+bool read(uint8_t reg, uint8_t* data, uint8_t size) {
+    Wire.beginTransmission(address);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) || Wire.requestFrom(address, size) != size) {
+        ++io_errors;
+        return false;
+    }
+    for (uint8_t i = 0; i < size; ++i) data[i] = Wire.read();
+    return true;
+}
+
+bool write(uint8_t reg, uint8_t value) {
+    Wire.beginTransmission(address);
+    Wire.write(reg);
+    Wire.write(value);
+    return Wire.endTransmission() == 0;
+}
+
+uint16_t word(const uint8_t* data) {
+    return (uint16_t(data[0]) << 8) | data[1];
+}
+
+float scaledWord(const uint8_t* data, float scale) {
+    return static_cast<int16_t>(word(data))*scale;
+}
+
+bool readLatest(Sample& sample) {
+    const uint32_t sequence = edges;
+    if (sequence == consumed) return false;
+    const uint32_t stamp = edge_us;
+    uint8_t bytes[12];
+    if (!stamp || !read(0x1f, bytes, sizeof(bytes)) || sequence != edges) return false;
+    constexpr float accel = 9.80665f/4096.f, gyro = .01745329252f/32.768f;
+    sample.accel = {scaledWord(bytes,accel),scaledWord(bytes+2,accel),scaledWord(bytes+4,accel)};
+    sample.gyro = {scaledWord(bytes+6,gyro),scaledWord(bytes+8,gyro),scaledWord(bytes+10,gyro)};
+    sample.stamp_us = stamp;
+    missed_edges += sequence-consumed-1;
+    consumed = sequence;
+    ++received_samples;
+    return true;
+}
+} // namespace
+
+bool service(Sample& sample) {
+    enum class Stage { Probe, Configure, EnableInterrupt, Running };
+    static Stage stage = Stage::Probe;
+    static uint32_t due = 0;
+    static uint32_t last_seen = 0;
+    const uint32_t now = millis();
+    if (stage != Stage::Running && static_cast<int32_t>(now-due) < 0) return false;
+    if (stage == Stage::Running && edges == consumed && now-last_seen < 100) return false;
+
+    if (stage == Stage::Probe) {
+        uint8_t id;
+        if (read(0x75, &id, 1) && id == identity && write(0x11, 1)) {
+            stage = Stage::Configure;
+            due = now + 10;
+        } else due = now + 100;
+    } else if (stage == Stage::Configure) {
+        uint8_t config;
+        if (read(0x64, &config, 1) && write(0x64, config & ~0x10) &&
+            write(0x14, 0x03) &&
+            write(0x4f, 0x20 | odr200Hz) && // ±1000 °/s
+            write(0x50, 0x20 | odr200Hz) && // ±8 g
+            write(0x4e, 0x0f)) {
+            stage = Stage::EnableInterrupt;
+            due = now + 50;
+        } else {
+            stage = Stage::Probe;
+            due = now + 100;
+        }
+    } else if (stage == Stage::EnableInterrupt) {
+        pinMode(PIN_ICM_INT, INPUT_PULLDOWN);
+        consumed = edges;
+        attachInterrupt(PIN_ICM_INT, dataReady, RISING);
+        if (write(0x65, 0x08)) {
+            stage = Stage::Running;
+            last_seen = now;
+        } else {
+            detachInterrupt(PIN_ICM_INT);
+            stage = Stage::Probe;
+            due = now + 100;
+        }
+    } else {
+        if (readLatest(sample)) {
+            last_seen = now;
+            return true;
+        }
+        if (now-last_seen >= 100) {
+            detachInterrupt(PIN_ICM_INT);
+            missed_edges += edges-consumed;
+            stage = Stage::Probe;
+            due = now + 100;
+        }
+    }
+    return false;
+}
+
+uint32_t missed() { return missed_edges; }
+uint32_t ioErrors() { return io_errors; }
+uint32_t received() { return received_samples; }
+} // namespace icm42605
+#endif
