@@ -81,10 +81,13 @@ at a configured 200 Hz using GPIO13 data-ready timestamps on the 400 kHz sensor
 bus. A dedicated 1 ms worker can service the ICM between BNO085 and Bar30
 transactions. ESP-IDF serializes each transfer on I²C0. The slow task
 publishes the BNO tilt quaternion with its original host receipt timestamp
-for the ICM control estimate. A stalled I²C transfer can still delay
-both tasks. This logging profile refuses arming. BNO085 dynamic calibration still
-runs in memory, and the automatic save to the BNO085's own flash is disabled
-during temporary ICM captures. Named telemetry includes
+for the ICM control estimate. ICM profiles build the ESP-IDF 4.4.7 I²C
+completion-timeout correction for both Wire ports. A clean build retrieves
+the checksum-pinned upstream driver source. A stalled I²C transfer can
+still delay both sensor tasks. This logging profile refuses arming.
+BNO085 dynamic calibration runs in memory. Automatic calibration
+saves to BNO085 flash are disabled during temporary ICM captures.
+Named telemetry includes
 `ICM_OK`, `ICM_N`, `ICM_MISS`, `ICM_IO` (ICM I2C transfer errors),
 `ICM_AGE` (maximum sample age at sensor-state publication, ms),
 `ICM_GAP` (longest interval between accepted data-ready edges, ms),

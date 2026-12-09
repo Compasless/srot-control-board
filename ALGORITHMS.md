@@ -96,9 +96,13 @@ publishes its reference with the original receipt timestamp before any
 synchronous calibration save.
 On the commissioning board, direct reads delivered more fresh samples
 than the FIFO reader under mixed sensor traffic.
-The ESP-IDF 4.4.7 I2C driver can wait one second for a lost completion
-interrupt even with a short Wire timeout. The mixed-sensor bench recorded
-second-scale stalls. The logging profile is disarmed-only. Qualify on-board
+The stock ESP-IDF 4.4.7 I2C driver can wait one second for a lost
+completion interrupt despite a short Wire timeout. The ICM profiles
+build a checksum-pinned backport that limits each completion wait to
+the remaining transfer budget. With an unresponsive ICM on the bench,
+the worst observed BNO poll fell from 1.71 s to 16.2 ms. A poll can use
+multiple transfers, and a stuck electrical bus can still interrupt
+gyro acquisition. The logging profile is disarmed-only. Qualify on-board
 timing and measure the mount before enabling active control.
 [Espressif timeout fix](https://github.com/espressif/esp-idf/commit/976b847ca17a162c0a6060b81c7943b3a2b73e20)
 
