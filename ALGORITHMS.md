@@ -511,3 +511,13 @@ allow that measurement. See [`docs/MOVEMENT_RESULTS.md`](docs/MOVEMENT_RESULTS.m
 pid,feedforward,mixer,calibration,autotune,movement}.cpp`; loop `tasks/task_control_loop.cpp`; Pico
 `src/pico/main.cpp`. Parameters: `PARAMETERS.md`. Jetson comms: `COMPANION_COMMS.md`. Wiring:
 `HARDWARE.md`.*
+
+### Pico stall evidence
+
+Stall eligibility measures forward magnitude from raw 1049 and reverse magnitude
+from raw 48. A magnitude of at least 60 counts is eligible. Neutral, stop and
+DShot command values are excluded. A stall requires armed/present status and
+fresh eRPM-derived feedback, with near-zero filtered magnitude for longer than
+RPM_FAULT_MS (1000 ms). Losing fresh RPM resets the evidence interval. The fault
+uses the existing alert/warning path. Independent direction confidence and raw
+sample provenance retain their existing meaning.

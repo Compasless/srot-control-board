@@ -1288,3 +1288,10 @@ FRAME_ACT reports the active class periodically. DEF_FRAME_CLASS stays 0 and
 NVS defaults are retained. Verify output mapping and each MOT_n_DIRECTION for
 the installed hull before powered commissioning. The explicit
 SROT_ENABLE_GEOMETRIC_FRAMES=0 build uses the legacy allocation.
+
+Pico stall diagnostics now use magnitude within each DShot direction band.
+Full reverse and full forward are both eligible. Only fresh RPM feedback can
+advance the existing 1000 ms near-zero stall interval. Feedback expiry clears
+the interval. Wire status bits, raw command mapping and tuning units retain
+their current definitions. Physical loaded-stall/reversal qualification remains
+in the ESC and release hardware issues.

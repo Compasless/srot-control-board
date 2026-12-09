@@ -423,14 +423,17 @@ void loop() {
             if (armed && rpm_mode && g_rpm_loop && (!s_rpm_known[i] || !rpmFeedbackFresh(i, micros())))
                 status[i] |= TL_ST_WARNING;
             // fault: PRESENT but commanded to spin and effectively stopped.
-            int16_t meas_mag = (int16_t)fabsf(s_filt_rpm[i]);
+            const float meas_mag = fabsf(s_filt_rpm[i]);
             // "Commanded" must mean REAL thrust, not merely off-neutral: while
             // stabilising, the mixer hands out tiny corrections that are below the ESC's
             // break-away, and calling those a stall produced constant false alarms.
-            // Require a margin either side of the 1048 neutral gap.
+            // Each band's magnitude grows from its own minimum, including reverse.
             const int16_t STALL_MARGIN = 60;    // ~6% of a band
-            bool commanded = armed && present && (rv[i] != 0) &&
-                             (rv[i] > 1048 + STALL_MARGIN || rv[i] < 1048 - STALL_MARGIN);
+            int16_t command_magnitude = 0;
+            if (rv[i] >= 1049 && rv[i] <= 2047) command_magnitude = rv[i] - 1049;
+            else if (rv[i] >= 48 && rv[i] <= 1047) command_magnitude = rv[i] - 48;
+            const bool commanded = armed && present && rpmFeedbackFresh(i, micros()) &&
+                                   command_magnitude >= STALL_MARGIN;
             if (commanded && meas_mag < RPM_FAULT_RPM) {
                 if (s_nospin_ms[i] == 0) s_nospin_ms[i] = now;
                 else if (now - s_nospin_ms[i] > RPM_FAULT_MS) { fault |= (1 << i); status[i] |= TL_ST_ALERT; }
