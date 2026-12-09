@@ -48,6 +48,7 @@ cases = {
     'channel_selectors': [],
     'flare_order': [],
     'named_value': [],
+    'message_requests': [],
     'esc_diagnostics': [],
     'pico_stall': [],
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
@@ -72,6 +73,20 @@ for name, modules in cases.items():
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('            if (armed && am >= 0 && am < NUM_THRUSTERS)')
             (Path(d)/'motor_tune_output.inc').write_text(source[start:source.index('\n',start)])
+        if name=='message_requests':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            snap=source[source.index('struct Snap {'):source.index('// (Thruster stalls')]
+            senders=source[source.index('static bool sendHeartbeat('):source.index('static void sendNamed(')]
+            version=source[source.index('bool sendAutopilotVersion('):source.index('// COMMAND_ACK addressed back')]
+            (Path(d)/'requested_messages.inc').write_text(snap+senders+version)
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            helper=source[source.index('static bool integerInRange('):source.index('// p[0..6]')]
+            case=source[source.index('        case MAV_CMD_REQUEST_MESSAGE:'):source.index('        case MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES:')]
+            (Path(d)/'request_case.inc').write_text(case)
+            (Path(d)/'integer_range.inc').write_text(helper)
+            (Path(d)/'timesync.inc').write_text(source[source.index('static void onTimesync('):source.index('void handle(')])
+            start=source.index('        case MAVLINK_MSG_ID_TIMESYNC:')
+            (Path(d)/'timesync_case.inc').write_text(source[start:source.index('        case MAVLINK_MSG_ID_COMMAND_LONG:',start)])
         if name=='manoeuvre':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static uint8_t startManoeuvre(')
@@ -151,7 +166,7 @@ for name, modules in cases.items():
         if name in ('movement', 'movement_distance', 'move_token'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],
-                    source[source.index('static void sendHeartbeat('):source.index('static void sendAttitude(')],
+                    source[source.index('static bool sendHeartbeat('):source.index('static void sendAttitude(')],
                     source[source.index('void sendHeartbeatNow('):source.index('void sendBootIdentity(')],
                     source[source.index('static bool sendMoveAck('):source.index('// --- runtime stream rates')]]
             (Path(d)/'move_reporting.inc').write_text('\n'.join(chunks))

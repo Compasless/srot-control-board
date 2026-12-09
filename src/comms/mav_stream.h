@@ -14,7 +14,9 @@ void sendBootIdentity();
 
 // Send AUTOPILOT_VERSION (SROT board vendor id + Hengla product id, and
 // flight_custom_version = "HENGLA"). Sent in response to a capabilities request.
-void sendAutopilotVersion();
+bool sendAutopilotVersion();
+// One-shot telemetry admission result (MAV_RESULT_*), independent of periodic rates.
+uint8_t requestMessage(uint32_t message_id);
 
 // Rate-scheduled telemetry. Call frequently from Task_MAVLink with millis().
 void update(uint32_t now_ms);

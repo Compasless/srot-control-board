@@ -937,3 +937,25 @@ outer deadline bounds the command record even if control-loop start is missed.
 Existing mode/command IDs and parameter units stay compatible. Mongla must gate
 operator procedure exposure on the terminal-result contract and output-isolated
 qualification. No USER manoeuvre is added to routine mission execution.
+
+### One-shot telemetry and clock synchronization
+
+REQUEST_MESSAGE accepts integer MAVLink 2 message IDs. HEARTBEAT, ATTITUDE,
+SCALED_IMU2, SCALED_PRESSURE2, VFR_HUD, SYS_STATUS, POWER_STATUS and
+AUTOPILOT_VERSION have one-shot responses using the scheduled stream encoders.
+Unsupported IDs return UNSUPPORTED, invalid IDs return DENIED, and unavailable
+sensor/snapshot data or TX capacity returns TEMPORARILY_REJECTED. A one-shot
+request leaves periodic stream rates unchanged. STATUSTEXT retains the existing
+boot-banner replay request. Other messages keep their own services.
+
+TIMESYNC requests (tc1=0) addressed to this system/component or broadcast receive
+a TIMESYNC response addressed to the requester's system/component. The response
+mirrors ts1 unchanged and reports ESP32 monotonic boot time in nanoseconds in
+tc1, using the same esp_timer clock as camera capture admission. Responses are
+ignored to prevent reply loops. The companion must estimate round-trip delay,
+filter offsets and invalidate its clock mapping on board reboot. This responder
+keeps the boot clock and capture freshness rules intact. UTC requires a separate
+host reference. Mongla may use it for paired log alignment and camera timing after host-side
+validation. SD-log download remains a separate unsupported service.
+
+Protocol reference: https://mavlink.io/en/services/timesync.html

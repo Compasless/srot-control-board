@@ -869,12 +869,12 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         }
 
         case MAV_CMD_REQUEST_MESSAGE:
-            if (p[0] == (float)MAVLINK_MSG_ID_AUTOPILOT_VERSION) {
-                mav_stream::sendAutopilotVersion();
-            } else if (p[0] == (float)MAVLINK_MSG_ID_STATUSTEXT) {
-                announceBoot();   // repeat the boot burst for a companion that missed it
+            if (!integerInRange(p[0], 0, 16777215)) return MAV_RESULT_DENIED;
+            if (p[0] == (float)MAVLINK_MSG_ID_STATUSTEXT) {
+                announceBoot();   // retain the existing explicit boot-banner request
+                return MAV_RESULT_ACCEPTED;
             }
-            return MAV_RESULT_ACCEPTED;
+            return mav_stream::requestMessage((uint32_t)p[0]);
 
         case MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES:
             mav_stream::sendAutopilotVersion();
@@ -1086,6 +1086,19 @@ static void onSetMode(const mavlink_message_t& msg) {
     setMode((uint8_t)sm.custom_mode);
 }
 
+static void onTimesync(const mavlink_message_t& msg) {
+    mavlink_timesync_t request;
+    mavlink_msg_timesync_decode(&msg, &request);
+    if (request.tc1 != 0 ||
+        (request.target_system != 0 && request.target_system != MAV_SYSTEM_ID) ||
+        (request.target_component != 0 && request.target_component != MAV_COMPONENT_ID)) return;
+    mavlink_message_t response;
+    const int64_t now_ns = esp_timer_get_time() * 1000LL;
+    mavlink_msg_timesync_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &response,
+                             now_ns > 0 ? now_ns : 1, request.ts1, msg.sysid, msg.compid);
+    mav::tx(response);
+}
+
 void handle(const mavlink_message_t& msg, uint32_t received_ms) {
     s_received_ms = received_ms;
     // MAVLink mission upload/download (ArduSub-style) is handled first.
@@ -1114,6 +1127,9 @@ void handle(const mavlink_message_t& msg, uint32_t received_ms) {
             break;
         case MAVLINK_MSG_ID_PARAM_SET:
             onParamSet(msg);
+            break;
+        case MAVLINK_MSG_ID_TIMESYNC:
+            onTimesync(msg);
             break;
         case MAVLINK_MSG_ID_COMMAND_LONG:
             onCommandLong(msg);

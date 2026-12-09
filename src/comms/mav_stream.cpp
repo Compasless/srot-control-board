@@ -32,6 +32,7 @@ namespace mav_stream {
 // --- state snapshot (taken under mutexes, then used lock-free) ---------------
 struct Snap {
     bool    control_valid = false;
+    bool    sensors_valid = false;
     bool    armed = false;
     uint8_t mode = 0;
     float   roll = 0, pitch = 0, yaw = 0, gx = 0, gy = 0, gz = 0;
@@ -67,6 +68,7 @@ static void snapshot(Snap& s) {
     {
         StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(5));
         if (lk.ok()) {
+            s.sensors_valid = true;
             const SensorState& x = g_state.sensors;
             s.roll = x.roll; s.pitch = x.pitch; s.yaw = x.yaw;
             s.gx = x.gyro.x; s.gy = x.gyro.y; s.gz = x.gyro.z;
@@ -246,8 +248,8 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
 }
 
 // --- individual senders ------------------------------------------------------
-static void sendHeartbeat(const Snap& s) {
-    if (!s.control_valid) return; // a missed snapshot cannot report DISARMED
+static bool sendHeartbeat(const Snap& s) {
+    if (!s.control_valid) return false; // a missed snapshot cannot report DISARMED
     mavlink_message_t m;
     // base_mode advertises: we use a custom mode enum, we stabilize, and we accept
     // manual input. SAFETY_ARMED reflects the real arm state.
@@ -262,17 +264,17 @@ static void sendHeartbeat(const Snap& s) {
     // pages stay empty (see docs/BLUEOS.md). custom_mode carries our own FlightMode.
     mavlink_msg_heartbeat_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         MAV_TYPE_SUBMARINE, MAV_AUTOPILOT_GENERIC, base, (uint32_t)s.mode, st);
-    mav::tx(m);
+    return mav::tx(m);
 }
 
-static void sendAttitude(const Snap& s, uint32_t t) {
+static bool sendAttitude(const Snap& s, uint32_t t) {
     mavlink_message_t m;
     mavlink_msg_attitude_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         t, s.roll, s.pitch, s.yaw, s.gx, s.gy, s.gz);
-    mav::tx(m);
+    return mav::tx(m);
 }
 
-static void sendScaledImu(const Snap& s, uint32_t t) {
+static bool sendScaledImu(const Snap& s, uint32_t t) {
     mavlink_message_t m;
     // accel (incl. gravity) in mg; gyro in mrad/s; mag in mgauss (uT×10).
     int16_t xa = (int16_t)((s.lx + s.grx) / 9.80665f * 1000.0f);
@@ -287,24 +289,24 @@ static void sendScaledImu(const Snap& s, uint32_t t) {
         // baro is unhealthy is spec-correct rather than a local convention. Sending the
         // number anyway is what let a -160 C reading look like a measurement.
         s.depth_ok ? (int16_t)(s.wtemp * 100.0f) : (int16_t)0);
-    mav::tx(m);
+    return mav::tx(m);
 }
 
-static void sendScaledPressure(const Snap& s, uint32_t t) {
+static bool sendScaledPressure(const Snap& s, uint32_t t) {
     mavlink_message_t m;
     mavlink_msg_scaled_pressure2_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t,
         s.pressure, 0.0f, (int16_t)(s.wtemp * 100.0f), 0);
-    mav::tx(m);
+    return mav::tx(m);
 }
 
-static void sendVfrHud(const Snap& s) {
+static bool sendVfrHud(const Snap& s) {
     mavlink_message_t m;
     float hdg = s.yaw * 57.2957795f;
     while (hdg < 0) hdg += 360.0f;
     while (hdg >= 360.0f) hdg -= 360.0f;
     mavlink_msg_vfr_hud_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         0.0f, 0.0f, (int16_t)hdg, (uint16_t)s.throttle_pct, -s.depth, 0.0f);
-    mav::tx(m);
+    return mav::tx(m);
 }
 
 static void sendBattery(uint8_t id, float volts, float amps) {
@@ -321,7 +323,7 @@ static void sendBattery(uint8_t id, float volts, float amps) {
     mav::tx(m);
 }
 
-static void sendSysStatus(const Snap& s) {
+static bool sendSysStatus(const Snap& s) {
     mavlink_message_t m;
     // Advertise IMU + baro + control subsystems (mag omitted — it's disabled).
     uint32_t sensors = MAV_SYS_STATUS_SENSOR_3D_GYRO | MAV_SYS_STATUS_SENSOR_3D_ACCEL |
@@ -367,14 +369,14 @@ static void sendSysStatus(const Snap& s) {
         sensors | (uint32_t)MAV_SYS_STATUS_EXTENSION_USED, sensors, health, 0,
         vbat, -1, -1, 0, 0, 0, 0, 0, 0,
         ext_present, ext_enabled, ext_health);
-    mav::tx(m);
+    return mav::tx(m);
 }
 
-static void sendPowerStatus(const Snap& s) {
+static bool sendPowerStatus(const Snap& s) {
     mavlink_message_t m;
     mavlink_msg_power_status_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         5000, (uint16_t)(s.pm2 * 1000.0f), 0);
-    mav::tx(m);
+    return mav::tx(m);
 }
 
 static void sendNamed(uint32_t t, const char* name, float v) {
@@ -618,7 +620,7 @@ void sendBootIdentity() {
     mav::tx(m);
 }
 
-void sendAutopilotVersion() {
+bool sendAutopilotVersion() {
     mavlink_message_t m;
     // flight_custom_version is 8 bytes, NOT null-terminated by the protocol — copy at
     // most 8 and leave the rest zeroed rather than relying on strncpy semantics.
@@ -649,7 +651,51 @@ void sendAutopilotVersion() {
     mavlink_msg_autopilot_version_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         caps, HENGLA_FW_VERSION_PACKED, SROT_FW_BEHAVIOUR_REV, 0, 0,
         custom, zeros, zeros, HENGLA_MAV_VENDOR_ID, HENGLA_MAV_PRODUCT_ID, 0, nullptr);
-    mav::tx(m);
+    return mav::tx(m);
+}
+
+// One-shot requests use the same encoders and health gates as scheduled telemetry.
+uint8_t requestMessage(uint32_t id) {
+    if (id == MAVLINK_MSG_ID_AUTOPILOT_VERSION)
+        return sendAutopilotVersion() ? MAV_RESULT_ACCEPTED : MAV_RESULT_TEMPORARILY_REJECTED;
+    switch (id) {
+        case MAVLINK_MSG_ID_HEARTBEAT:
+        case MAVLINK_MSG_ID_ATTITUDE:
+        case MAVLINK_MSG_ID_SCALED_IMU2:
+        case MAVLINK_MSG_ID_SCALED_PRESSURE2:
+        case MAVLINK_MSG_ID_VFR_HUD:
+        case MAVLINK_MSG_ID_SYS_STATUS:
+        case MAVLINK_MSG_ID_POWER_STATUS:
+            break;
+        default: return MAV_RESULT_UNSUPPORTED;
+    }
+    Snap s;
+    snapshot(s);
+    if (!s.control_valid || !s.sensors_valid) return MAV_RESULT_TEMPORARILY_REJECTED;
+    const uint32_t now = millis();
+    bool sent = false;
+    switch (id) {
+        case MAVLINK_MSG_ID_HEARTBEAT: sent = sendHeartbeat(s); break;
+        case MAVLINK_MSG_ID_SYS_STATUS: sent = sendSysStatus(s); break;
+        case MAVLINK_MSG_ID_POWER_STATUS: sent = sendPowerStatus(s); break;
+        case MAVLINK_MSG_ID_ATTITUDE:
+            if (!s.imu_ok) return MAV_RESULT_TEMPORARILY_REJECTED;
+            sent = sendAttitude(s, now);
+            break;
+        case MAVLINK_MSG_ID_SCALED_IMU2:
+            if (!s.imu_ok) return MAV_RESULT_TEMPORARILY_REJECTED;
+            sent = sendScaledImu(s, now);
+            break;
+        case MAVLINK_MSG_ID_SCALED_PRESSURE2:
+            if (!s.depth_ok) return MAV_RESULT_TEMPORARILY_REJECTED;
+            sent = sendScaledPressure(s, now);
+            break;
+        case MAVLINK_MSG_ID_VFR_HUD:
+            if (!s.depth_ok) return MAV_RESULT_TEMPORARILY_REJECTED;
+            sent = sendVfrHud(s);
+            break;
+    }
+    return sent ? MAV_RESULT_ACCEPTED : MAV_RESULT_TEMPORARILY_REJECTED;
 }
 
 // COMMAND_ACK addressed back to the move's sender (Jetson), carrying progress %.
