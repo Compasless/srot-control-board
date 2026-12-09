@@ -24,8 +24,8 @@ constexpr uint8_t MAGIC = ESPNOW_MSG_MAGIC;
 // Returns false if ESP-NOW init fails. No-op if ESPNOW_ENABLE is 0.
 bool begin();
 
-// Latest values. `kill`/`aux_v` reflect the most recent packet; `fresh` is false
-// once the link has been silent for ESPNOW_STALE_MS (then kill is forced false).
+// Latest values. `kill`/`aux_v` reflect the most recent packet; `fresh` must be
+// checked before treating a false kill value as CLEAR.
 // encoder_fault is true only for the explicit value-2 fault reason. Unknown
 // nonzero codes still assert kill. Both indicators are false on a stale link;
 // callers must use fresh to distinguish absence from a reported clear state.

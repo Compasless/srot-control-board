@@ -549,6 +549,13 @@ data after 2000 ms. It keeps reporting the kill flag with 0 V when its voltage
 input is invalid; 0 V means no battery measurement and disables battery
 compensation/low-voltage checks. With `ARMING_CHECK=1`, a fresh asserted kill
 refuses arming with `PreArm: thruster power cut`, including when voltage is 0 V.
+An expired or unavailable kill source is UNKNOWN and refuses ordinary arming with
+`PreArm: thruster power state unknown`. `ARMING_CHECK=0` is the explicit bench
+override for UNKNOWN, while a fresh asserted kill always refuses arming. If the
+source becomes asserted or UNKNOWN while armed, SROT cancels automatic control,
+resets its controllers, and latches the final output gate. A later CLEAR report
+does not release it. The board must be disarmed and deliberately re-armed, and
+reports `Thruster power restored - disarm to re-arm` when power telemetry returns.
 The C3's local Hall switch and MOSFET perform the physical power cut. Use only one
 power-board sender at a time to prevent interleaved readings. No wire constants,
 parameter units or existing receiver tuning change; calibrate the C3 divider

@@ -656,6 +656,7 @@ static uint8_t moveResult(MoveOutcome outcome) {
     switch (outcome) {
         case MoveOutcome::REACHED: return MAV_RESULT_ACCEPTED;
         case MoveOutcome::CANCELLED: return MAV_RESULT_CANCELLED;
+        case MoveOutcome::FAILED: return MAV_RESULT_FAILED;
         case MoveOutcome::TIMED_OUT:
         case MoveOutcome::NONE:
         default: return MAV_RESULT_FAILED;

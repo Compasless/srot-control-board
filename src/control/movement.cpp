@@ -257,8 +257,8 @@ void abort(float cur_depth, bool depth_valid) {
 
 // See the header for why this is not abort(). Straight to the idle terminal state so
 // type() reports NONE on the very next publish and the ACK machine can resolve the move.
-void cancel(float cur_depth, bool depth_valid) {
-    if (s_running) s_outcome = MoveOutcome::CANCELLED;
+void cancel(float cur_depth, bool depth_valid, MoveOutcome outcome) {
+    if (s_running) s_outcome = outcome;
     stopDepthGoal(cur_depth, depth_valid);
     s_type = Type::NONE; s_phase = PH_IDLE; s_running = false;
     s_cur_speed = 0; s_uf = s_ul = 0; s_yaw_rate = 0;

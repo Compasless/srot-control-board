@@ -515,6 +515,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             }
             bool admitted = false;
             bool tracking_busy = false;
+            bool kill_inhibited = false;
 #ifdef SROT_DISTANCE_CONTROL
             const bool measured = wire == SROT_MOVE_DIST_WIRE;
 #ifdef SROT_FUSED_DISTANCE
@@ -541,7 +542,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                     // and progress. The reply path replays a retained terminal result.
                     return MAV_RESULT_IN_PROGRESS;
                 }
-                if (lk.ok() && g_state.control.armed && !g_state.control.failsafe_surface &&
+                if (lk.ok() && g_state.control.kill_inhibit) kill_inhibited = true;
+                if (lk.ok() && !kill_inhibited && g_state.control.armed && !g_state.control.failsafe_surface &&
                     g_state.control.mode != FlightMode::SURFACE) {
                     auto& c = g_state.control;
                     if (c.mv_seq != c.mv_tracked_seq) {
@@ -587,8 +589,9 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #endif
             if (!admitted) {
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
-                    tracking_busy ? "SROT_MOVE refused: previous request pending"
-                                  : "SROT_MOVE refused: arm first / state busy");
+                    kill_inhibited ? "SROT_MOVE refused: thruster power inhibited"
+                    : tracking_busy ? "SROT_MOVE refused: previous request pending"
+                                    : "SROT_MOVE refused: arm first / state busy");
                 return MAV_RESULT_TEMPORARILY_REJECTED;
             }
             mav_stream::sendHeartbeatNow();             // reflect AUTO immediately
@@ -613,9 +616,11 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                 StateLock lk(g_state.mtx_control);
                 if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
                 if (g_state.control.failsafe_surface ||
+                    g_state.control.kill_inhibit ||
                     (g_state.control.mode != FlightMode::MANUAL &&
                      g_state.control.mode != FlightMode::STABILIZE))
-                    return MAV_RESULT_DENIED;
+                    return g_state.control.kill_inhibit ? MAV_RESULT_TEMPORARILY_REJECTED
+                                                        : MAV_RESULT_DENIED;
                 armed = g_state.control.armed;
             }
             if (!armed) {

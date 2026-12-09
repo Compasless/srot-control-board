@@ -49,7 +49,7 @@ void Task_DShot_RMT(void* pv) {
     // never changes on a read. OutputPermission bounds that reuse in wall time.
     int16_t out[NUM_THRUSTERS] = {0};
     float   nrm[NUM_THRUSTERS] = {0};
-    bool    demand_armed = false, testing = false;
+    bool    demand_armed = false, testing = false, kill_inhibit = false;
     bool    output_valid = false;
     uint32_t output_stamp_ms = 0;
     OutputPermission permission(CTRL_OUTPUT_MAX_AGE_MS);
@@ -80,6 +80,7 @@ void Task_DShot_RMT(void* pv) {
             if (lk.ok()) {   // refresh the cache; on a miss we keep the previous command
                 for (int i = 0; i < NUM_THRUSTERS; ++i) { out[i] = g_state.thrusters.throttle[i]; nrm[i] = g_state.thrusters.norm[i]; }
                 demand_armed = g_state.thrusters.armed;
+                kill_inhibit = g_state.thrusters.kill_inhibit;
                 testing = g_state.thrusters.test_override;
                 output_valid = g_state.thrusters.output_valid;
                 output_stamp_ms = g_state.thrusters.output_stamp_ms;
@@ -98,6 +99,7 @@ void Task_DShot_RMT(void* pv) {
             StateLock lk(g_state.mtx_control, AUTHORITY_LOCK_WAIT_TICKS);
             if (lk.ok()) permission.observeAuthority(g_state.control.armed, millis());
         }
+        if (kill_inhibit) permission.latchFault(32);
         const bool armed = permission.allow(output_valid, output_stamp_ms, demand_armed, millis());
         bool output_fault = permission.faulted();
         bool backend_refused = false;
@@ -265,8 +267,12 @@ void Task_DShot_RMT(void* pv) {
         // Attempt the backend command/e-stop before diagnostic queue work.
         if (output_fault != previous_output_fault) {
             const bool authority_disarmed = permission.faultWhy() == 8;
+            const bool kill_inhibited = permission.faultWhy() == 32;
             if (output_fault && authority_disarmed && !backend_refused) {
                 mav_stream::queueStatusText(MAV_SEVERITY_INFO, "Output stopped by disarm");
+            } else if (output_fault && kill_inhibited) {
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
+                                            "Thruster power state - output inhibited");
             } else if (output_fault) {
                 char why[50];
                 snprintf(why, sizeof(why), "Output authority lost w%u d%lu a%lu",

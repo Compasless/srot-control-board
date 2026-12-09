@@ -55,9 +55,8 @@ typedef struct {
 
 // thruster_kill polarity: ANY nonzero means "power removed". Value 2 adds an
 // encoder-fault reason without changing the size or existing kill semantics. The
-// control board treats this as INDICATION ONLY (OLED, the KILL telemetry value and a
-// LoRa flag) — it does not gate thrust — so an inverted sense misreports but cannot
-// cause or prevent a stop. Verify it on the bench before trusting the indicator.
+// control board treats a fresh nonzero state as an output inhibit and refuses ordinary
+// arming when the source is unknown. The physical switch remains the independent power cut.
 
 #ifdef __cplusplus
 static_assert(sizeof(espnow_from_second_t) == 6, "espnow packet must stay 6 bytes");

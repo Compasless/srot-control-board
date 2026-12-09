@@ -3,8 +3,8 @@
 // =============================================================================
 //  control/arming — arm/disarm safety gating (ArduPilot-style)
 //
-//  The thruster kill switch (from the 2nd board) is display-only and does NOT
-//  gate arming. Pre-arm checks are gated by the ARMING_CHECK param.
+//  Fresh thruster power-cut state always blocks arming. An unknown state also
+//  blocks normal arming. ARMING_CHECK=0 is the bench override for unknown state.
 // =============================================================================
 
 #include <Arduino.h>

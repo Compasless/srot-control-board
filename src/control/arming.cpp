@@ -44,14 +44,15 @@ bool canArm(const char** reason) {
         if (why) { if (reason) *reason = why; return false; }
     }
 
-    // ARMING_CHECK == 0 → skip the remaining (sensor) pre-arm checks.
-    if (g_params.arming_check < 0.5f) return true;
-
     bool imu_ok = false, leak = false, aux_fresh = false, power_cut = false;
     float thr_v = 0.0f;
     {
         StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(5));
-        if (!lk.ok()) { if (reason) *reason = "state busy"; return false; }
+        if (!lk.ok()) {
+            if (g_params.arming_check < 0.5f) return true;
+            if (reason) *reason = "state busy";
+            return false;
+        }
         const SensorState& s = g_state.sensors;
         imu_ok = s.imu_valid;
         leak   = s.leak;
@@ -62,8 +63,14 @@ bool canArm(const char** reason) {
         thr_v = aux_fresh ? s.aux_voltage : 0.0f;
         power_cut = aux_fresh && s.kill_switch;
     }
-    if (!imu_ok) { if (reason) *reason = "IMU not healthy"; return false; }
     if (power_cut) { if (reason) *reason = "thruster power cut"; return false; }
+    if (!aux_fresh && g_params.arming_check >= 0.5f) {
+        if (reason) *reason = "thruster power state unknown";
+        return false;
+    }
+    // ARMING_CHECK == 0 is the explicit bench override for an unavailable ESP-NOW source.
+    if (g_params.arming_check < 0.5f) return true;
+    if (!imu_ok) { if (reason) *reason = "IMU not healthy"; return false; }
 
     // Refuse to arm into an active leak. The leak failsafe would catch it a moment later and
     // surface the vehicle, so this is not new protection — but "arm refused: leak" is a

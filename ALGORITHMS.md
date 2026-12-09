@@ -402,10 +402,13 @@ Each cycle, unless already surfacing:
 fs = (LEAK_EN & leak) | (FS_BAT_ENABLE & PM1 < FS_BAT_VOLTAGE) | (FS_GCS_ENABLE & GCS lost)
 if fs & armed:  mode ← SURFACE                 # controlled ascent to 0 m
 ```
-**Arming:** `arming::canArm()` enforces pre-arm prerequisites (unless `ARMING_CHECK=0`); a
-lost prerequisite while armed disarms. The 2nd-board thruster-kill is **display-only** and
-never gates arming. **Motor test** requires a ≥2 Hz keep-alive and auto-disarms on a >500 ms
-gap. When disarmed, every thruster gets DShot 0 (stopped).
+**Arming:** `arming::canArm()` enforces pre-arm prerequisites (unless `ARMING_CHECK=0`). A
+fresh thruster power cut always refuses arming. An UNKNOWN ESP-NOW kill state also refuses
+ordinary arming. While armed, a cut or stale source cancels automatic procedures, resets the
+controllers, and latches the final output gate until a disarmed state is observed and the
+operator deliberately re-arms. This inhibit does not change the board's armed authority. **Motor
+test** requires a ≥2 Hz keep-alive and auto-disarms on a >500 ms gap. When disarmed, every
+thruster gets DShot 0 (stopped).
 
 ---
 

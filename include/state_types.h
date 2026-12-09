@@ -81,7 +81,7 @@ enum class CalResult : uint8_t { NONE = 0, SUCCESS = 1, FAIL = 2, ABORT = 3 };
 // Internal movement outcome, stored beside its completion sequence. MV_STATE
 // remains the existing phase enum; MAVLink ACK translates this explicit result.
 enum class MoveOutcome : uint8_t {
-    NONE = 0, REACHED = 1, TIMED_OUT = 2, CANCELLED = 3, VELOCITY_LOST = 4
+    NONE = 0, REACHED = 1, TIMED_OUT = 2, CANCELLED = 3, VELOCITY_LOST = 4, FAILED = 5
 };
 
 // PCA9685 per-channel role (mirrors PCA_* macros in config.h).
@@ -131,7 +131,7 @@ struct SensorState {
     uint32_t aux_stamp_ms = 0;   // millis() of the last FRESH ESP-NOW frame (0 = never)
     bool     aux_valid = false;  // link fresh right now
     bool     leak = false;       // leak detector
-    bool     kill_switch = false;// thruster kill from 2nd board (display-only)
+    bool     kill_switch = false;// thruster kill from 2nd board
     bool     kill_encoder_fault = false; // explicit ESP-NOW fault reason; aux_valid gates it
 
     // Validity / freshness
@@ -151,6 +151,7 @@ struct SensorState {
 // -----------------------------------------------------------------------------
 struct ControlState {
     bool        armed = false;
+    bool        kill_inhibit = false;
     bool        failsafe_surface = false; // control-loop latch, released after disarm
     FlightMode  mode = FlightMode::MANUAL;
 
@@ -233,6 +234,7 @@ struct ThrusterState {
     // mutex; consumers must not refresh it on reads or telemetry reception.
     bool     output_valid = false;
     uint32_t output_stamp_ms = 0;
+    bool     kill_inhibit = false; // control-loop latch, cleared only while disarmed
     uint32_t output_seq = 0;
     // Normalized mixer demand (−1..1) per thruster — used to derive the signed target
     // RPM in closed-loop RPM mode (throttle[] is the open-loop DShot value).
