@@ -46,6 +46,9 @@ struct Snap {
     float   stunt_prog = 0;
     bool    atune = false;
     int16_t rpm[NUM_THRUSTERS] = {0};   // per-thruster RPM (Pico backend; 0 otherwise)
+    float   demand[NUM_THRUSTERS] = {0}; // normalized output requested at the final gate
+    uint32_t demand_stamp_ms = 0;
+    bool    demand_valid = false;
     uint8_t esc_fault = 0;              // bit i = thruster i faulted
     uint8_t esc_present = 0;            // bit i = thruster i sending telemetry (connected)
     bool    thr_link_ok = false;        // Pico link alive
@@ -111,14 +114,25 @@ static void snapshot(Snap& s) {
         static int16_t  s_rpm_last[NUM_THRUSTERS] = {0};
         static uint8_t  s_fault_last = 0, s_present_last = 0;
         static bool     s_link_last = false;
+        static float    s_demand_last[NUM_THRUSTERS] = {0};
+        static uint32_t s_demand_stamp_last = 0;
+        static bool     s_demand_valid_last = false;
         StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(3));
         if (lk.ok()) {
-            for (int i = 0; i < NUM_THRUSTERS; ++i) s_rpm_last[i] = g_state.thrusters.rpm[i];
+            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                s_rpm_last[i] = g_state.thrusters.rpm[i];
+                s_demand_last[i] = g_state.thrusters.norm[i];
+            }
+            s_demand_stamp_last = g_state.thrusters.output_stamp_ms;
+            s_demand_valid_last = g_state.thrusters.output_valid;
             s_fault_last   = g_state.thrusters.esc_fault;
             s_present_last = g_state.thrusters.esc_present;
             s_link_last    = g_state.thrusters.link_ok;
         }
         for (int i = 0; i < NUM_THRUSTERS; ++i) s.rpm[i] = s_rpm_last[i];
+        for (int i = 0; i < NUM_THRUSTERS; ++i) s.demand[i] = s_demand_last[i];
+        s.demand_stamp_ms = s_demand_stamp_last;
+        s.demand_valid = s_demand_valid_last;
         s.esc_fault   = s_fault_last;
         s.esc_present = s_present_last;
         s.thr_link_ok = s_link_last;
@@ -129,49 +143,47 @@ static void snapshot(Snap& s) {
 //  commanded value and the measured rpm are in scope together — see the
 //  "Thruster N STALLED: ..." message there. Nothing to do here.)
 
-// Announce thrusters that return NO telemetry while armed — i.e. "not detected"
-// (ESC unplugged, OR an ESC without bidirectional DShot). Distinct from a fault, and
-// edge-triggered so it announces at most once per arm session (resets when disarmed
-// or the link drops). This is why a bare bench (no ESCs) reads "not detected", not "fault".
-static void reportEscNotDetected(const Snap& s) {
-    static uint8_t s_ever_seen = 0;      // thrusters that have EVER reported since boot
-    static uint8_t s_last_lost = 0;
-    static bool    s_summary_sent = false;
+static uint8_t s_esc_ever_seen = 0;
 
-    if (!(s.armed && s.thr_link_ok)) return;
-    s_ever_seen |= s.esc_present;
-    const uint8_t all = (uint8_t)((1u << NUM_THRUSTERS) - 1);
+// Report a missing ESC response only after that output has carried a real command
+// continuously for 500 ms. Bidirectional DShot may be silent while a motor is idle.
+static void reportEscNotDetected(const Snap& s, uint32_t now) {
+    static uint32_t s_command_since[NUM_THRUSTERS] = {};
+    static uint8_t s_command_timed = 0;
+    static uint8_t s_warned = 0;
 
-    // One summary at the first arm instead of a per-motor warning every session. On a
-    // partly-populated frame (e.g. 4 of 8 wired) the old code warned about the same
-    // missing thrusters forever, which just trains you to ignore the warnings.
-    if (!s_summary_sent) {
-        s_summary_sent = true;
-        char wired[24] = "", absent[24] = "";
-        for (int i = 0; i < NUM_THRUSTERS; ++i) {
-            char t[4]; snprintf(t, sizeof(t), "%d", i + 1);
-            char* dst = (s.esc_present & (1 << i)) ? wired : absent;
-            if (dst[0]) strncat(dst, ",", 23 - strlen(dst));
-            strncat(dst, t, 23 - strlen(dst));
-        }
-        char buf[80];
-        if (absent[0]) snprintf(buf, sizeof(buf), "Thrusters wired: %s (absent: %s)",
-                                wired[0] ? wired : "none", absent);
-        else           snprintf(buf, sizeof(buf), "Thrusters wired: all %d", NUM_THRUSTERS);
-        sendStatusText(absent[0] ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO, buf);
+    s_esc_ever_seen |= s.esc_present;
+    if (!(s.armed && s.thr_link_ok && s.demand_valid) ||
+        now - s.demand_stamp_ms > CTRL_OUTPUT_MAX_AGE_MS) {
+        s_command_timed = 0;
+        return;
     }
 
-    // After that, only a REGRESSION is worth a warning: a thruster that was talking to us
-    // and then stopped. Never-present channels stay quiet.
-    uint8_t lost = (uint8_t)(s_ever_seen & ~s.esc_present & all);
-    uint8_t rising = (uint8_t)(lost & ~s_last_lost);
-    s_last_lost = lost;
-    for (int i = 0; i < NUM_THRUSTERS; ++i)
-        if (rising & (1 << i)) {
-            char buf[56];
-            snprintf(buf, sizeof(buf), "Thruster %d LOST telemetry", i + 1);
-            sendStatusText(MAV_SEVERITY_ERROR, buf);
+    for (int i = 0; i < NUM_THRUSTERS; ++i) {
+        const uint8_t bit = (uint8_t)(1u << i);
+        if (fabsf(s.demand[i]) < 0.1f) {
+            s_command_timed &= (uint8_t)~bit;
+            continue;
         }
+        if (!(s_command_timed & bit)) {
+            s_command_since[i] = now;
+            s_command_timed |= bit;
+            continue;
+        }
+        if (now - s_command_since[i] < 500) continue;
+        if (s.esc_present & bit) {
+            s_warned &= (uint8_t)~bit;
+            continue;
+        }
+        if (s_warned & bit) continue;
+
+        s_warned |= bit;
+        char buf[48];
+        snprintf(buf, sizeof(buf), s_esc_ever_seen & bit
+                 ? "Thruster %d LOST telemetry under demand"
+                 : "Thruster %d no telemetry under demand", i + 1);
+        sendStatusText(s_esc_ever_seen & bit ? MAV_SEVERITY_ERROR : MAV_SEVERITY_WARNING, buf);
+    }
 }
 
 // Per-thruster RPM. Sent as BOTH ESC_STATUS and ESC_TELEMETRY_*, for a specific reason.
@@ -895,7 +907,7 @@ void update(uint32_t now) {
 
     flushQueuedStatusText();   // auto-disarm / failsafe notices from the Core-1 loop
     updateCalReports(now);
-    reportEscNotDetected(s);   // edge-triggered "not detected" (no telemetry) announcements
+    reportEscNotDetected(s, now);
 
     // Move progress/completion ACKs run BEFORE the param-download throttle below. They
     // are ~40 B at 3 Hz, so the bandwidth argument for suppressing them does not apply —
@@ -941,6 +953,7 @@ void update(uint32_t now) {
     if (iv_esc && now - t_esc >= iv_esc) { t_esc = now; sendEscStatus(s, now); }  // per-thruster RPM
     if (iv_nvf && now - t_nvf >= iv_nvf) {
         t_nvf = now;
+        sendNamed(now, "ESC_PRES", (float)s_esc_ever_seen);
         // LEAK also rides SYS_STATUS's extended health bits now (see sendSysStatus). Kept here
         // for ONE release as a deprecated duplicate so the companion has a migration window --
         // pymavlink caches one message per msgid, so LEAK sharing NAMED_VALUE_FLOAT with

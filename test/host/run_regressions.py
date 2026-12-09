@@ -47,6 +47,8 @@ cases = {
     'channel_selectors': [],
     'flare_order': [],
     'named_value': [],
+    'esc_diagnostics': [],
+    'pico_stall': [],
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
     'authority_mongla7': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'manual_axes': [],
@@ -197,6 +199,19 @@ for name, modules in cases.items():
             start=source.index('static void sendNamed(')
             end=source.index('static bool trySendStatusText(',start)
             (Path(d)/'send_named.inc').write_text(source[start:end])
+        if name=='esc_diagnostics':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('static uint8_t s_esc_ever_seen = 0;')
+            end=source.index('// Per-thruster RPM.', start)
+            (Path(d)/'esc_diagnostics.inc').write_text(source[start:end])
+        if name=='pico_stall':
+            source=(root/'src/pico/main.cpp').read_text()
+            start=source.index('static const int16_t  RPM_FAULT_RPM')
+            end=source.index('\n', source.index('static const uint32_t RPM_FAULT_MS', start))
+            (Path(d)/'pico_stall_constants.inc').write_text(source[start:end])
+            start=source.index('            // fault: PRESENT but commanded to spin and effectively stopped.')
+            end=source.index('\n            }\n        }', start) + len('\n            }')
+            (Path(d)/'pico_stall_logic.inc').write_text(source[start:end])
         if name=='flare_order':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('        case MAV_CMD_SROT_FLARE_ORDER:')
