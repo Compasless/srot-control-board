@@ -4,17 +4,19 @@
 
 struct sh2_Hal_t {
     int (*open)(sh2_Hal_t*);
+    int (*write)(sh2_Hal_t*, uint8_t*, unsigned);
 };
 
 enum class Attempt { Ready, NoAck, NoSlot, ProductIdError };
 static Attempt attempt = Attempt::Ready;
 static bool allocated;
-static unsigned opened, closed, probes, polls, reportWrites;
+static unsigned opened, closed, probes, polls, reportWrites, transportWrites;
+static int sendResult;
 static int Wire;
 constexpr int I2C_ADDR_BNO085 = 0x4A;
 constexpr int PIN_BNO_RESET = -1;
 constexpr uint8_t SH2_CAL_ACCEL = 1, SH2_CAL_MAG = 2;
-constexpr int SH2_OK = 0;
+constexpr int SH2_OK = 0, SH2_ERR_IO = -4;
 
 static void sh2_close() {
     assert(allocated);
@@ -34,7 +36,16 @@ public:
         ++probes;
         if (attempt == Attempt::NoAck) return false;
         _HAL.open = [](sh2_Hal_t*) { return 0; };
+        _HAL.write = [](sh2_Hal_t*, uint8_t*, unsigned) {
+            ++transportWrites;
+            return sendResult;
+        };
         return _init(0);
+    }
+
+    int mockSend() {
+        uint8_t packet[5]{};
+        return _HAL.write(&_HAL, packet, sizeof(packet));
     }
 
     bool wasReset() {
@@ -105,5 +116,11 @@ int main() {
     // A newly opened session has a fresh window to deliver its first valid report.
     host_millis += 151;
     assert(poll(sample) && polls == 1 && opened == 4 && closed == 3);
+    sendResult = 0;
+    assert(s_bno.mockSend() == SH2_ERR_IO && transportWrites == 1);
+    sendResult = 3;
+    assert(s_bno.mockSend() == SH2_ERR_IO && transportWrites == 2);
+    sendResult = 5;
+    assert(s_bno.mockSend() == 5 && transportWrites == 3);
     puts("BNO recovery: old and partial sessions closed, down polling suppressed, timed re-open PASS");
 }

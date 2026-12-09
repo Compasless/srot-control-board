@@ -69,7 +69,8 @@ BNO085 recovery closes the current SH-2 session before reopening it. A failed
 product-ID exchange releases its partial session. A failed reconnect clears
 attitude and gyro freshness, then retries after one second. Reports are polled
 only after a successful reopen. Each new session gets time to deliver its first
-attitude report.
+attitude report. Failed I2C writes return a transport error to SH-2 so its
+backpressure loop can exit.
 
 The optional `esp32-icm-bench` profile acquires ICM-42605 gyro and acceleration
 at a configured 200 Hz using GPIO13 data-ready timestamps on the 400 kHz sensor

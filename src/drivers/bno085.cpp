@@ -7,6 +7,7 @@
 #include <Wire.h>
 #include <Adafruit_BNO08x.h>
 #include <sh2.h>          // sh2_setCalConfig / sh2_saveDcdNow — see saveCalibration()
+#include <sh2_err.h>
 #include <esp_system.h>
 #include "config.h"
 
@@ -30,6 +31,8 @@ protected:
         // Its HAL open callback runs only once that allocation exists.
         transportOpen_ = _HAL.open;
         _HAL.open = recordOpen;
+        transportWrite_ = _HAL.write;
+        _HAL.write = writePacket;
         const bool ready = Adafruit_BNO08x::_init(sensorId);
         _HAL.open = transportOpen_;
         if (!ready) close();
@@ -42,6 +45,13 @@ private:
         return transportOpen_(hal);
     }
 
+    static int writePacket(sh2_Hal_t* hal, uint8_t* data, unsigned len) {
+        const int written = transportWrite_(hal, data, len);
+        // The Adafruit I2C HAL has already attempted the synchronous transfer.
+        // Returning zero to SHTP starts its indefinite backpressure retry.
+        return (written >= 0 && static_cast<unsigned>(written) != len) ? SH2_ERR_IO : written;
+    }
+
     void close() {
         if (sessionOpen_) sh2_close();
         sessionOpen_ = false;
@@ -49,10 +59,12 @@ private:
 
     // The SH-2 library owns a single global session. Only the sensor task calls it.
     static int (*transportOpen_)(sh2_Hal_t*);
+    static int (*transportWrite_)(sh2_Hal_t*, uint8_t*, unsigned);
     static bool sessionOpen_;
 };
 
 int (*BnoSession::transportOpen_)(sh2_Hal_t*) = nullptr;
+int (*BnoSession::transportWrite_)(sh2_Hal_t*, uint8_t*, unsigned) = nullptr;
 bool BnoSession::sessionOpen_ = false;
 
 static BnoSession s_bno(PIN_BNO_RESET);
