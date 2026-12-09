@@ -14,7 +14,7 @@ public:
     static constexpr uint32_t tiltMaxAgeUs = 3000000;
 
     bool advance(uint32_t stamp, Vector gyro, Vector accel, uint32_t refStamp,
-                 Quaternion ref, bool disarmed) {
+                 Quaternion ref, bool disarmed, bool propulsionQuiet) {
         if (!stamp || stamp == previous_) return false;
         const uint32_t gap = stamp-previous_;
         const bool continuous = previous_ && gap <= gyroMaxAgeUs;
@@ -26,7 +26,7 @@ public:
             invalidate();
             return false;
         }
-        if (!continuous) invalidate();
+        if (!continuous || (initialized_ && stamp-lastBnoTilt_ >= holdoverMaxUs)) invalidate();
 
         const bool refRecent = refStamp && static_cast<int32_t>(stamp-refStamp) >= 0 &&
                                stamp-refStamp <= 35000;
@@ -46,7 +46,7 @@ public:
             bias_ = biasSum_*(1.f/count_);
             attitude_ = ref;
             initialized_ = true;
-            lastTilt_ = stamp;
+            lastBnoTilt_ = stamp;
         } else {
             const float halfDt = gap*.5e-6f;
             const Vector delta = (rate_+gyro-bias_)*halfDt;
@@ -68,19 +68,22 @@ public:
                     (gyro-bias_).cross(referenceDown).norm() > .45f) break;
                 const Vector error = point.attitude.rotate(rotation::tiltError(point.attitude, ref));
                 if (error.norm() < .26f) {
-                    const float elapsed = (stamp-lastTilt_)*1e-6f;
+                    const float elapsed = (stamp-lastBnoTilt_)*1e-6f;
                     const float gain = .5f*(elapsed < .020f ? elapsed : .020f);
                     attitude_ = (Quaternion::fromVector({error.x*gain,error.y*gain,0}) *
                                  attitude_).normalized();
-                    lastTilt_ = stamp;
+                    lastBnoTilt_ = stamp;
+                    quietSince_ = 0;
+                    gravityCorrectionUsed_ = 0;
                 }
                 break;
             }
         }
         rate_ = gyro-bias_;
+        updateGravityHoldover(stamp, gap, accel, force, propulsionQuiet);
         // Accelerometer specific force points up at rest in a forward-right-down frame.
         linear_ = accel + attitude_.inverse().rotate(down*gravity);
-        if (stamp-lastTilt_ >= tiltMaxAgeUs) {
+        if (!tiltUsable(stamp)) {
             // Recovery seeds a new estimate only while disarmed.
             invalidate();
             return false;
@@ -89,7 +92,10 @@ public:
     }
 
     bool fresh(uint32_t now) const {
-        return initialized_ && now-previous_ < gyroMaxAgeUs && now-lastTilt_ < tiltMaxAgeUs;
+        return initialized_ && now-previous_ < gyroMaxAgeUs && tiltUsable(now);
+    }
+    bool referenceFresh(uint32_t now) const {
+        return initialized_ && now-lastBnoTilt_ < referenceMaxAgeUs;
     }
     uint32_t generation() const { return generation_; }
     uint32_t stamp() const { return previous_; }
@@ -104,16 +110,63 @@ public:
         count_ = 0;
         next_ = used_ = 0;
         lastReference_ = 0;
+        quietSince_ = 0;
+        gravityHoldover_ = false;
+        gravityCorrectionUsed_ = 0;
     }
 
 private:
+    static constexpr uint32_t referenceMaxAgeUs = 500000;
+    static constexpr uint32_t quietTimeUs = 500000;
+    static constexpr uint32_t holdoverMaxUs = 8000000;
+    static constexpr float gravityCorrectionLimit = .02618f; // 1.5 degrees per outage
+
+    bool tiltUsable(uint32_t now) const {
+        const uint32_t age = now-lastBnoTilt_;
+        return age < tiltMaxAgeUs || (gravityHoldover_ && age < holdoverMaxUs);
+    }
+
+    void updateGravityHoldover(uint32_t stamp, uint32_t gap, Vector accel, float force,
+                               bool propulsionQuiet) {
+        gravityHoldover_ = false;
+        if (referenceFresh(stamp) || !propulsionQuiet || rate_.norm() > .20f ||
+            std::fabs(force-gravity) > .03f*gravity) {
+            quietSince_ = 0;
+            return;
+        }
+        const Vector down{0,0,1};
+        const Vector measuredDown = attitude_.rotate(accel*(-1/force));
+        // Near-level specific force alone cannot rule out steady translation. Bound
+        // disagreement with the gyro prediction and the total correction in this outage.
+        if (measuredDown.z < .99756f) { // 4 degrees
+            quietSince_ = 0;
+            return;
+        }
+        const bool steady = quietSince_ && previousDown_.dot(measuredDown) > .99966f;
+        previousDown_ = measuredDown;
+        if (!steady) quietSince_ = stamp;
+        if (stamp-quietSince_ < quietTimeUs) return;
+        gravityHoldover_ = true;
+
+        const Vector error = measuredDown.cross(down); // world tilt only
+        const float errorMagnitude = error.norm();
+        if (errorMagnitude <= 1e-6f || gravityCorrectionUsed_ >= gravityCorrectionLimit) return;
+        const float correction = std::fmin(errorMagnitude*.45f*gap*1e-6f,
+                                          gravityCorrectionLimit-gravityCorrectionUsed_);
+        attitude_ = (Quaternion::fromVector(error*(correction/errorMagnitude)) *
+                     attitude_).normalized();
+        gravityCorrectionUsed_ += correction;
+    }
+
     struct Point { uint32_t stamp = 0; Quaternion attitude; };
     static constexpr unsigned historySize = 12;
     Point history_[historySize];
     unsigned next_ = 0, used_ = 0, count_ = 0;
-    uint32_t previous_ = 0, lastTilt_ = 0, lastReference_ = 0, generation_ = 1;
-    bool initialized_ = false;
+    uint32_t previous_ = 0, lastBnoTilt_ = 0, lastReference_ = 0, generation_ = 1;
+    uint32_t quietSince_ = 0;
+    bool initialized_ = false, gravityHoldover_ = false;
+    float gravityCorrectionUsed_ = 0;
     Quaternion attitude_;
-    Vector biasSum_, bias_, rate_, linear_;
+    Vector biasSum_, bias_, rate_, linear_, previousDown_;
 };
 } // namespace inertial

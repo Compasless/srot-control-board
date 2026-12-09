@@ -27,27 +27,69 @@ int main() {
     const Vector force{0,0,-inertial::Attitude::gravity};
     const Vector bias{.01f,-.02f,.005f};
     for (unsigned i=0; i<300; ++i, stamp+=5000)
-        assert(!filter.advance(stamp,bias,force*(-1),stamp,{},true));
+        assert(!filter.advance(stamp,bias,force*(-1),stamp,{},true,true));
     for (unsigned i=0; i<201; ++i, stamp+=5000)
-        filter.advance(stamp,bias,force,stamp,{},true);
+        filter.advance(stamp,bias,force,stamp,{},true,true);
     assert(filter.fresh(stamp) && filter.rate().norm() < 1e-5f && filter.linear().norm() < 1e-5f);
     for (unsigned i=0; i<100; ++i, stamp+=5000) {
         // A mismatch in the BNO relative yaw carries zero yaw authority.
         assert(filter.advance(stamp,bias+Vector{0,0,.4f},force,stamp,
-                              Quaternion::fromEuler(0,0,-1),false));
+                              Quaternion::fromEuler(0,0,-1),false,false));
     }
     assert(std::fabs(filter.attitude().euler().z-(.4f*.005f*99.5f)) < 1e-4f);
     for (unsigned i=0; i<800; ++i, stamp+=5000) {
-        // Four seconds of yaw with still-valid gravity exceeds the tilt timeout.
-        assert(filter.advance(stamp,bias+Vector{0,0,.8f},force,stamp,{},false));
+        // Four seconds of yaw with a valid tilt reference keeps the estimate live.
+        assert(filter.advance(stamp,bias+Vector{0,0,.8f},force,stamp,{},false,false));
     }
     assert(filter.fresh(stamp-5000));
     assert(!filter.fresh(stamp+20000));
     const uint32_t generation = filter.generation();
-    assert(!filter.advance(stamp+30000,bias,force,stamp+30000,{},false));
+    assert(!filter.advance(stamp+30000,bias,force,stamp+30000,{},false,true));
     assert(filter.generation() != generation);
     for (unsigned i=0; i<220; ++i, stamp+=5000)
-        assert(!filter.advance(stamp+35000,bias,force,stamp+35000,{},false));
+        assert(!filter.advance(stamp+35000,bias,force,stamp+35000,{},false,true));
+
+    inertial::Attitude still;
+    uint32_t time = 200000;
+    for (unsigned i=0; i<200; ++i, time+=5000)
+        still.advance(time,bias,force,time,{},true,true);
+    const auto goodGeneration = still.generation();
+    auto thrust = still;
+    auto shock = still;
+    auto expired = still;
+    // This steady force could be a tilt or translation. The holdover may make
+    // a small tilt correction, bounded independently of the outage duration.
+    const Vector tilted = Quaternion::fromEuler(.05f,0,0).inverse().rotate(force);
+    const uint32_t heldRefStamp = time-5000;
+    for (unsigned i=0; i<1000; ++i, time+=5000) {
+        assert(still.advance(time,bias,tilted,heldRefStamp,{},false,true));
+        if (i < 599) {
+            assert(thrust.advance(time,bias,tilted,0,{},false,false));
+        } else {
+            assert(!thrust.advance(time,bias,tilted,0,{},false,false));
+        }
+        if (i < 800) assert(shock.advance(time,bias,tilted,0,{},false,true));
+        assert(expired.advance(time,bias,tilted,0,{},false,true));
+    }
+    assert(!thrust.fresh(time) && thrust.generation() != goodGeneration);
+    auto throttleReturns = still;
+    assert(!throttleReturns.advance(time,bias,tilted,0,{},false,false));
+    assert(throttleReturns.generation() != goodGeneration);
+    assert(still.fresh(time) && !still.referenceFresh(time));
+    assert(still.attitude().euler().x > .02f && still.attitude().euler().x < .02619f);
+    assert(std::fabs(still.attitude().euler().z) < 1e-6f);
+    const Quaternion beforeRecovery = still.attitude();
+    assert(still.advance(time,bias,force,time,Quaternion::fromEuler(0,0,2),false,true));
+    assert(still.referenceFresh(time) && still.generation() == goodGeneration);
+    assert((beforeRecovery.inverse()*still.attitude()).shortestVector().norm() < .001f);
+    const uint32_t shockStamp = time-200*5000;
+    assert(!shock.advance(shockStamp,bias,force*1.2f,0,{},false,true));
+    assert(shock.generation() != goodGeneration);
+    for (; time-heldRefStamp < 8000000; time+=5000)
+        assert(expired.advance(time,bias,tilted,0,{},false,true));
+    assert(!expired.fresh(time));
+    assert(!expired.advance(time,bias,force,time,{},false,true));
+    assert(expired.generation() != goodGeneration);
 
     PID pid;
     pid.setGains(0,0,.01f);
@@ -90,5 +132,5 @@ int main() {
     attitude::holdYaw(-3.13f);
     attitude::stabilize(0,1,0,0,.9f,3.13f,0,0,0,.002f,r,p,y);
     assert(r < 0 && p < 0 && y > 0);
-    puts("ICM attitude: calibration, timing, yaw isolation, large-angle tilt and rate shaping PASS");
+    puts("ICM attitude: calibration, timeout, bounded holdover, yaw isolation and rate shaping PASS");
 }

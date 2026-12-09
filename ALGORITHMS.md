@@ -104,11 +104,24 @@ Each new ICM sample propagates the estimate using the edge-to-edge interval.
 In both ICM profiles the BNO rotation and gyro report rates are 100 Hz to
 share the bus. The I2C SH-2 library lacks host-clock capture timestamps, so
 the observer compares BNO tilt at host receipt to recent ICM quaternion
-history. Tilt corrections are small, gated on specific force
-and angular motion of the gravity direction, with yaw excluded from the correction. Gravity is removed
-using the estimate at the acceleration sample for measured DIST. A gyro
-age or gap of 20 ms, clipping, or 3 s without qualified tilt invalidates
-control. Recovery requires a disarmed reseed. Existing automatic manoeuvre
+history. BNO tilt corrections are gated by specific force and angular motion
+and act only about the world tilt axes. A gyro gap over 20 ms, sample age of
+20 ms, or clipping invalidates the estimate.
+
+After 500 ms without an accepted BNO tilt update, the controller reports
+holdover. Fresh gyro propagation retains the three-second grace period.
+Beyond that, continued control requires at least 500 ms of low angular rate,
+stable ICM specific force near gravity, agreement with the predicted down
+direction, and zero-thrust propulsion commands. Armed idle that spins the
+thrusters does not qualify. Holdover ends after eight seconds without an
+accepted BNO tilt update, or earlier if the quiet conditions fail after the
+initial grace period. The accelerometer can correct only tilt, with a total
+correction budget of 1.5 degrees per outage because steady translation can
+imitate gravity. During holdover, arming is refused and linear acceleration is
+withdrawn from measured DIST. The distance estimator can still use fresh camera
+velocity with usable attitude, subject to its existing uncertainty limits.
+An accepted BNO tilt update resumes normal feedback from a live estimate.
+Recovery from an invalid estimate requires a disarmed reseed. Existing automatic manoeuvre
 safety monitoring disarms on invalid ICM attitude with a STATUSTEXT reason.
 Other stabilized paths withdraw attitude torque immediately and retain the
 existing depth and MANUAL paths.

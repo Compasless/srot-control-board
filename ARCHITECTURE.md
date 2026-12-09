@@ -98,7 +98,9 @@ values. Stationary gravity only constrains two mounting degrees of freedom.
 
 The ICM-control path uses stationary gyro bias calibration and ICM quaternion
 propagation. The BNO085 seeds attitude and contributes tilt corrections
-matched by host receipt time. The existing BNO calibration routines and SCALED_IMU2 retain
+matched by host receipt time. The ICM can provide brief tilt holdover during
+quiet conditions when the BNO reference lapses. Arming and acceleration aiding
+require a recent independent tilt reference. The existing BNO calibration routines and SCALED_IMU2 retain
 their BNO measurements. The controller, ATTITUDE stream and fused DIST path
 consume the ICM estimate. See ALGORITHMS.md for freshness and rate shaping.
 RPM speed control and RPM-based thrust-trim learning are inhibited in the

@@ -41,6 +41,13 @@ int main() {
     g_state.sensors.control_gyro_stamp_us = micros()-20000;
     assert(!arming::canArm(&reason) && !strcmp(reason, "ICM attitude unavailable"));
     g_state.sensors.control_gyro_stamp_us = micros();
+    g_state.sensors.icm_holdover = true;
+    for (float checks : {0.0f, 1.0f}) {
+        g_params.arming_check = checks;
+        assert(!arming::canArm(&reason) && !strcmp(reason, "BNO tilt reference stale"));
+    }
+    g_state.sensors.icm_holdover = false;
+    g_params.arming_check = 0;
     g_state.mtx_sensors->fail_next = 1;
     assert(!arming::canArm(&reason) && !strcmp(reason, "state busy"));
     g_params.arming_check = 1;

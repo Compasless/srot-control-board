@@ -98,6 +98,7 @@ bool canArm(const char** reason) {
         imu_ok = s.imuFresh(millis());
 #ifdef SROT_ICM_CONTROL
         if (!imu_ok) { if (reason) *reason = "ICM attitude unavailable"; return false; }
+        if (s.icm_holdover) { if (reason) *reason = "BNO tilt reference stale"; return false; }
 #endif
         leak   = s.leak;
         // Same freshness triple the control loop uses — a held voltage must not be read as

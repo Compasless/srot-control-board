@@ -41,6 +41,18 @@ int main() {
     assert(gap.update(800000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
     assert(fwd == 0 && right == 0);
 
+    fused_distance::Leg holdover;
+    warmup(holdover);
+    assert(holdover.start(1, .2f, false, 500000, flow));
+    for (uint64_t now=502000; now < 652000; now+=2000) {
+        // ICM attitude remains live while acceleration aiding is withdrawn.
+        holdover.observePose({now, 0, 0, 0, 0, 0, 0, 0});
+        assert(holdover.update(now, flow, .002f, .2f, fwd, right) == Status::RUNNING);
+    }
+    holdover.observePose({652000, 0, 0, 0, 0, 0, 0, 0});
+    assert(holdover.update(652000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
+    assert(fwd == 0 && right == 0);
+
     velocity_estimator::Estimator estimate;
     estimate.reset(500000, 0, 0.25f);
     assert(estimate.correct(500000, 0, .25f, .0001f, .0001f));

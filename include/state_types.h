@@ -155,6 +155,7 @@ struct SensorState {
     uint32_t bno_gyro_stamp_ms = 0, bno_attitude_stamp_ms = 0, bno_linear_stamp_ms = 0;
     uint32_t control_gyro_stamp_us = 0;
     bool bno_valid = false;
+    bool icm_holdover = false; // valid control attitude with a stale independent tilt reference
 #endif
     bool imuFresh(uint32_t now) const {
 #ifdef SROT_ICM_CONTROL

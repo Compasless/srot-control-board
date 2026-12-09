@@ -23,6 +23,7 @@
 #endif
 #ifdef SROT_ICM_CONTROL
 #include "control/inertial_attitude.h"
+#include "control/mixer.h"
 #endif
 
 extern volatile uint32_t g_stack_hw[6];   // [1] = this task's stack high-water
@@ -59,6 +60,7 @@ void Task_SensorRead(void* pv) {
         radians*SROT_ICM_ROLL_DEG, radians*SROT_ICM_PITCH_DEG, radians*SROT_ICM_YAW_DEG);
     static inertial::Attitude inertialAttitude;
     float previousLevelRoll = 0, previousLevelPitch = 0, previousYawOffset = 0;
+    bool reportedHoldover = false;
 #endif
 
     const uint8_t ANLG_DIV = TASK_SENSOR_HZ / 10;
@@ -200,28 +202,53 @@ void Task_SensorRead(void* pv) {
         }
         const float yaw_abs_off = yaw_ref::offset();   // 0 unless an alignment locked
 #ifdef SROT_ICM_CONTROL
-        bool disarmed = false;
-        {
-            StateLock lock(g_state.mtx_control, 0);
-            disarmed = lock.ok() && !g_state.control.armed;
-        }
-        if (disarmed && (level_r != previousLevelRoll || level_p != previousLevelPitch ||
-                         yaw_abs_off != previousYawOffset)) {
-            inertialAttitude.invalidate();
-            previousLevelRoll = level_r;
-            previousLevelPitch = level_p;
-            previousYawOffset = yaw_abs_off;
-        }
-        const rotation::Quaternion bnoAttitude{imu.qw, {imu.qx, imu.qy, imu.qz}};
-        const auto trim = rotation::Quaternion::fromEuler(previousLevelRoll, previousLevelPitch, 0);
-        const auto yawReference = rotation::Quaternion::fromVector({0,0,previousYawOffset});
-        const auto reference = (yawReference*bnoAttitude*trim.inverse()).normalized();
-        const uint32_t refStamp = bno085::attitudeValid() && imu.acc_accuracy
-            ? imu.attitude_receipt_us : 0;
         if (icm_new) {
+            bool disarmed = false;
+            {
+                StateLock lock(g_state.mtx_control, 0);
+                disarmed = lock.ok() && !g_state.control.armed;
+            }
+            bool propulsionQuiet = disarmed;
+            if (!disarmed) {
+                StateLock lock(g_state.mtx_thrusters, 0);
+                if (lock.ok()) {
+                    const auto& thrusters = g_state.thrusters;
+                    const int16_t neutral = mixer::dutyToDshot(0.0f);
+                    propulsionQuiet = thrusters.output_valid && thrusters.output_stamp_ms &&
+                        millis()-thrusters.output_stamp_ms < CTRL_OUTPUT_MAX_AGE_MS &&
+                        !thrusters.test_override;
+                    for (int16_t demand : thrusters.throttle) {
+                        propulsionQuiet = propulsionQuiet &&
+                            (demand == DSHOT_DISARMED || demand == neutral);
+                    }
+                }
+            }
+            if (disarmed && (level_r != previousLevelRoll || level_p != previousLevelPitch ||
+                             yaw_abs_off != previousYawOffset)) {
+                inertialAttitude.invalidate();
+                previousLevelRoll = level_r;
+                previousLevelPitch = level_p;
+                previousYawOffset = yaw_abs_off;
+            }
+            const rotation::Quaternion bnoAttitude{imu.qw, {imu.qx, imu.qy, imu.qz}};
+            const auto trim = rotation::Quaternion::fromEuler(previousLevelRoll, previousLevelPitch, 0);
+            const auto yawReference = rotation::Quaternion::fromVector({0,0,previousYawOffset});
+            const auto reference = (yawReference*bnoAttitude*trim.inverse()).normalized();
+            const uint32_t refStamp = bno085::attitudeValid() && imu.acc_accuracy
+                ? imu.attitude_receipt_us : 0;
             inertialAttitude.advance(icm.stamp_us, mount.rotate(icm.gyro),
-                                     mount.rotate(icm.accel), refStamp, reference, disarmed);
+                                     mount.rotate(icm.accel), refStamp, reference,
+                                     disarmed, propulsionQuiet);
         }
+        const uint32_t estimateNow = micros();
+        const bool holdover = inertialAttitude.fresh(estimateNow) &&
+                              !inertialAttitude.referenceFresh(estimateNow);
+        if (holdover && !reportedHoldover) {
+            mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "BNO tilt stale - ICM attitude holdover");
+        } else if (reportedHoldover && inertialAttitude.referenceFresh(estimateNow)) {
+            mav_stream::queueStatusText(MAV_SEVERITY_INFO, "BNO tilt reference restored");
+        }
+        reportedHoldover = holdover;
 #endif
 
 #if !defined(SROT_ICM42605) || defined(SROT_ICM_CONTROL)
@@ -358,7 +385,8 @@ void Task_SensorRead(void* pv) {
             const bool usable = inertialAttitude.fresh(now_us);
             const uint32_t stamp = usable ? millis()-sampleAge/1000 : 0;
             s.imu_stamp_ms = s.imu_attitude_stamp_ms = s.imu_gyro_stamp_ms = stamp;
-            s.imu_linear_stamp_ms = stamp;
+            s.icm_holdover = usable && !inertialAttitude.referenceFresh(now_us);
+            s.imu_linear_stamp_ms = s.icm_holdover ? 0 : stamp;
             s.imu_generation = inertialAttitude.generation();
             s.imu_valid = usable;
             s.control_gyro_stamp_us = usable ? inertialAttitude.stamp() : 0;

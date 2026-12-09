@@ -467,7 +467,8 @@ void Task_ControlLoop(void* pv) {
 #ifdef SROT_ICM_CONTROL
             const uint64_t sample_us = in.imu_ok
                 ? now_us-(static_cast<uint32_t>(now_us)-in.control_gyro_stamp_us) : 0;
-            movement::setDistancePose({sample_us, sample_us,
+            const uint64_t acceleration_us = in.imu_linear_stamp_ms ? sample_us : 0;
+            movement::setDistancePose({sample_us, acceleration_us,
                 in.roll, in.pitch, in.yaw, in.linear_accel.x, in.linear_accel.y, in.linear_accel.z,
                 in.imu_generation
             });
