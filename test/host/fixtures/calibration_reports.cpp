@@ -227,5 +227,17 @@ int main() {
     assert(fabsf(g_state.cal.accel_scale.x - 1) < 1e-5f);
     assert(fabsf(g_state.cal.accel_scale.y - 1) < 1e-5f);
     assert(fabsf(g_state.cal.accel_scale.z - 1) < 1e-5f);
+    updateCalReports(host_millis);
+    g_state.cal.persist_pending = false;
+    g_state.cal.routine = CalRoutine::MOTOR_DETECT;
+    step();
+    assert(g_state.thrusters.test_override);
+    g_state.mtx_thrusters->fail_next = 1;
+    calibration::update(0,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis,
+                        false,true,true,true);
+    assert(g_state.cal.motor_detect.result == CalResult::FAIL);
+    assert(!g_state.cal.persist_pending);
+    step();
+    assert(!g_state.thrusters.test_override);
     puts("motor detect: sticky start/ABORT, TX backpressure, success/partial FAIL, mask and uint32 wrap");
 }

@@ -430,6 +430,12 @@ void update(float roll, float pitch, float yaw,
         }
 
         case CalRoutine::MOTOR_DETECT: {
+            if (!imu_fresh || !isfinite(gx) || !isfinite(gy) || !isfinite(gz)) {
+                s_clear_override_pending = true;
+                clearCancelledOverride();
+                failSensorCalibration(CalFailure::IMU);
+                break;
+            }
             // ArduSub-style per-motor detect (run in water, ARMED): settle until
             // gyro quiet, pulse the motor up, compare the measured gyro to the
             // frame's expected angular factor, and CORRECT MOTn_DIR by what it finds.

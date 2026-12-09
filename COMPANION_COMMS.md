@@ -1008,3 +1008,5 @@ gyro. Expiry or invalid samples finish with the existing `FAIL imu` result, and
 motion produces `FAIL motion`. Six faces with a span of 0.2 m/s² or less on any
 axis finish with `FAIL range`, preserving the previous calibration. These checks
 do not establish mounting orientation or physical sensor accuracy.
+Motor detection fails and clears its output override if attitude/gyro freshness
+is lost or gyro components are non-finite. Output-clear mutex misses are retried.
