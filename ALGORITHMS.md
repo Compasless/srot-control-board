@@ -363,27 +363,34 @@ attitude phases must succeed and the depth gains retain their starting values.
 
 ## 9. Pico RPM closed loop (`src/pico/main.cpp`, Stage 2)
 
-The Pico receives a signed target RPM per motor and closes a per-motor loop so a given
-command means the same **thrust** regardless of battery voltage / load. Best-practice control =
-**feedforward + PI + Dynamic Idle + slew** (gains come from the ESP32's `tl_cfg_t` frame, set by
-MOTOR_TUNE):
+The Pico receives signed target RPM per motor. Its optional RPM loop combines
+feedforward, PI, dynamic idle, slew limiting and a spin floor. Gains arrive in
+the validated ESP32 `tl_cfg_t` snapshot. RPM_LOOP defaults to 0. The closed-loop
+path requires physical loaded-motor qualification.
 ```
 meas   = IIR-filter( signedRpm(eRPM/pole_pairs, dir) )       # RPM_FILT alpha
 if |target| < RPM_MIN_TARGET:                                # centred stick
      target = RPM_IDLE (fwd)   if RPM_IDLE≥1  (Dynamic Idle: hold min rotation)
      else → neutral 1048, I=0  (stop)
 err    = (target − meas) / RPM_MAX
-I     += RPM_KI · err ;  I = clamp(I, ±1)
+I_candidate = clamp(I + RPM_KI · err · new_sample_interval_us / 500, ±1)
 level  = RPM_FF_A·target        # feedforward (dominant, fast)
        + RPM_KP·err + I         # PI trims the residual
-level  = slew_limit(level, RPM_SLEW)                         # cap Δ/cycle → no current spikes
+level  = spin_floor(slew_limit(clamp(level, ±1), RPM_SLEW))
 DShot  = levelToDshot3D(clamp(level,−1,1))                   # 1048 neutral / bands
 ```
-The **feedforward** does most of the work (open-loop-accurate), so the PI only corrects
-disturbances → fast, no lag. **Dynamic Idle** holds a minimum RPM instead of a flat DShot idle,
-avoiding restart lag / desync. **Fault
-detection** distinguishes two cases from the telemetry:
-- **Present** (`TL_ST_PRESENT`): a valid eRPM was decoded within `PRESENT_TIMEOUT_MS` (500 ms).
+Only a new eRPM receipt can advance the integrator. The accepted increment is
+limited to the portion allowed by the final saturation/slew/spin-floor output,
+while increments that unwind a limit can proceed. Held samples and extended
+telemetry leave the integral unchanged. After a 50 ms eRPM gap, PI state clears
+and shaped feedforward remains active with TL_ST_WARNING. The first recovered
+sample seeds the filter and interval without integrating the gap. Disarm,
+neutral, raw mode, beacon and driver replacement clear PI state. Ki retains its
+per-500 µs units. Dynamic idle supplies a positive idle target when configured.
+
+Fault detection distinguishes two cases from telemetry.
+
+- **Present** (`TL_ST_PRESENT`): any valid telemetry within `PRESENT_TIMEOUT_MS` (500 ms).
   No telemetry ever → **not present** = "not detected" (ESC absent, or bidir DShot off) → the
   ESP32 reports `STATUSTEXT "Thruster N not detected"` (WARNING), **no** fault bit.
 - **Fault**: present **and** commanded (`level ≠ neutral`) but `|meas| < RPM_FAULT_RPM` for

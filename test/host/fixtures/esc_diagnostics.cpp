@@ -15,12 +15,16 @@ struct Snap {
     bool demand_valid = false;
     uint32_t demand_stamp_ms = 0;
     uint8_t esc_present = 0;
+    float esc_warning = NAN;
     float demand[NUM_THRUSTERS]{};
 };
 
 static std::vector<std::pair<uint8_t, std::string>> status_texts;
 static void sendStatusText(uint8_t severity, const char* message) {
     status_texts.emplace_back(severity, message);
+}
+static void queueStatusText(uint8_t severity, const char* message) {
+    sendStatusText(severity, message);
 }
 
 #include "esc_diagnostics.inc"
@@ -74,4 +78,22 @@ int main() {
     snap.demand_stamp_ms = 1400;
     reportEscNotDetected(snap, 1600); // Stale demand cannot qualify as a spin command.
     assert(status_texts.size() == 3);
+    status_texts.clear();
+    snap.armed = false;
+    snap.esc_warning = 4;
+    reportEscNotDetected(snap, 1700);
+    assert(status_texts.size() == 1);
+    assert(status_texts.back().second == "RPM feedback stale mask=04 feedforward");
+    reportEscNotDetected(snap, 1701);
+    assert(status_texts.size() == 1);
+    snap.esc_warning = NAN;
+    reportEscNotDetected(snap, 1702);
+    snap.esc_warning = 4;
+    reportEscNotDetected(snap, 1703);
+    assert(status_texts.size() == 1);
+    snap.esc_warning = 0;
+    reportEscNotDetected(snap, 1704);
+    snap.esc_warning = 4;
+    reportEscNotDetected(snap, 1705);
+    assert(status_texts.size() == 2);
 }

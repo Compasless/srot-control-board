@@ -28,6 +28,7 @@ cases = {
     'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'rpm_freshness': [],
     'pico_config': [],
+    'pico_pi': [],
     'velocity_receiver': [],
     'pico_usb': [],
     'arming': ['control/arming.cpp'],
@@ -64,6 +65,18 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
+        if name=='pico_pi':
+            source=(root/'src/pico/main.cpp').read_text()
+            start=source.index('static bool rpmFeedbackFresh(')
+            (Path(d)/'pico_pi.inc').write_text(source[start:source.index('// Driver recreation',start)])
+            start=source.index('static inline int16_t levelToDshotRaw(')
+            (Path(d)/'pico_level_raw.inc').write_text(source[start:source.index('static bool rpmFeedbackFresh(',start)])
+            start=source.index('    int16_t rv[TL_NUM_THRUSTERS]')
+            (Path(d)/'pico_pi_output.inc').write_text(source[start:source.index('    // ---- output + telemetry',start)])
+            start=source.index('            case BidirDshotTelemetryType::ERPM:')
+            (Path(d)/'pico_pi_observe.inc').write_text(source[start:source.index('            rpm[i] =',start)])
+            start=source.index('            if (armed && rpm_mode && g_rpm_loop && !rpmFeedbackFresh(')
+            (Path(d)/'pico_pi_warning.inc').write_text(source[start:source.index('            // fault:',start)])
         if name=='pico_config':
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static tl_cfg_t s_pending_cfg')

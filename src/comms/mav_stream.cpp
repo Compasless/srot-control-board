@@ -53,6 +53,7 @@ struct Snap {
     uint32_t demand_stamp_ms = 0;
     bool    demand_valid = false;
     uint8_t esc_fault = 0;              // bit i = thruster i faulted
+    float   esc_warning = NAN;         // fresh TL_ST_WARNING mask, NaN when unknown
     uint8_t esc_present = 0;            // bit i = thruster i sending telemetry (connected)
     bool    thr_link_ok = false;        // Pico link alive
     // AUTO movement (SROT_MOVE progress/telemetry)
@@ -129,6 +130,14 @@ static void snapshot(Snap& s) {
         static bool     s_demand_valid_last = false;
         StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(3));
         if (lk.ok()) {
+            const auto& thr = g_state.thrusters;
+            if (thr.link_ok && thr.pico_tlm_stamp_ms &&
+                millis() - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS) {
+                uint8_t warnings = 0;
+                for (int i = 0; i < NUM_THRUSTERS; ++i)
+                    if (thr.esc_status[i] & TL_ST_WARNING) warnings |= 1u << i;
+                s.esc_warning = warnings;
+            }
             for (int i = 0; i < NUM_THRUSTERS; ++i) {
                 s_rpm_last[i] = g_state.thrusters.rpm[i];
                 s_demand_last[i] = g_state.thrusters.norm[i];
@@ -158,6 +167,16 @@ static uint8_t s_esc_ever_seen = 0;
 // Report a missing ESC response only after that output has carried a real command
 // continuously for 500 ms. Bidirectional DShot may be silent while a motor is idle.
 static void reportEscNotDetected(const Snap& s, uint32_t now) {
+    static uint8_t previous_warning = 0;
+    if (isfinite(s.esc_warning)) {
+        const uint8_t warnings = (uint8_t)s.esc_warning;
+        if (warnings & ~previous_warning) {
+            char message[50];
+            snprintf(message, sizeof(message), "RPM feedback stale mask=%02X feedforward", warnings);
+            queueStatusText(MAV_SEVERITY_WARNING, message);
+        }
+        previous_warning = warnings;
+    }
     static uint32_t s_command_since[NUM_THRUSTERS] = {};
     static uint8_t s_command_timed = 0;
     static uint8_t s_warned = 0;
@@ -1165,6 +1184,7 @@ void update(uint32_t now) {
     if (iv_nvf && now - t_nvf >= iv_nvf) {
         t_nvf = now;
         sendNamed(now, "ESC_PRES", (float)s_esc_ever_seen);
+        sendNamed(now, "ESC_WARN", s.esc_warning);
         // LEAK also rides SYS_STATUS's extended health bits now (see sendSysStatus). Kept here
         // for ONE release as a deprecated duplicate so the companion has a migration window --
         // pymavlink caches one message per msgid, so LEAK sharing NAMED_VALUE_FLOAT with

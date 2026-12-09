@@ -156,6 +156,10 @@ RPM configuration uses shared bounds on Hengla and Pico. KP accepts 0..5, KI
 MIN_TGT 0..1000 and MOT_SPIN_MIN 0..0.5. LOOP/BIDIR accept exactly 0 or 1.
 Non-finite or out-of-range writes are rejected. Invalid stored rows use their
 defaults in RAM and generate a boot warning, preserving other tuning and NVS.
+Ki uses the interval between new eRPM receipts in 500 µs units. Held samples
+cannot integrate again. A 50 ms eRPM gap clears PI state and leaves shaped
+feedforward active with an ESC_WARN bit and STATUSTEXT. Final output limits
+bound integral growth. Loaded-motor tuning and dropout qualification remain pending.
 
 ### AUTO movement (mode AUTO=23; Jetson-offloaded moves — see ALGORITHMS.md §11, COMPANION_COMMS.md)
 Timer-based (duration × speed); no distance sensor/estimate.

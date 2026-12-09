@@ -84,6 +84,10 @@ static volatile uint8_t s_desired_bidir = 1;          // requested mode (set by 
 static float    s_integ[TL_NUM_THRUSTERS]    = {0};   // PI integrator (normalized throttle)
 static float    s_prev_lvl[TL_NUM_THRUSTERS] = {0};   // last output level (for the slew limit)
 static float    s_filt_rpm[TL_NUM_THRUSTERS] = {0};   // filtered signed RPM
+static uint32_t s_rpm_sample_us[TL_NUM_THRUSTERS] = {0};
+static uint32_t s_rpm_interval_us[TL_NUM_THRUSTERS] = {0};
+static bool     s_rpm_new[TL_NUM_THRUSTERS] = {false};
+static const uint32_t RPM_FEEDBACK_TIMEOUT_US = 50000; // same age budget as MOTOR_TUNE
 static uint32_t s_nospin_ms[TL_NUM_THRUSTERS] = {0};  // start of a suspected no-spin
 static uint32_t s_last_tlm_ms[TL_NUM_THRUSTERS] = {0}; // last valid telemetry -> "present"
 static int      s_prev_dir[TL_NUM_THRUSTERS] = {1};   // direction of the frame we last SENT
@@ -169,10 +173,55 @@ static inline int16_t levelToDshotRaw(float lv) {
     return (int16_t)(48.0f - lv * (1047.0f - 48.0f));                      // rev: 48..1047 (lv<0)
 }
 
-// (Re)create the DShot drivers for the given mode. Tears down the current set first
-// (both classes free their PIO/pin on delete). Fast (<1 ms); called at boot and when
-// the user switches DSHOT_BIDIR (only while disarmed).
+static bool rpmFeedbackFresh(int motor, uint32_t now_us) {
+    return s_rpm_sample_us[motor] && now_us - s_rpm_sample_us[motor] < RPM_FEEDBACK_TIMEOUT_US;
+}
+
+static void observeRpm(int motor, float measurement, uint32_t now_us) {
+    const bool continuous = rpmFeedbackFresh(motor, now_us);
+    s_rpm_interval_us[motor] = continuous ? now_us - s_rpm_sample_us[motor] : 0;
+    s_filt_rpm[motor] = continuous ? s_filt_rpm[motor] + g_rpm_filt * (measurement - s_filt_rpm[motor])
+                                 : measurement;
+    s_rpm_sample_us[motor] = now_us;
+    s_rpm_new[motor] = true;
+}
+
+static float shapeRpmLevel(float level, float previous, int16_t target) {
+    level = constrain(level, -1.0f, 1.0f);
+    if (g_rpm_slew > 0.0f)
+        level = constrain(level, previous - g_rpm_slew, previous + g_rpm_slew);
+    if (g_rpm_spin_min > 0.0f && fabsf(level) < g_rpm_spin_min)
+        level = target < 0 ? -g_rpm_spin_min : g_rpm_spin_min;
+    return level;
+}
+
+static float rpmLevel(int motor, int16_t target, uint32_t now_us) {
+    const bool feedback = rpmFeedbackFresh(motor, now_us);
+    if (!g_rpm_loop || !feedback) s_integ[motor] = 0;
+    const float error = feedback ? ((float)target - s_filt_rpm[motor]) / g_rpm_max : 0;
+    const float base = g_rpm_ff_a * target + (g_rpm_loop ? g_rpm_kp * error : 0);
+    if (g_rpm_loop && feedback && s_rpm_new[motor]) {
+        // Preserve Ki's per-output-cycle units without integrating a held sample.
+        const float increment = g_rpm_ki * error * ((float)s_rpm_interval_us[motor] / OUT_PERIOD_US);
+        const float candidate = constrain(s_integ[motor] + increment, -1.0f, 1.0f);
+        const float requested = base + candidate;
+        const float delivered = shapeRpmLevel(requested, s_prev_lvl[motor], target);
+        if ((requested - delivered) * increment > 0)
+            s_integ[motor] = constrain(delivered - base, fminf(s_integ[motor], candidate),
+                                      fmaxf(s_integ[motor], candidate));
+        else s_integ[motor] = candidate;
+    }
+    s_rpm_new[motor] = false;
+    return shapeRpmLevel(base + s_integ[motor], s_prev_lvl[motor], target);
+}
+
+// Driver recreation is gated on disarm by the caller.
 static void initDrivers(bool bidir) {
+    for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+        s_rpm_sample_us[i] = s_rpm_interval_us[i] = 0;
+        s_rpm_new[i] = false;
+        s_integ[i] = s_prev_lvl[i] = s_filt_rpm[i] = 0;
+    }
     for (int i = 0; i < TL_NUM_THRUSTERS; i++) if (s_esc[i])  { delete s_esc[i];  s_esc[i]  = nullptr; }
     for (int g = 0; g < 2; g++)               if (s_esc4[g]) { delete s_esc4[g]; s_esc4[g] = nullptr; }
     if (bidir) {
@@ -246,53 +295,23 @@ void loop() {
     int16_t rv[TL_NUM_THRUSTERS];       // 3D DShot raw: 0 stop | 48..2047 | -1 = beacon
     int     dr[TL_NUM_THRUSTERS];       // commanded direction (telemetry sign)
     for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
-        if (beeping) { rv[i] = -1; dr[i] = 1; s_nospin_ms[i] = 0; continue; }
+        if (beeping) {
+            rv[i] = -1; dr[i] = 1; s_nospin_ms[i] = 0;
+            s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
+            continue;
+        }
         int16_t rawval;
         int     dir;
         if (!armed) {                                   // disarm/link-loss/estop -> stop
-            rawval = 0; dir = 1; s_integ[i] = 0;
+            rawval = 0; dir = 1; s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
         } else if (rpm_mode) {                          // Stage 2: FF + PI + dynamic idle + slew
             int16_t target = cmd[i];                    // signed target RPM
             bool centred = (fabsf((float)target) < g_rpm_min_target);
             if (centred && g_rpm_idle >= 1.0f) target = (int16_t)g_rpm_idle;   // dynamic idle (fwd)
             if (centred && g_rpm_idle < 1.0f) {
-                rawval = 1048; dir = 1; s_integ[i] = 0; s_prev_lvl[i] = 0;     // stop at neutral
+                rawval = 1048; dir = 1; s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
             } else {
-                // Loop mode is the USER's choice (RPM_LOOP param), not an auto-fallback:
-                //   g_rpm_loop==1 → closed-loop RPM (FF + PI); needs bidir-DShot telemetry.
-                //   Anti-windup: integrate only on a fresh measurement, so a missing sample
-                //   can't wind up to full. g_rpm_loop==0 → open-loop feedforward (any ESC).
-                bool has_tlm = (s_last_tlm_ms[i] != 0) && (now - s_last_tlm_ms[i] < PRESENT_TIMEOUT_MS);
-                float lvl = g_rpm_ff_a * (float)target;                       // feedforward (both modes)
-                if (g_rpm_loop) {
-                    float err = ((float)target - s_filt_rpm[i]) / g_rpm_max;  // normalized error
-                    if (has_tlm) {                                            // integrate only on a real measurement
-                        s_integ[i] += g_rpm_ki * err;
-                        if (s_integ[i] >  1.0f) s_integ[i] =  1.0f;
-                        if (s_integ[i] < -1.0f) s_integ[i] = -1.0f;
-                    }
-                    lvl += g_rpm_kp * err + s_integ[i];                       // + PI
-                } else {
-                    s_integ[i] = 0;                                           // open-loop: no integrator
-                }
-                lvl = constrain(lvl, -1.0f, 1.0f);
-                if (g_rpm_slew > 0.0f) {                                       // slew limit
-                    float d = lvl - s_prev_lvl[i];
-                    if (d >  g_rpm_slew) lvl = s_prev_lvl[i] + g_rpm_slew;
-                    if (d < -g_rpm_slew) lvl = s_prev_lvl[i] - g_rpm_slew;
-                }
-                // Break-away floor. Unlike the raw path (mixer::oneToDshot applies
-                // MOT_SPIN_MIN), closed-loop RPM has no minimum, so a small target asks for
-                // a level far below what it takes to actually start a loaded thruster: the
-                // motor never turns, no RPM comes back, and the integrator winds up and then
-                // lurches. Push any non-centred demand to at least g_rpm_spin_min, keeping
-                // the sign, so the motor always breaks away and the loop then trims it
-                // down. Keep this just above the ESC's own break-away (Bluejay's Minimum
-                // Startup Power) — a large floor here throws away the usable low end.
-                if (g_rpm_spin_min > 0.0f &&
-                    lvl > -g_rpm_spin_min && lvl < g_rpm_spin_min)
-                    lvl = (target < 0) ? -g_rpm_spin_min : g_rpm_spin_min;
-
+                const float lvl = rpmLevel(i, target, micros());
                 s_prev_lvl[i] = lvl;
                 rawval = levelToDshotRaw(lvl);
                 // Sign the telemetry by the direction we are ACTUALLY driving (lvl), not
@@ -302,6 +321,7 @@ void loop() {
                 dir = (lvl < 0.0f) ? -1 : 1;
             }
         } else {                                        // Stage 1: raw DShot passthrough
+            s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
             rawval = cmd[i];
             dir = (rawval >= 48 && rawval <= 1047) ? -1 : 1;
         }
@@ -324,7 +344,7 @@ void loop() {
             switch (s_esc[i]->getTelemetryPacket(&tval)) {
             case BidirDshotTelemetryType::ERPM: {
                 int16_t meas = signedRpm(i, s_prev_dir[i], tval);   // sign from the frame it answers
-                s_filt_rpm[i] += g_rpm_filt * ((float)meas - s_filt_rpm[i]);
+                observeRpm(i, meas, micros());
                 status[i] |= TL_ST_RPM_VALID;
                 s_last_tlm_ms[i] = now;
                 s_tc_erpm[i]++;
@@ -367,6 +387,8 @@ void loop() {
                 s_filt_rpm[i] = 0.0f;
                 rpm[i] = 0;
             }
+            if (armed && rpm_mode && g_rpm_loop && !rpmFeedbackFresh(i, micros()))
+                status[i] |= TL_ST_WARNING;
             // fault: PRESENT but commanded to spin and effectively stopped.
             int16_t meas_mag = (int16_t)fabsf(s_filt_rpm[i]);
             // "Commanded" must mean REAL thrust, not merely off-neutral: while

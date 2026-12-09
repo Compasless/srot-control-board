@@ -1088,4 +1088,24 @@ Pico rejects the entire CRC-invalid or out-of-range config frame and increments
 the `cfg_bad` counter in its USB diagnostic line. Valid frames replace one pending
 snapshot under the existing command mutex. The output core applies the complete
 snapshot at its next cycle. Runtime DShot driver replacement retains its disarmed
-gate. PI saturation and eRPM sample-freshness improvements remain tracked in #62.
+gate.
+
+### Pico PI feedback freshness and anti-windup
+
+RPM_KI retains its integral step per 500 µs output cycle. Integration runs once
+per newly accepted eRPM report and uses that report's receipt interval in these
+units. Extended telemetry, CRC failures and missing packets cannot refresh eRPM
+age or repeat an integral update. Conditional integration accepts only the
+increment available through the final saturation, slew and spin-floor limits,
+and allows unwinding toward the available output.
+
+An eRPM age of 50 ms clears PI state and leaves shaped feedforward active.
+The first recovered sample seeds the RPM filter without integrating the missing
+interval. Raw mode, neutral, disarm, beacon and driver replacement clear PI state.
+The Pico sets TL_ST_WARNING while armed in closed-loop RPM mode with stale eRPM.
+Hengla forwards the live warning bitmask as `ESC_WARN`, with bit i naming channel
+i+1. NaN means the current warning status is unavailable. Rising warning bits
+also produce `RPM feedback stale mask=XX feedforward` STATUSTEXT. A snapshot mutex
+miss or stale Pico telemetry cannot claim a clear warning mask.
+
+Physical load-step, reversal and telemetry-drop qualification remain open in #62.

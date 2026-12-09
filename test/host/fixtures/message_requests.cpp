@@ -151,6 +151,21 @@ int main() {
     assert(!mav_stream::sendAttitude(snap, 1) && !mav_stream::sendScaledImu(snap, 1));
     assert(sent.empty());
 
+    g_state.thrusters.link_ok = true;
+    g_state.thrusters.pico_tlm_stamp_ms = host_millis;
+    g_state.thrusters.esc_status[2] = TL_ST_WARNING;
+    mav_stream::Snap health;
+    mav_stream::snapshot(health);
+    assert(health.esc_warning == 4);
+    g_state.mtx_thrusters->fail_next = 1;
+    mav_stream::Snap busy;
+    mav_stream::snapshot(busy);
+    assert(!isfinite(busy.esc_warning));
+    host_millis += PICO_LINK_TIMEOUT_MS;
+    mav_stream::Snap expired;
+    mav_stream::snapshot(expired);
+    assert(!isfinite(expired.esc_warning));
+
     for (auto target : {std::pair<uint8_t,uint8_t>{0,0}, {MAV_SYSTEM_ID,MAV_COMPONENT_ID}}) {
         mavlink_message_t request;
         mavlink_msg_timesync_pack(255, 191, &request, 0, 9876543210987LL, target.first, target.second);
