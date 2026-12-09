@@ -23,3 +23,11 @@ names the requester's system/component, including token-less commands and reboot
 Mongla and Bondor consumers must match ACK command and requester identity.
 A foreign component's DISARM cannot evict queued pilot intent. Payload constants,
 parameter values and tuning units retain their current meanings.
+
+SET_MODE now returns a requester-addressed COMMAND_ACK with command
+MAV_CMD_DO_SET_MODE (176), including denied modes and temporary state/calibration
+contention. Queued expiry/cancellation uses the same ACK. Successful changes
+request an immediate heartbeat. DO_SET_MODE validates a whole supported custom
+mode before narrowing. Surface failsafe retains priority. SET_MODE retains its
+existing custom_mode interpretation regardless of base_mode. Host mode clients
+must check the ACK and confirm the resulting heartbeat mode.

@@ -215,6 +215,11 @@ static void ackRequest(const mavlink_message_t& msg, uint8_t result) {
             (c.target_component != 0 && c.target_component != MAV_COMPONENT_ID)) return;
         command = c.command;
         p6 = (float)c.y;
+    } else if (msg.msgid == MAVLINK_MSG_ID_SET_MODE) {
+        mavlink_set_mode_t c;
+        mavlink_msg_set_mode_decode(&msg, &c);
+        if (c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) return;
+        command = MAV_CMD_DO_SET_MODE;
     } else {
         return;
     }
@@ -309,25 +314,25 @@ static bool isSupportedMode(uint8_t m) {
     }
 }
 
-// Set the flight mode (ControlState). Returns false if unsupported.
-static bool setMode(uint8_t mode) {
-    if (!isSupportedMode(mode)) return false;
+// Preserve the wire value until validation and distinguish busy from denied.
+static uint8_t setMode(uint32_t mode) {
+    if (mode > UINT8_MAX || !isSupportedMode((uint8_t)mode)) return MAV_RESULT_DENIED;
     if (mode == (uint8_t)FlightMode::MOTOR_DETECT) {
         StateLock lk(g_state.mtx_cal);
         if (!lk.ok() || g_state.cal.motor_detect.start_pending ||
-            g_state.cal.motor_detect.terminal_pending) return false;
+            g_state.cal.motor_detect.terminal_pending) return MAV_RESULT_TEMPORARILY_REJECTED;
     }
     StateLock lk(g_state.mtx_control);
-    if (!lk.ok()) return false;
+    if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
     auto& control = g_state.control;
     const auto requested = static_cast<FlightMode>(mode);
-    if (control.failsafe_surface && requested != FlightMode::SURFACE) return false;
+    if (control.failsafe_surface && requested != FlightMode::SURFACE) return MAV_RESULT_DENIED;
     if (requested != FlightMode::AUTOTUNE) control.autotune_active = false;
     if (control.mode != requested) control.mv_retired_seq = control.mv_seq;
     if (control.mode != requested)
         control.manoeuvre.finish(MoveOutcome::CANCELLED, ManoeuvreReason::MODE_CHANGE);
     control.mode = requested;
-    return true;
+    return MAV_RESULT_ACCEPTED;
 }
 
 // Toggle/set a payload MOSFET/relay on a PCA switch channel.
@@ -538,10 +543,12 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         case MAV_CMD_COMPONENT_ARM_DISARM:
             return dispatchArmingCommand(p[0] > 0.5f);
 
-        case MAV_CMD_DO_SET_MODE:
-            if (!setMode((uint8_t)p[1])) return MAV_RESULT_DENIED;  // param2 = custom_mode
-            mav_stream::sendHeartbeatNow();
-            return MAV_RESULT_ACCEPTED;
+        case MAV_CMD_DO_SET_MODE: {
+            if (!integerInRange(p[1], 0, UINT8_MAX)) return MAV_RESULT_DENIED;
+            const uint8_t result = setMode((uint32_t)p[1]);
+            if (result == MAV_RESULT_ACCEPTED) mav_stream::sendHeartbeatNow();
+            return result;
+        }
 
         case MAV_CMD_SROT_MOVE: {
             // High-level Jetson move. p1=type(0..9) p2=primary p3=speed|yawrate
@@ -1095,7 +1102,15 @@ static void onSetMode(const mavlink_message_t& msg) {
     mavlink_set_mode_t sm;
     mavlink_msg_set_mode_decode(&msg, &sm);
     if (sm.target_system != 0 && sm.target_system != MAV_SYSTEM_ID) return;
-    setMode((uint8_t)sm.custom_mode);
+    const uint8_t result = setMode(sm.custom_mode);
+    ackRequest(msg, result);
+    if (result == MAV_RESULT_ACCEPTED) {
+        mav_stream::sendHeartbeatNow();
+    } else {
+        char text[50];
+        snprintf(text, sizeof(text), "Mode %lu refused (%u)", (unsigned long)sm.custom_mode, result);
+        mav_stream::sendStatusText(MAV_SEVERITY_WARNING, text);
+    }
 }
 
 static void onTimesync(const mavlink_message_t& msg) {

@@ -30,8 +30,10 @@ static uint64_t esp_timer_get_time() { return uint64_t(host_millis) * 1000; }
 void vTaskDelay(TickType_t) { ++host_millis; }
 #include "request_replies.inc"
 static uint8_t s_cmd_src_sys=0, s_cmd_src_comp=0;
+#include "mode_admission.inc"
 #include "move_command_validation.inc"
 #include "dispatch_guard.inc"
+#include "mode_command.inc"
 #include "move_command.inc"
     default: return MAV_RESULT_UNSUPPORTED;
     }
@@ -41,8 +43,6 @@ static unsigned param_writes=0;
 #include "param_target.inc"
     ++param_writes;
 }
-static unsigned mode_writes=0;
-static bool setMode(uint8_t) { ++mode_writes; return true; }
 #include "mode_handler.inc"
 
 // Everything the board sent, as a LoRa client receives it: one popped entry is
@@ -121,12 +121,46 @@ int main() {
         onParamSet(m);
     }
     assert(param_writes==2);
-    for (uint8_t system : {uint8_t(2),uint8_t(0),uint8_t(MAV_SYSTEM_ID)}) {
+    // SET_MODE retains the full uint32 wire value and addresses every result.
+    for (uint32_t mode : {uint32_t(99),uint32_t(256),UINT32_MAX}) {
         mavlink_message_t m;
-        mavlink_msg_set_mode_pack(42,195,&m,system,0,0);
-        onSetMode(m);
+        const auto before=g_state.control.mode;
+        mavlink_msg_set_mode_pack(42,195,&m,1,0,mode);
+        radio.clear(); onSetMode(m); drainRadio();
+        assert(radio.size()==1 && radio[0].command==MAV_CMD_DO_SET_MODE);
+        assert(radio[0].result==MAV_RESULT_DENIED && radio[0].target_system==42 &&
+               radio[0].target_component==195 && g_state.control.mode==before);
     }
-    assert(mode_writes==2);
+    mavlink_message_t mode_request;
+    mavlink_msg_set_mode_pack(42,195,&mode_request,2,0,(uint32_t)FlightMode::ACRO);
+    radio.clear(); onSetMode(mode_request); ackRequest(mode_request,MAV_RESULT_CANCELLED); drainRadio();
+    assert(radio.empty());
+    mavlink_msg_set_mode_pack(42,195,&mode_request,0,0,(uint32_t)FlightMode::ACRO);
+    g_state.mtx_control->fail_next=1;
+    onSetMode(mode_request); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_TEMPORARILY_REJECTED);
+    radio.clear(); onSetMode(mode_request); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_ACCEPTED &&
+           g_state.control.mode==FlightMode::ACRO);
+    radio.clear(); ackRequest(mode_request,MAV_RESULT_CANCELLED); drainRadio();
+    assert(radio.size()==1 && radio[0].command==MAV_CMD_DO_SET_MODE && radio[0].result==MAV_RESULT_CANCELLED);
+    g_state.control.failsafe_surface=true;
+    assert(setMode((uint32_t)FlightMode::MANUAL)==MAV_RESULT_DENIED);
+    assert(setMode((uint32_t)FlightMode::SURFACE)==MAV_RESULT_ACCEPTED);
+    g_state.control.failsafe_surface=false;
+    g_state.cal.motor_detect.start_pending=true;
+    assert(setMode((uint32_t)FlightMode::MOTOR_DETECT)==MAV_RESULT_TEMPORARILY_REJECTED);
+    g_state.cal.motor_detect.start_pending=false;
+    g_state.mtx_cal->fail_next=1;
+    assert(setMode((uint32_t)FlightMode::MOTOR_DETECT)==MAV_RESULT_TEMPORARILY_REJECTED);
+    for (float mode : {-.5f, .5f, 256.0f, 1.0e30f, NAN, INFINITY}) {
+        float params[7]={0,mode,0,0,0,0,0};
+        assert(dispatchCommand(MAV_CMD_DO_SET_MODE,params)==MAV_RESULT_DENIED);
+    }
+    float mode_params[7]={0,(float)FlightMode::MANUAL,0,0,0,0,0};
+    g_state.mtx_control->fail_next=1;
+    assert(dispatchCommand(MAV_CMD_DO_SET_MODE,mode_params)==MAV_RESULT_TEMPORARILY_REJECTED);
+    assert(dispatchCommand(MAV_CMD_DO_SET_MODE,mode_params)==MAV_RESULT_ACCEPTED);
 
     // The real entry point refuses a non-finite param6 before the MOVE case, and a
     // value that is not a token is refused by the case. Neither starts a move.

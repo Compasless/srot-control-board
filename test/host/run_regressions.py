@@ -227,6 +227,10 @@ for name, modules in cases.items():
             (Path(d)/'param_target.inc').write_text(source[start:source.index('    char name[17];',start)])
             start=source.index('static void onSetMode(')
             (Path(d)/'mode_handler.inc').write_text(source[start:source.index('static void onTimesync(',start)])
+            start=source.index('static bool isSupportedMode(')
+            (Path(d)/'mode_admission.inc').write_text(source[start:source.index('// Toggle/set',start)])
+            start=source.index('        case MAV_CMD_DO_SET_MODE:')
+            (Path(d)/'mode_command.inc').write_text(source[start:source.index('        case MAV_CMD_SROT_MOVE:',start)])
         if name in ('movement', 'movement_distance', 'movement_fused', 'move_token'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],

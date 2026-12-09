@@ -1229,3 +1229,11 @@ catches up, a WARNING reports `N status messages dropped`. Reporting failure kee
 that count pending, including new losses during the report. The counter saturates
 at UINT32_MAX and then reports `>=4294967295 status messages dropped`.
 Direct and queued STATUSTEXT packing pads the fixed-length wire text safely.
+
+SET_MODE now returns a requester-addressed COMMAND_ACK with command
+MAV_CMD_DO_SET_MODE (176), including denied modes and temporary state/calibration
+contention. Queued expiry/cancellation uses the same ACK. Successful changes
+request an immediate heartbeat. DO_SET_MODE validates a whole supported custom
+mode before narrowing. Surface failsafe retains priority. SET_MODE retains its
+existing custom_mode interpretation regardless of base_mode. Host mode clients
+must check the ACK and confirm the resulting heartbeat mode.
