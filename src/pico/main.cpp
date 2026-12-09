@@ -574,9 +574,10 @@ void setup1() {
 
 extern "C" const uint32_t __pico_build_note[];
 
+// SerialUART reports 0/1 writability. Whole-frame writes stay on comms core 1.
 static void sendBuildIdentity(uint32_t now) {
     static uint32_t last_identity_ms = 0;
-    if (now - last_identity_ms < 1000 || Serial1.availableForWrite() < (int)sizeof(tl_identity_t)) return;
+    if (now - last_identity_ms < 1000 || Serial1.availableForWrite() <= 0) return;
     tl_identity_t identity{};
     identity.magic0 = TL_MAGIC_TLM_0;
     identity.magic1 = TL_MAGIC_ID_1;
@@ -590,13 +591,13 @@ static void sendBuildIdentity(uint32_t now) {
     }
     identity.uptime_ms = now;
     identity.crc = tl_identity_crc(&identity);
-    Serial1.write((const uint8_t*)&identity, sizeof(identity));
-    last_identity_ms = now;
+    if (Serial1.write((const uint8_t*)&identity, sizeof(identity)) == sizeof(identity))
+        last_identity_ms = now;
 }
 
 static void sendRpmEvidence(uint32_t now) {
     static uint32_t last_evidence_ms = 0;
-    if (now - last_evidence_ms < 20 || Serial1.availableForWrite() < (int)sizeof(tl_rpm_evidence_t)) return;
+    if (now - last_evidence_ms < 20 || Serial1.availableForWrite() <= 0) return;
     tl_rpm_evidence_t frame{};
     uint64_t stamp_us[TL_NUM_THRUSTERS];
     frame.magic0 = TL_MAGIC_TLM_0;
@@ -622,8 +623,8 @@ static void sendRpmEvidence(uint32_t now) {
         }
     }
     frame.crc = tl_rpm_evidence_crc(&frame);
-    Serial1.write((const uint8_t*)&frame, sizeof(frame));
-    last_evidence_ms = now;
+    if (Serial1.write((const uint8_t*)&frame, sizeof(frame)) == sizeof(frame))
+        last_evidence_ms = now;
 }
 
 void loop1() {

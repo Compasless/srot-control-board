@@ -172,3 +172,11 @@ companion identity and requires no persisted wildcard setting.
 The observed Bondor session on December 9 logged repeated companion-lost
 SURFACE entries immediately after arming. A separate Thruster 3 stall was also
 visible and remains an installed output/RPM qualification item.
+
+Pico identity and RPM-evidence senders use SerialUART's Boolean 0/1 writability
+API. Each complete write runs on Pico comms core 1. Each additive frame has
+under 1 ms of wire time at 1 Mbaud. The independent output core continues running.
+Installed scheduling and interruption bounds remain to be measured. A refused
+write retains its timer for retry. Host boundaries
+model this Boolean API and refused-write behavior. The initial installed check
+exposed the earlier capacity assumption through missing PIC_SCHEMA.

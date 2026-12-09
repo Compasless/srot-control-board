@@ -34,10 +34,15 @@ static uint64_t time_us_64() { return (uint64_t)host_millis*1000; }
 static constexpr uint32_t RPM_FEEDBACK_TIMEOUT_US=50000;
 #include "pico_shared.inc"
 static struct {
-    int room = 1024;
+    int room = 1; // SerialUART exposes writability as 0/1.
     std::vector<uint8_t> bytes;
     int availableForWrite() const { return room; }
-    void write(const uint8_t* data, size_t size) { bytes.insert(bytes.end(), data, data+size); }
+    bool refuse_write = false;
+    size_t write(const uint8_t* data, size_t size) {
+        if (refuse_write) return 0;
+        bytes.insert(bytes.end(), data, data+size);
+        return size;
+    }
 } Serial1;
 #include "pico_identity_send.inc"
 #include "pico_evidence_send.inc"
@@ -101,7 +106,11 @@ int main() {
     pico_sender::Serial1.room = 0;
     pico_sender::sendBuildIdentity(host_millis);
     assert(pico_sender::Serial1.bytes.empty());
-    pico_sender::Serial1.room = 1024;
+    pico_sender::Serial1.room = 1;
+    pico_sender::Serial1.refuse_write = true;
+    pico_sender::sendBuildIdentity(host_millis);
+    assert(pico_sender::Serial1.bytes.empty());
+    pico_sender::Serial1.refuse_write = false;
     pico_sender::sendBuildIdentity(host_millis);
     assert(pico_sender::Serial1.bytes.size() == sizeof(tl_identity_t));
     const auto wire = pico_sender::Serial1.bytes;
@@ -194,6 +203,14 @@ int main() {
     pico_sender::s_sh.direction[0] = -1;
     pico_sender::s_sh.status[0] = TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN;
     pico_sender::Serial1.bytes.clear();
+    pico_sender::Serial1.room = 0;
+    pico_sender::sendRpmEvidence(host_millis);
+    assert(pico_sender::Serial1.bytes.empty());
+    pico_sender::Serial1.room = 1;
+    pico_sender::Serial1.refuse_write = true;
+    pico_sender::sendRpmEvidence(host_millis);
+    assert(pico_sender::Serial1.bytes.empty());
+    pico_sender::Serial1.refuse_write = false;
     pico_sender::sendRpmEvidence(host_millis);
     assert(pico_sender::Serial1.bytes.size() == sizeof(tl_rpm_evidence_t));
     tl_rpm_evidence_t evidence;
