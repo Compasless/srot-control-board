@@ -7,6 +7,7 @@
 #include "control/calibration.h"
 #include "comms/params.h"
 #include "thruster_link_proto.h"
+#include "lora_telem_proto.h"
 #include "drivers/thruster_link.h"
 SystemState g_state;
 Params g_params{};
@@ -30,6 +31,15 @@ static uint32_t micros() { return 1000000; }
 static float rpmLevel(int, int16_t, uint32_t) { return .2f; }
 static int16_t levelToDshotRaw(float) { return 1249; }
 
+static bool radioRpm() {
+    LoraTelem t{};
+    LoraSlow slow{};
+    const bool slow_slot = true;
+#include "torpedo_radio.inc"
+    assert(slow.rpm[7] == 0);
+    return (t.flags & LT_FLAG_THR_LINK) != 0;
+}
+
 static void picoOutput(bool armed, bool rpm_mode, bool beeping, bool starting, uint8_t active_mask) {
     int16_t cmd[8] = {1500,1500,1500,1500,1500,1500,1500,0};
     for (int m = 0; m < 8; ++m) { s_integ[m] = .4f; s_prev_lvl[m] = .3f; }
@@ -43,6 +53,25 @@ int main() {
     g_state.initMutexes();
     mixer::selectFrame(frames::CLASS_TORPEDO7);
     assert(mixer::activeFrameClass() == 4 && mixer::activeOutputMask() == 0x7f);
+    host_millis = 100;
+    auto& thr = g_state.thrusters;
+    thr.link_ok = true;
+    thr.pico_tlm_stamp_ms = 100;
+    for (int i = 0; i < 7; ++i) {
+        thr.esc_status[i] = TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN;
+        thr.rpm_stamp_ms[i] = 100;
+        thr.rpm[i] = -100;
+    }
+    assert(radioRpm());
+    thr.esc_status[0] = TL_ST_DIR_TRACKED;
+    assert(!radioRpm());
+    thr.esc_status[0] |= TL_ST_DIR_KNOWN;
+    host_millis = 150;
+    assert(!radioRpm());
+    host_millis = 100;
+    thr.link_ok = false;
+    assert(!radioRpm());
+    thr.link_ok = true;
     float u[8], w[6];
     for (int axis = 0; axis < 6; ++axis) for (float sign : {-1.f, 1.f}) {
         float demand[6]{}; demand[axis] = .5f * sign;

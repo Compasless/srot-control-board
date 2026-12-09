@@ -80,6 +80,9 @@ for name, modules in cases.items():
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/(name + (".exe" if sys.platform == "win32" else ""))
         if name == 'torpedo7':
+            source = (root/'src/tasks/task_lora_sd.cpp').read_text()
+            start = source.index('    if (slow_slot) {\n        StateLock lock(g_state.mtx_thrusters')
+            (Path(d)/'torpedo_radio.inc').write_text(source[start:source.index('    t.boot_id', start)])
             source = (root/'src/pico/main.cpp').read_text()
             start = source.index('    // ---- decide the raw DShot 3D value per channel')
             (Path(d)/'torpedo_pico.inc').write_text(source[start:source.index('    // ---- output + telemetry', start)])

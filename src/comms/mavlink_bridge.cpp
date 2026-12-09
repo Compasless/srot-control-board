@@ -5,6 +5,7 @@
 #include "comms/mavlink_bridge.h"
 #include "config.h"
 #include <atomic>
+#include <math.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
@@ -48,6 +49,7 @@ private:
 static LoRaRing<16384> s_bulk;
 static LoRaRing<1024> s_priority;
 static LoRaRing<768> s_acks;
+static uint8_t s_priority_streak = 0;
 static std::atomic<bool> s_lora_tap{false};
 static SemaphoreHandle_t ringMutex() {
     static SemaphoreHandle_t m = xSemaphoreCreateMutex();
@@ -65,7 +67,17 @@ static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t 
             static constexpr char move_cap_name[10] = "MOVE_CAP";
             bool capability = memcmp(named.name, move_cap_name, sizeof(named.name)) == 0;
             static constexpr char pilot_source_name[10] = "PILOT_SRC";
-            capability |= memcmp(named.name, pilot_source_name, sizeof(named.name)) == 0;
+            if (memcmp(named.name, pilot_source_name, sizeof(named.name)) == 0) {
+                static uint32_t last_ms = 0;
+                static float last_source = -1.0f;
+                const bool unchanged = named.value == last_source ||
+                    (isnan(named.value) && isnan(last_source));
+                // Reserve radio capacity for replies while ownership changes remain immediate.
+                if (unchanged && millis() - last_ms < 1000u) break;
+                last_ms = millis();
+                last_source = named.value;
+                capability = true;
+            }
             static constexpr char frame_name[10] = "FRAME_ACT";
             if (memcmp(named.name, frame_name, sizeof(named.name)) == 0) {
                 static uint32_t last_ms = 0;
@@ -105,15 +117,23 @@ void loraTapEnable(bool on) {
     if (s_lora_tap == on) return;
     xSemaphoreTake(ringMutex(), portMAX_DELAY);
     s_lora_tap = on;
-    if (!on) { s_bulk.clear(); s_priority.clear(); s_acks.clear(); }
+    if (!on) { s_bulk.clear(); s_priority.clear(); s_acks.clear(); s_priority_streak = 0; }
     xSemaphoreGive(ringMutex());
 }
 
 uint16_t loraTapPop(uint8_t* buf, uint16_t cap) {
     xSemaphoreTake(ringMutex(), portMAX_DELAY);
     uint16_t len = s_acks.pop(buf, cap);
-    if (!len) len = s_priority.pop(buf, cap);
-    if (!len) len = s_bulk.pop(buf, cap);
+    // ACKs always win. Give bulk a turn after three priority frames to prevent starvation.
+    if (!len && s_priority_streak >= 3) {
+        len = s_bulk.pop(buf, cap);
+        if (len) s_priority_streak = 0;
+    }
+    if (!len) {
+        len = s_priority.pop(buf, cap);
+        if (len && s_priority_streak < 3) ++s_priority_streak;
+    }
+    if (!len) { len = s_bulk.pop(buf, cap); s_priority_streak = 0; }
     xSemaphoreGive(ringMutex());
     return len;
 }

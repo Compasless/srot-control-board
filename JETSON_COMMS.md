@@ -99,6 +99,18 @@ Aged/unowned input reports NaN. A missed control snapshot suppresses the report.
 It uses the existing named-value stream interval, including parameter downloads,
 and the LoRa control-reply relay. At the default 2 Hz it adds about 60 bytes/s to
 the direct link before radio framing. Its numeric value is an exact uint16.
+The LoRa tap limits unchanged ownership reports to 1 Hz and forwards changes
+immediately, including loss of ownership. Bondor permits a two-second age for
+the displayed radio identity while independently requiring fresh radio beacons.
+ACKs retain highest priority. After three priority frames the relay admits one
+queued parameter or active-frame reply, preventing starvation under continuous
+capability traffic. This is coordinated with srot-ground-station. Packet layouts
+and existing parameter tuning survive.
+Compact radio RPM is emitted as signed ESC_STATUS only while the paired Pico
+telemetry and every active output's direction-qualified RPM remain fresh.
+Inactive outputs encode zero. Unknown or stale active RPM withdraws the whole
+compact RPM report. The ground bridge reports unknown KILL when fresh power-board
+voltage is absent, matching the direct link's unknown-state semantics.
 A consumer must validate integrality/range, original board timestamp and local
 receive freshness. Relay arrival supplies no new pilot measurement. An absent
 field means ownership reporting is unavailable. The operator display labels it

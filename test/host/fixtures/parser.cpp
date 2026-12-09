@@ -45,5 +45,49 @@ int main() {
     assert(mav::rxDiagnostics().drop_rate_comm>9900);
     host_millis=5000;
     assert(mav::rxDiagnostics().drop_rate_comm==0);
+    mav::loraTapEnable(true);
+    mavlink_message_t reply;
+    char parameter[16] = "FRAME_CLASS";
+    mavlink_msg_param_value_pack(1,1,&reply,parameter,4,MAV_PARAM_TYPE_REAL32,241,0);
+    mav::tx(reply);
+    for (unsigned i=0;i<8;++i) {
+        char text[50] = "priority status";
+        mavlink_msg_statustext_pack(1,1,&reply,6,text,0,0);
+        mav::tx(reply);
+    }
+    mavlink_msg_command_ack_pack(1,1,&reply,400,MAV_RESULT_ACCEPTED,0,0,255,190);
+    mav::tx(reply);
+    uint8_t wire[MAVLINK_MAX_PACKET_LEN];
+    auto pop = [&]() {
+        const auto length=mav::loraTapPop(wire,sizeof(wire));
+        mavlink_message_t result{};
+        mavlink_status_t status{};
+        bool decoded=false;
+        for (unsigned i=0;i<length;++i)
+            decoded |= mavlink_parse_char(MAVLINK_COMM_1,wire[i],&result,&status);
+        assert(decoded);
+        return result.msgid;
+    };
+    assert(pop()==MAVLINK_MSG_ID_COMMAND_ACK);
+    bool parameter_received=false;
+    for (unsigned i=0;i<4;++i) parameter_received |= pop()==MAVLINK_MSG_ID_PARAM_VALUE;
+    assert(parameter_received);
+    mav::loraTapEnable(false);
+    mav::loraTapEnable(true);
+    char pilot[10] = "PILOT_SRC";
+    auto pilotSample = [&](float value) {
+        mavlink_msg_named_value_float_pack(1,1,&reply,host_millis,pilot,value);
+        mav::tx(reply);
+    };
+    pilotSample(NAN);
+    assert(pop()==MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);
+    host_millis+=500;
+    pilotSample(NAN);
+    assert(mav::loraTapPop(wire,sizeof(wire))==0);
+    pilotSample(65470);
+    assert(pop()==MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);
+    host_millis+=1000;
+    pilotSample(65470);
+    assert(pop()==MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);
     puts("parser: CRC failure, final-byte visibility, no double count, mixed peers, idle window, saturation");
 }

@@ -12,6 +12,7 @@
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_stream.h"      // queueStatusText — thruster-pack link notices
 #include "comms/mav_commands.h"
+#include "control/mixer.h"
 #include "drivers/lora_mission.h"
 #include "drivers/sd_log.h"
 #include "drivers/espnow_link.h"
@@ -144,8 +145,20 @@ static bool beacon(uint16_t sequence, uint32_t boot_id, uint32_t deadline) {
     if (slow_slot) {
         StateLock lock(g_state.mtx_thrusters, 0);
         if (lock.ok()) {
-            for (int i = 0; i < 8 && i < NUM_THRUSTERS; ++i) slow.rpm[i] = g_state.thrusters.rpm[i];
-            if (g_state.thrusters.link_ok) t.flags |= LT_FLAG_THR_LINK;
+            const auto& thr = g_state.thrusters;
+            const uint32_t now = millis();
+            const uint8_t active = mixer::activeOutputMask();
+            bool rpm_valid = thr.link_ok && thr.pico_tlm_stamp_ms &&
+                             now - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS;
+            for (int i = 0; i < 8 && i < NUM_THRUSTERS; ++i) {
+                if (!(active & (1u << i))) continue;
+                slow.rpm[i] = thr.rpm[i];
+                const uint8_t known = TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN;
+                rpm_valid &= (thr.esc_status[i] & known) == known &&
+                             thr.rpm_stamp_ms[i] && now - thr.rpm_stamp_ms[i] < 50;
+            }
+            // The bridge encodes signed ESC_STATUS, so stale or unknown signs must withdraw it.
+            if (rpm_valid) t.flags |= LT_FLAG_THR_LINK;
         }
     }
 
