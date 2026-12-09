@@ -872,7 +872,9 @@
 // Paired with mongla_ws #619's native ARC revision gate. See COMPANION_COMMS.md.
 // Rev 17 stores PID integral effort in output units and honors zero IMAX.
 // Positive Ki changes retain effort. Existing tuning requires wet requalification.
-#define SROT_FW_BEHAVIOUR_REV   17
+// Rev 18 identifies the propulsion pack in SYS_STATUS and battery functions.
+// Both Bar30 profiles now advance conversions/recovery across sensor ticks.
+#define SROT_FW_BEHAVIOUR_REV   18
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

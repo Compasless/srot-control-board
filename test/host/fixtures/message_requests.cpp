@@ -65,6 +65,45 @@ int main() {
     mavlink_sys_status_t link_health;
     mavlink_msg_sys_status_decode(&sent.back(), &link_health);
     assert(link_health.drop_rate_comm==1250 && link_health.errors_comm==7);
+    g_state.sensors.pm1_present = g_state.sensors.pm2_present = true;
+    g_state.sensors.pm1_voltage = 12;
+    g_state.sensors.pm2_voltage = 16;
+    g_state.sensors.aux_valid = true;
+    g_state.sensors.aux_stamp_ms = host_millis;
+    assert(command(MAVLINK_MSG_ID_SYS_STATUS) == MAV_RESULT_ACCEPTED);
+    mavlink_msg_sys_status_decode(&sent.back(), &link_health);
+    assert(link_health.voltage_battery == 16000 && link_health.current_battery == -1);
+    g_state.sensors.pm2_present = false;
+    assert(command(MAVLINK_MSG_ID_SYS_STATUS) == MAV_RESULT_ACCEPTED);
+    mavlink_msg_sys_status_decode(&sent.back(), &link_health);
+    assert(link_health.voltage_battery == UINT16_MAX);
+    for (float bad : {NAN, INFINITY, -1.0f, 70.0f}) {
+        g_state.sensors.pm2_present = true;
+        g_state.sensors.pm2_voltage = bad;
+        assert(command(MAVLINK_MSG_ID_SYS_STATUS) == MAV_RESULT_ACCEPTED);
+        mavlink_msg_sys_status_decode(&sent.back(), &link_health);
+        assert(link_health.voltage_battery == UINT16_MAX);
+    }
+    for (uint8_t id : {0, 1}) {
+        mav_stream::sendBattery(id, id == 0 ? 12 : 16, id == 0 ? 1.5f : 0);
+        mavlink_battery_status_t battery;
+        mavlink_msg_battery_status_decode(&sent.back(), &battery);
+        assert(battery.id == id && battery.voltages[0] == (id == 0 ? 12000 : 16000));
+        assert(battery.battery_function == (id == 0 ? MAV_BATTERY_FUNCTION_AVIONICS
+                                                   : MAV_BATTERY_FUNCTION_PROPULSION));
+        assert(battery.current_battery == (id == 0 ? 150 : -1));
+    }
+    for (float bad : {NAN, INFINITY, -1.0f, 70.0f}) {
+        mav_stream::sendBattery(0, bad, INFINITY);
+        mavlink_battery_status_t battery;
+        mavlink_msg_battery_status_decode(&sent.back(), &battery);
+        assert(battery.voltages[0] == UINT16_MAX && battery.current_battery == -1);
+    }
+    g_state.sensors.pm2_voltage = 16;
+    g_state.sensors.aux_stamp_ms = host_millis - ESPNOW_STALE_MS;
+    assert(command(MAVLINK_MSG_ID_SYS_STATUS) == MAV_RESULT_ACCEPTED);
+    mavlink_msg_sys_status_decode(&sent.back(), &link_health);
+    assert(link_health.voltage_battery == UINT16_MAX);
     sent.clear();
     assert(command(MAVLINK_MSG_ID_AUTOPILOT_VERSION) == MAV_RESULT_ACCEPTED);
     mavlink_autopilot_version_t version;

@@ -2,7 +2,7 @@
 
 See the [companion communications reference](COMPANION_COMMS.md).
 
-Hengla reports behaviour revision 17. The paired Mongla `move_arc` entry point in
+Hengla reports behaviour revision 18. The paired Mongla `move_arc` entry point in
 `mongla_ws` PR #619 requires that revision, including the signed ARC selector fix.
 Its firmware mirror and source pin advance with this integration.
 
@@ -98,7 +98,8 @@ and failed motor-calibration completion clears its override before reporting the
 terminal result. Abort retains the independent output-clear retry. Core-1
 calibration lock attempts use a 2 ms budget. Parameter values and tuning units
 retain their current meanings.
-# PID integral limit units
+
+## PID integral limit units
 
 Behaviour revision 17 identifies the corrected PID integral units.
 Rate `ATC_RAT_*_IMAX` now bounds integral effort in normalized torque units.
@@ -108,7 +109,8 @@ Stored parameter values and protocol IDs survive the upgrade. Earlier firmware
 limited raw error-time, giving a ceiling of Ki times IMAX, so existing tunes need
 wet requalification. Bondor labels the corrected units. Mongla commissioning
 must record this firmware change alongside its gain snapshot.
-# Pressure scheduling update
+
+## Pressure scheduling update
 
 Standard and high-resolution firmware now advance Bar30 conversions and runtime
 PROM recovery across sensor ticks. Standard OSR 256 retains 20 Hz sampling.
@@ -116,3 +118,14 @@ Pressure/depth units and stale-data admission are unchanged. The sensor task
 reuses the accepted sample when auto-zero commits, avoiding a second conversion.
 The original pressure-lockup finding is tracked in control-board issue #60.
 Installed shared-bus timing and paired IMU-gap traces remain acceptance work.
+
+## Battery identity in revision 18
+
+`BATTERY_STATUS` id 0 identifies the avionics pack and id 1 the propulsion pack.
+Their function fields now carry AVIONICS and PROPULSION respectively.
+`SYS_STATUS.voltage_battery` summarizes the fresh propulsion pack, with 65535
+for unavailable voltage and unknown current. Bondor consumes explicit pack IDs
+and supports the earlier electronics summary for identified legacy firmware.
+The LoRa bridge emits explicit pack IDs before its propulsion summary, with
+unknown sentinels when a pack is unavailable. LoRa packet fields retain their
+existing units and layout. Update the bridge and desktop together.

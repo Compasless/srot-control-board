@@ -86,7 +86,9 @@ static void snapshot(Snap& s) {
             s.mx = x.mag.x; s.my = x.mag.y; s.mz = x.mag.z;
             s.depth = x.depth_m; s.pressure = x.pressure_mbar; s.wtemp = x.water_temp_c;
             s.pm1 = x.pm1_voltage; s.pm2 = x.pm2_voltage; s.curr = x.curr_a;
-            s.pm1_present = x.pm1_present; s.pm2_present = x.pm2_present;
+            s.pm1_present = x.pm1_present;
+            s.pm2_present = x.pm2_present && x.aux_valid && x.aux_stamp_ms &&
+                            millis() - x.aux_stamp_ms < ESPNOW_STALE_MS;
             s.leak = x.leak; s.kill = x.kill_switch;
             s.kill_fault = x.aux_valid ? (x.kill_encoder_fault ? 1.0f : 0.0f) : NAN;
             s.mag_acc = x.cal_mag;
@@ -412,12 +414,15 @@ static bool sendVfrHud(const Snap& s) {
 static void sendBattery(uint8_t id, float volts, float amps) {
     mavlink_message_t m;
     uint16_t voltages[10];
-    voltages[0] = (uint16_t)(volts * 1000.0f);
+    voltages[0] = isfinite(volts) && volts > 0 && volts < 65.535f
+                   ? (uint16_t)(volts * 1000.0f) : UINT16_MAX;
     for (int i = 1; i < 10; ++i) voltages[i] = UINT16_MAX;
     uint16_t voltages_ext[4] = {0, 0, 0, 0};
-    int16_t curr_ca = (amps > 0.001f) ? (int16_t)(amps * 100.0f) : -1;   // cA, -1 = unknown
+    int16_t curr_ca = isfinite(amps) && amps > 0.001f && amps < 327.68f
+                       ? (int16_t)(amps * 100.0f) : -1; // cA, -1 = unknown
     mavlink_msg_battery_status_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-        id, MAV_BATTERY_FUNCTION_ALL, MAV_BATTERY_TYPE_UNKNOWN, INT16_MAX,
+        id, id == 0 ? MAV_BATTERY_FUNCTION_AVIONICS : MAV_BATTERY_FUNCTION_PROPULSION,
+        MAV_BATTERY_TYPE_UNKNOWN, INT16_MAX,
         voltages, curr_ca, -1, -1, -1, 0, MAV_BATTERY_CHARGE_STATE_UNDEFINED,
         voltages_ext, 0, 0);
     mav::tx(m);
@@ -445,8 +450,9 @@ static bool sendSysStatus(const Snap& s) {
         health &= ~(uint32_t)(MAV_SYS_STATUS_SENSOR_ABSOLUTE_PRESSURE |
                               MAV_SYS_STATUS_SENSOR_Z_ALTITUDE_CONTROL);
     }
-    // Only report a battery voltage when PM1 is actually present.
-    uint16_t vbat = s.pm1_present ? (uint16_t)(s.pm1 * 1000.0f) : UINT16_MAX;
+    // The summary battery is the propulsion pack watched by the battery failsafe.
+    uint16_t vbat = s.pm2_present && isfinite(s.pm2) && s.pm2 > 0 && s.pm2 < 65.535f
+                    ? (uint16_t)(s.pm2 * 1000.0f) : UINT16_MAX;
     // LEAK on the EXTENDED sensor-health bitfield. It was carried only as a
     // NAMED_VALUE_FLOAT, multiplexed with MV_STATE/WTEMP/GAIN -- and pymavlink caches exactly
     // one message per msgid, so whichever arrived last won and leak DETECTION on the companion

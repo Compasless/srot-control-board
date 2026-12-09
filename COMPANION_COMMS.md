@@ -484,6 +484,13 @@ Depth's integral heave ceiling is 1.0. Parameter values survive upgrade, so
 existing tunes need wet requalification after the old Ki-times-IMAX ceiling is
 removed. See PARAMETERS.md for compatibility and retained-ceiling settings.
 
+Behaviour revision 18 adds explicit battery functions, AVIONICS for id 0 and
+PROPULSION for id 1. `SYS_STATUS.voltage_battery` reports fresh propulsion voltage
+or UINT16_MAX when unavailable. Its current remains unknown. Consume explicit
+BATTERY_STATUS IDs when displaying separate packs. The paired ground bridge
+reports both IDs before its propulsion summary and sends unknown pack sentinels
+when unavailable. Its LoRa packet units and layout retain their definitions.
+
 A tumble / leak / over-angle safety abort disarms and ends the stream.
 
 ```python

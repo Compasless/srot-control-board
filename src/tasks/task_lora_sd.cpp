@@ -127,7 +127,11 @@ static bool beacon(uint16_t sequence, uint32_t boot_id, uint32_t deadline) {
             if (fresh) t.flags |= LT_FLAG_DEPTH_VALID;
             if (slow_slot) {
                 slow.batt_mv = static_cast<uint16_t>(x.pm1_voltage * 1000.0f);
-                slow.aux_mv = x.pm2_present ? static_cast<uint16_t>(x.pm2_voltage * 1000.0f) : 0;
+                const bool aux_fresh = x.aux_valid && x.aux_stamp_ms &&
+                                       millis() - x.aux_stamp_ms < ESPNOW_STALE_MS;
+                slow.aux_mv = x.pm2_present && aux_fresh && isfinite(x.pm2_voltage) &&
+                              x.pm2_voltage > 0 && x.pm2_voltage < 65.535f
+                                ? static_cast<uint16_t>(x.pm2_voltage * 1000.0f) : 0;
                 slow.curr_ca = static_cast<int16_t>(x.curr_a * 100.0f);
                 if (fresh && x.water_temp_c > -127.0f && x.water_temp_c < 127.0f) {
                     slow.wtemp_c = static_cast<int8_t>(x.water_temp_c);
