@@ -1188,9 +1188,10 @@ static void sendPicoBuildIdentity(uint32_t now) {
         StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
         if (lk.ok()) {
             const auto& thr = g_state.thrusters;
+            const uint32_t snapshot_ms = millis();
             if (thr.link_ok && thr.pico_tlm_stamp_ms &&
-                now - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS &&
-                thr.pico_identity_stamp_ms && now - thr.pico_identity_stamp_ms < TL_ID_TIMEOUT_MS) {
+                snapshot_ms - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS &&
+                thr.pico_identity_stamp_ms && snapshot_ms - thr.pico_identity_stamp_ms < TL_ID_TIMEOUT_MS) {
                 identity = thr.pico_identity;
                 stamp_ms = thr.pico_identity_stamp_ms;
             }

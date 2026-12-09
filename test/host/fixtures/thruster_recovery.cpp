@@ -49,6 +49,14 @@ static const float g_rpm_min_target = 30, g_rpm_idle = 900;
 static uint32_t micros() { return host_millis * 1000; }
 static float rpmLevel(int, int16_t, uint32_t) { ++pi_updates; return .2f; }
 static int16_t levelToDshotRaw(float) { return 1249; }
+static bool picoLinkAge(uint32_t stamp, uint32_t current) {
+    uint32_t s_last_cmd_ms = stamp;
+    const uint32_t LINK_TIMEOUT_MS = 500;
+    // A command can arrive on core 1 immediately after core 0 samples its clock.
+    const auto millis = [&]() { s_last_cmd_ms = current + 1; return current; };
+#include "pico_link_age.inc"
+    return link_ok;
+}
 static void picoOutputs(bool armed, bool rpm_mode, uint32_t now, int16_t emitted[8], bool beeping = false) {
     host_millis = now;
     int16_t cmd[8] = {1500, 500, 1500, 500, 1500, 500, 1500, 500};
@@ -77,6 +85,10 @@ static void recoveryNeutral(ThrusterRecovery::Output recovery_output, bool armed
 
 int main() {
     g_state.initMutexes();
+    assert(picoLinkAge(1000, 1000));
+    assert(!picoLinkAge(1000, 1500));
+    assert(!picoLinkAge(0, 1000));
+    assert(picoLinkAge(UINT32_MAX - 10, 10));
     using Output = ThrusterRecovery::Output;
     g_params.mot_spin_arm = .8f;
     recoveryNeutral(Output::NEUTRAL, true);

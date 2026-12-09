@@ -298,8 +298,10 @@ void loop() {
     }
     mutex_exit(&s_mtx);
 
+    // Snapshot the other core's stamp before sampling its age.
+    const uint32_t last_cmd_ms = s_last_cmd_ms;
     uint32_t now = millis();
-    bool link_ok  = (now - s_last_cmd_ms) < LINK_TIMEOUT_MS && s_last_cmd_ms != 0;
+    bool link_ok  = (now - last_cmd_ms) < LINK_TIMEOUT_MS && last_cmd_ms != 0;
     bool estop    = (digitalRead(PIN_ESTOP) == HIGH) || (flags & TL_FLAG_ESTOP);
     bool armed    = (flags & TL_FLAG_ARMED) && link_ok && !estop;
     bool rpm_mode = (flags & TL_FLAG_MODE_RPM);
@@ -548,8 +550,9 @@ static void updateStatusLed() {
     mutex_enter_blocking(&s_mtx);
     flags = s_sh.flags; fault = s_sh.fault_mask;
     mutex_exit(&s_mtx);
+    const uint32_t last_cmd_ms = s_last_cmd_ms;
     uint32_t now = millis();
-    bool link_ok = (now - s_last_cmd_ms) < LINK_TIMEOUT_MS && s_last_cmd_ms != 0;
+    bool link_ok = (now - last_cmd_ms) < LINK_TIMEOUT_MS && last_cmd_ms != 0;
     bool armed   = (flags & TL_FLAG_ARMED);
 
     bool on;

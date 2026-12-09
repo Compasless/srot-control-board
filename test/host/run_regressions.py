@@ -95,6 +95,8 @@ for name, modules in cases.items():
             (Path(d)/'pico_link_notice.inc').write_text(source[start:end])
         if name == 'thruster_recovery':
             source = (root/'src/pico/main.cpp').read_text()
+            start = source.index('    const uint32_t last_cmd_ms = s_last_cmd_ms;', source.index('void loop()'))
+            (Path(d)/'pico_link_age.inc').write_text(source[start:source.index('    bool estop', start)])
             start = source.index('    static ThrusterStartupNeutral startup_neutral;')
             (Path(d)/'pico_startup.inc').write_text(source[start:source.index('    int16_t rpm[TL_NUM_THRUSTERS];', start)])
             start = source.index('    // ---- decide the raw DShot 3D value per channel')
@@ -152,6 +154,8 @@ for name, modules in cases.items():
             start=source.index('bool poll(')
             invalidate=source[source.index('static void invalidateRpmEvidence('):source.index('void begin()')]
             (Path(d)/'rpm_poll.inc').write_text(invalidate+source[start:source.index('// "SILENT"',start)])
+            start=source.index('void resyncRx(')
+            (Path(d)/'rpm_resync.inc').write_text(source[start:source.index('uint32_t flapCount()',start)])
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static void sendBuildIdentity(')
             (Path(d)/'pico_identity_send.inc').write_text(source[start:source.index('static void sendRpmEvidence(',start)])

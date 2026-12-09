@@ -19,10 +19,18 @@ static uint64_t s_rpm_evidence_stamp_us = 0;
 static uint16_t s_rpm_evidence_epoch = 1;
 static struct {
     std::deque<uint8_t> bytes;
+    bool refill = false;
     int available() const { return static_cast<int>(bytes.size()); }
     int read() { const auto value=bytes.front(); bytes.pop_front(); return value; }
+    size_t read(uint8_t* destination, size_t capacity) {
+        const size_t count = min(capacity, bytes.size());
+        for (size_t i = 0; i < count; ++i) { destination[i] = bytes.front(); bytes.pop_front(); }
+        if (refill) for (size_t i = 0; i < count; ++i) bytes.push_back(0);
+        return count;
+    }
 } s_uart;
 #include "rpm_poll.inc"
+#include "rpm_resync.inc"
 }
 
 static const uint32_t __pico_build_note[] = {4,20,3,0x00554E47,1,2,3,4,5};
@@ -131,6 +139,10 @@ int main() {
     assert(named.size() == 12 && named[0].name == "PIC_SCHEMA" && named[0].value == 1);
     for (const auto& item : named) assert(item.stamp == 1000);
     assert(named[4].name == "PIC_B0" && named[4].value == 1);
+    named.clear();
+    // The MAV task's cycle timestamp can precede the output task's fresh snapshot.
+    sendPicoBuildIdentity(host_millis - 1);
+    assert(named.size() == 12 && named[0].value == 1);
     named.clear();
     g_state.mtx_thrusters->fail_next = 1;
     sendPicoBuildIdentity(host_millis);
@@ -277,5 +289,21 @@ int main() {
     held.uptime_ms = 10;
     receive(held); assert(thruster_link::poll(rpm, st, fault));
     assert(thruster_link::s_pico_reset_seq == reset_before + 1);
+    // Large bursts retain partial frame parsing across bounded receive batches.
+    thruster_link::s_uart.bytes.clear();
+    for (unsigned i = 0; i < 100; ++i) receive(held);
+    const size_t queued = thruster_link::s_uart.bytes.size();
+    assert(thruster_link::poll(rpm, st, fault));
+    assert(queued - thruster_link::s_uart.bytes.size() == 256);
+    while (!thruster_link::s_uart.bytes.empty()) thruster_link::poll(rpm, st, fault);
+    assert(thruster_link::s_rx_idx == 0);
+    thruster_link::s_uart.bytes.resize(1024);
+    thruster_link::s_uart.refill = true;
+    thruster_link::resyncRx();
+    assert(thruster_link::s_uart.bytes.size() == 1024);
+    assert(thruster_link::s_rx_idx == 0);
+    thruster_link::s_uart.refill = false;
+    thruster_link::resyncRx();
+    assert(thruster_link::s_uart.bytes.empty());
     puts("RPM freshness: burst updates, held data, direction gates, CRC refusal, early reboot and uptime rollover PASS");
 }

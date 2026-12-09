@@ -5,7 +5,7 @@
 //  Sends the 8 DShot values the control loop already computes to the Pico over
 //  UART2 (request), and parses the Pico's telemetry reply (per-thruster RPM +
 //  status). Framing/CRC per shared/thruster_link_proto.h. Non-blocking: send is
-//  a fixed-size UART write; telemetry is drained each cycle.
+//  a fixed-size UART write; telemetry is read in bounded batches each cycle.
 // =============================================================================
 
 #include <Arduino.h>
@@ -30,7 +30,7 @@ void sendConfig(float kp, float ki, float ff_a, float idle_rpm, float max_rpm,
                 float filt, float slew, uint8_t loop_mode, uint8_t dshot_bidir,
                 float spin_min, float min_target_rpm);
 
-// Drain + parse any telemetry frames. Fills rpm[8]/status[8]/fault; returns true
+// Read + parse up to 256 queued bytes. Fills rpm[8]/status[8]/fault; returns true
 // if a fresh, CRC-valid frame arrived this call (updates the link-alive clock).
 bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fault);
 

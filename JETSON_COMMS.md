@@ -180,3 +180,23 @@ Installed scheduling and interruption bounds remain to be measured. A refused
 write retains its timer for retry. Host boundaries
 model this Boolean API and refused-write behavior. The initial installed check
 exposed the earlier capacity assumption through missing PIC_SCHEMA.
+
+The installed full RPM-evidence stream exposed an unbounded ESP32 UART drain.
+The receiver now reads at most 256 bytes per output-task cycle in one nonblocking
+batch, preserving partial frames across cycles. Link resynchronization discards
+only the queued byte count observed on entry. Continuous incoming traffic cannot
+extend either operation indefinitely. Identity publication checks freshness
+against a clock sampled with the protected telemetry snapshot, avoiding unsigned
+age underflow when the output task publishes after the MAV task's cycle begins.
+The original Pico flash restored return telemetry on the same wiring. The bounded
+receiver restored bidirectional communication with the updated Pico and its full
+evidence stream. Pico command freshness also snapshots the cross-core receive
+stamp before reading the clock. A concurrent new command previously produced an
+unsigned age underflow, a false link loss and an unnecessary SURFACE recovery.
+
+The output-isolated installed check retained normal arming checks and neutral
+pilot commands. MANUAL stayed armed for about 22 seconds after companion
+heartbeats stopped, exceeding the five-second companion-loss window. A subsequent
+Hall power-cut report inhibited output and triggered recovery. The test then
+disarmed immediately. Every identity sample was valid throughout this check.
+This check leaves loaded propulsion and physical fault-recovery qualification open.

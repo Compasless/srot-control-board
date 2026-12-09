@@ -83,8 +83,11 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
         invalidateRpmEvidence();
     }
 
-    while (s_uart.available()) {
-        uint8_t b = (uint8_t)s_uart.read();
+    // One nonblocking batch bounds work and amortizes the UART driver's locks.
+    uint8_t received[256];
+    const size_t received_size = s_uart.read(received, sizeof(received));
+    for (size_t index = 0; index < received_size; ++index) {
+        const uint8_t b = received[index];
         s_last_byte_ms = millis();                        // any byte = the Pico is alive
         if (s_rx_idx == 0)      { if (b == TL_MAGIC_TLM_0) buf[s_rx_idx++] = b; }
         else if (s_rx_idx == 1) {
@@ -182,7 +185,18 @@ bool rpmEvidence(tl_rpm_evidence_t& frame, uint64_t& stamp_us, uint16_t& epoch) 
 bool bytesRecent() { return (millis() - s_last_byte_ms) <= 150; }
 
 // Flush stale/partial RX and reset framing so re-lock after a gap is clean (no buffered junk).
-void resyncRx() { while (s_uart.available()) s_uart.read(); s_rx_idx = 0; invalidateRpmEvidence(); }
+void resyncRx() {
+    // Discard only the queued snapshot so a live sender cannot prolong recovery.
+    int remaining = s_uart.available();
+    uint8_t discarded[256];
+    while (remaining > 0) {
+        const size_t count = s_uart.read(discarded, min((size_t)remaining, sizeof(discarded)));
+        if (!count) break;
+        remaining -= count;
+    }
+    s_rx_idx = 0;
+    invalidateRpmEvidence();
+}
 
 uint32_t flapCount() { return ++s_flap_count; }   // call once per drop; returns new count
 uint32_t picoUptime() { return s_pico_uptime; }   // last Pico uptime_ms reported
