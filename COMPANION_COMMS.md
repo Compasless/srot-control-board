@@ -174,6 +174,13 @@ sign verification on the final installed frame before a water mission.
 
 ---
 
+`FRAME_ACT` is a periodic `NAMED_VALUE_FLOAT` in the named-value stream. It
+reports the allocator actually active since boot, including 0 for the legacy
+matrix. `FRAME_CLASS` is the stored request, which takes effect at reboot only
+when that firmware includes the geometric selector. Mongla must use fresh
+`FRAME_ACT` when checking the active geometry. Existing tuning survives and
+this telemetry addition does not change allocator selection.
+
 ## 2. Arm / disarm — `MAV_CMD_COMPONENT_ARM_DISARM` (400)
 
 `param1` = `1` arm / `0` disarm. Arming runs the pre-arm checks; a rejection comes back as a

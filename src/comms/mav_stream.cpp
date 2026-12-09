@@ -1153,6 +1153,8 @@ void update(uint32_t now) {
             // The pack fraction thrust is compensated for: 0 = compensation off (not
             // configured, or no thruster-pack voltage has arrived), else V/V_max.
             sendNamed(now, "BAT_COMP", mixer::batteryScale());
+            // Late companions need the active allocator, including legacy class 0.
+            sendNamed(now, "FRAME_ACT", (float)mixer::activeFrameClass());
         }
     }
     // Diagnostics: task stack high-water (words free, min ever) + free heap.
