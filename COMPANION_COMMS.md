@@ -872,3 +872,19 @@ that guarantee. The Mongla companion's order admission is a separate boundary.
 - **New disarm paths during AUTO:** the safety monitor now fails closed on a NaN gyro or NaN depth
   (it used to pass them silently, because a comparison against NaN is false). A sensor going
   non-finite mid-move will abort and disarm rather than continue on garbage.
+
+### Correlated sensor calibration reports
+
+Sensor calibration emits sticky STATUSTEXT messages `Cal start: <run> type=<type>`
+and `Cal result: <run> <SUCCESS|FAIL|ABORT> <reason>`. Run IDs are nonzero uint32
+values, incremented for each started routine and scoped to the board boot. Types
+are 1 gyro, 2 six-face accelerometer, 3 magnetometer, 4 pressure zero and 8 level.
+Reasons are `none`, `motion`, `imu`, `pressure`, `range`, `timeout`, `cancelled`
+and `unsupported`. A changed/cancelled active request reports ABORT. New sensor
+requests are temporarily rejected until the prior start and result have been
+accepted by the transmitter. Clients must match both reports for the same run
+and fail unconfirmed if either is missing. UART acceptance does not prove receipt.
+Legacy QGC diagnostics and MAG_CAL reports are still emitted for existing clients.
+SUCCESS confirms the in-memory calibration result. Flash persistence has its
+separate save/failure reporting and requires disarm. Mongla commissioning clients
+can consume these messages without changing MAVLink command IDs or parameter units.

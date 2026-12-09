@@ -137,7 +137,7 @@ static float       s_md_peak[3] = {0, 0, 0};
 static bool        s_md_inconclusive = false;
 static bool        s_md_abort_requested = false;
 static bool        s_clear_override_pending = false;
-static bool        s_sensor_failed = false;
+static CalFailure  s_sensor_failure = CalFailure::NONE;
 
 static bool beginRoutine(CalRoutine r, uint32_t now) {
     StateLock lk(g_state.mtx_cal);
@@ -150,9 +150,17 @@ static bool beginRoutine(CalRoutine r, uint32_t now) {
         report.result = CalResult::NONE;
         report.valid_mask = 0;
         s_md_abort_requested = false;
+    } else {
+        auto& report = g_state.cal.sensor_report;
+        if (report.start_pending || report.terminal_pending) return false;
+        if (++report.run_id == 0) ++report.run_id;
+        report.routine = r;
+        report.result = CalResult::NONE;
+        report.reason = CalFailure::NONE;
+        report.start_pending = true;
     }
     s_active = r; s_start = now; s_count = 0;
-    s_sensor_failed = false;
+    s_sensor_failure = CalFailure::NONE;
     s_ax = s_ay = s_az = 0;
     for (int i = 0; i < 3; ++i) { s_min[i] = 1e9f; s_max[i] = -1e9f; }
     s_face_mask = 0; s_last_step = 0xFF; s_motor_idx = 0;
@@ -190,6 +198,11 @@ static void finish(CalResult result, Apply apply) {
                 report.terminal_pending = true;
                 for (int i=0; i<NUM_THRUSTERS; ++i) report.motor_dir[i] = g_state.cal.motor_dir[i];
                 s_md_abort_requested = false;
+            } else {
+                auto& report = g_state.cal.sensor_report;
+                report.result = result;
+                report.reason = s_sensor_failure;
+                report.terminal_pending = true;
             }
             if (g_state.cal.routine == done) g_state.cal.routine = CalRoutine::NONE;
             g_state.cal.progress = 1.0f;
@@ -211,8 +224,8 @@ static void finish(CalResult result = CalResult::SUCCESS) {
     finish(result, [](CalState&) {});
 }
 
-static void failSensorCalibration() {
-    s_sensor_failed = true;
+static void failSensorCalibration(CalFailure reason) {
+    s_sensor_failure = reason;
     finish(CalResult::FAIL);
 }
 
@@ -277,9 +290,14 @@ void update(float roll, float pitch, float yaw,
         cancelMotorDetect();
         return;
     }
-    if (req == CalRoutine::NONE) { s_active = CalRoutine::NONE; return; }
+    if (s_active != CalRoutine::NONE && req != s_active) {
+        s_sensor_failure = CalFailure::CANCELLED;
+        finish(CalResult::ABORT);
+        return;
+    }
+    if (req == CalRoutine::NONE) return;
     if (req != s_active && !beginRoutine(req, now)) return;
-    if (s_sensor_failed) { finish(CalResult::FAIL); return; }
+    if (s_sensor_failure != CalFailure::NONE) { finish(CalResult::FAIL); return; }
 
     uint32_t elapsed = now - s_start;
     // The corrected gyro must remain below 2.9 degrees/s throughout the
@@ -288,7 +306,7 @@ void update(float roll, float pitch, float yaw,
 
     switch (s_active) {
         case CalRoutine::GYRO: {
-            if (!still) { failSensorCalibration(); break; }
+            if (!still) { failSensorCalibration(imu_fresh ? CalFailure::MOTION : CalFailure::IMU); break; }
             // Accumulate raw gyro (published + prior offset) while still.
             s_ax += gx + s_gyro_off0[0];
             s_ay += gy + s_gyro_off0[1];
@@ -306,7 +324,7 @@ void update(float roll, float pitch, float yaw,
 
         case CalRoutine::BARO_ZERO: {
             if (!pressure_fresh || !isfinite(pressure_mbar) || pressure_mbar <= 0.0f) {
-                failSensorCalibration();
+                failSensorCalibration(CalFailure::PRESSURE);
                 break;
             }
             s_ax += pressure_mbar; s_count++;
@@ -325,7 +343,7 @@ void update(float roll, float pitch, float yaw,
             const float max_drift = 0.035f;  // about 2 degrees
             if (!still || !(fabsf(roll - s_level_first[0]) <= max_drift) ||
                 !(fabsf(pitch - s_level_first[1]) <= max_drift)) {
-                failSensorCalibration();
+                failSensorCalibration(imu_fresh ? CalFailure::MOTION : CalFailure::IMU);
                 break;
             }
             s_ax += roll + s_level_off0[0]; s_ay += pitch + s_level_off0[1]; s_count++;
@@ -342,12 +360,12 @@ void update(float roll, float pitch, float yaw,
         case CalRoutine::MAG: {
 #if !BNO_USE_MAG
             (void)mx; (void)my; (void)mz;
-            failSensorCalibration();
+            failSensorCalibration(CalFailure::UNSUPPORTED);
             break;
 #else
             float v[3] = { mx, my, mz };
             if (!imu_fresh || !isfinite(mx) || !isfinite(my) || !isfinite(mz)) {
-                failSensorCalibration();
+                failSensorCalibration(CalFailure::IMU);
                 break;
             }
             for (int i = 0; i < 3; ++i) { s_min[i] = min(s_min[i], v[i]); s_max[i] = max(s_max[i], v[i]); }
@@ -356,7 +374,7 @@ void update(float roll, float pitch, float yaw,
                 float rng[3], avg = 0;
                 for (int i = 0; i < 3; ++i) { rng[i] = (s_max[i] - s_min[i]) * 0.5f; avg += rng[i]; }
                 if (rng[0] < 1.0f || rng[1] < 1.0f || rng[2] < 1.0f) {
-                    failSensorCalibration();
+                    failSensorCalibration(CalFailure::RANGE);
                     break;
                 }
                 avg /= 3.0f;
@@ -373,7 +391,7 @@ void update(float roll, float pitch, float yaw,
 
         case CalRoutine::ACCEL_6PT: {
             // Abort if the GCS never drives the 6 positions (avoid hanging at N/6).
-            if (elapsed > 120000) { finish(CalResult::FAIL); break; }
+            if (elapsed > 120000) { failSensorCalibration(CalFailure::TIMEOUT); break; }
             // Capture one gravity sample each time the GCS advances the step (0..5).
             if (step != s_last_step && step < 6) {
                 s_grav6[step][0] = grav_x; s_grav6[step][1] = grav_y; s_grav6[step][2] = grav_z;

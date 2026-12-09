@@ -295,6 +295,18 @@ struct MotorDetectReport {
     int8_t motor_dir[NUM_THRUSTERS] = {1,1,1,1,1,1,1,1};
 };
 
+enum class CalFailure : uint8_t {
+    NONE = 0, MOTION, IMU, PRESSURE, RANGE, TIMEOUT, CANCELLED, UNSUPPORTED
+};
+
+struct SensorCalReport {
+    uint32_t run_id = 0;
+    CalRoutine routine = CalRoutine::NONE;
+    CalResult result = CalResult::NONE;
+    CalFailure reason = CalFailure::NONE;
+    bool start_pending = false, terminal_pending = false;
+};
+
 struct CalState {
     CalRoutine routine = CalRoutine::NONE;
     uint8_t    step = 0;          // routine-specific step index
@@ -304,6 +316,7 @@ struct CalState {
     CalRoutine last_routine = CalRoutine::NONE; // which routine produced `result`
     uint8_t    result_seq = 0;                // bumps each completion (edge for comms)
     MotorDetectReport motor_detect;
+    SensorCalReport sensor_report;
 
     // Results (applied by Task_SensorRead). Scales default to 1, dirs to +1.
     Vec3f      accel_offset{0, 0, 0}, accel_scale{1, 1, 1};

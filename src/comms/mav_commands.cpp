@@ -253,7 +253,8 @@ static uint8_t startSensorCalibration(CalRoutine routine) {
     if (gate != MAV_RESULT_ACCEPTED) return gate;
     {
         StateLock lk(g_state.mtx_cal);
-        if (!lk.ok() || g_state.cal.routine != CalRoutine::NONE)
+        if (!lk.ok() || g_state.cal.routine != CalRoutine::NONE ||
+            g_state.cal.sensor_report.start_pending || g_state.cal.sensor_report.terminal_pending)
             return MAV_RESULT_TEMPORARILY_REJECTED;
         auto& cal = g_state.cal;
         cal.routine = routine;

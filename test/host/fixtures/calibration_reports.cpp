@@ -122,6 +122,7 @@ int main() {
     assert(g_state.cal.result == CalResult::SUCCESS && g_state.cal.persist_pending);
     assert(fabsf(g_state.cal.gyro_offset.x - .02f) < 1e-6f);
 
+    updateCalReports(host_millis);
     g_state.cal.persist_pending = false;
     assert(startSensorCalibration(CalRoutine::LEVEL) == MAV_RESULT_ACCEPTED);
     step();
@@ -129,8 +130,54 @@ int main() {
     calibration::update(.06f,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis);
     assert(g_state.cal.result == CalResult::FAIL && !g_state.cal.persist_pending);
     assert(g_state.cal.level_roll_off == 0);
+    updateCalReports(host_millis);
     assert(startSensorCalibration(CalRoutine::BARO_ZERO) == MAV_RESULT_ACCEPTED);
     calibration::update(0,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis,true,false);
     assert(g_state.cal.result == CalResult::FAIL && !g_state.cal.persist_pending);
+    // A completed result cannot be overwritten while the UART is backpressured.
+    const uint32_t baro_run = g_state.cal.sensor_report.run_id;
+    assert(g_state.cal.sensor_report.start_pending && g_state.cal.sensor_report.terminal_pending);
+    assert(g_state.cal.sensor_report.reason == CalFailure::PRESSURE);
+    assert(startSensorCalibration(CalRoutine::GYRO) == MAV_RESULT_TEMPORARILY_REJECTED);
+    status.clear();
+    accept_tx = false;
+    updateCalReports(host_millis);
+    assert(status.empty());
+    assert(g_state.cal.sensor_report.start_pending && g_state.cal.sensor_report.terminal_pending);
+    accept_tx = true;
+    updateCalReports(host_millis);
+    assert(status.size() == 2);
+    assert(status[0] == "Cal start: " + std::to_string(baro_run) + " type=4");
+    assert(status[1] == "Cal result: " + std::to_string(baro_run) + " FAIL pressure");
+    assert(!g_state.cal.sensor_report.start_pending && !g_state.cal.sensor_report.terminal_pending);
+
+    // Abort between comms snapshots, retaining a nonzero identity over wrap.
+    g_state.cal.sensor_report.run_id = UINT32_MAX;
+    assert(startSensorCalibration(CalRoutine::GYRO) == MAV_RESULT_ACCEPTED);
+    step();
+    assert(g_state.cal.sensor_report.run_id == 1);
+    g_state.cal.routine = CalRoutine::NONE;
+    step();
+    assert(g_state.cal.sensor_report.result == CalResult::ABORT);
+    assert(g_state.cal.sensor_report.reason == CalFailure::CANCELLED);
+    status.clear();
+    updateCalReports(host_millis);
+    assert(status[0] == "Cal start: 1 type=1");
+    assert(status[1] == "Cal result: 1 ABORT cancelled");
+
+    // After the start is sent, a terminal-only TX failure retains the result.
+    assert(startSensorCalibration(CalRoutine::GYRO) == MAV_RESULT_ACCEPTED);
+    step();
+    updateCalReports(host_millis);
+    assert(!g_state.cal.sensor_report.start_pending);
+    step(.15f, 0, 0);
+    accept_tx = false;
+    updateCalReports(host_millis);
+    assert(g_state.cal.sensor_report.terminal_pending);
+    accept_tx = true;
+    status.clear();
+    updateCalReports(host_millis);
+    assert(status.size() == 1 && status[0] == "Cal result: 2 FAIL motion");
+    for (const auto& line : status) assert(line.size() < 50);
     puts("motor detect: sticky start/ABORT, TX backpressure, success/partial FAIL, mask and uint32 wrap");
 }

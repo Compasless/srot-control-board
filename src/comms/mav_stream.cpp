@@ -504,6 +504,40 @@ static void sendMotorDetectReport(const MotorDetectReport& report) {
     sendStatusText(MAV_SEVERITY_INFO, effective);
 }
 
+static void sendSensorCalReport(const SensorCalReport& report) {
+    if (!report.run_id) return;
+    char text[50];
+    if (report.start_pending) {
+        snprintf(text, sizeof(text), "Cal start: %lu type=%u",
+                 (unsigned long)report.run_id, (unsigned)report.routine);
+        if (!trySendStatusText(MAV_SEVERITY_INFO, text)) return;
+        StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(3));
+        if (!lk.ok() || g_state.cal.sensor_report.run_id != report.run_id) return;
+        g_state.cal.sensor_report.start_pending = false;
+    }
+    if (!report.terminal_pending) return;
+    const char* result = report.result == CalResult::SUCCESS ? "SUCCESS"
+                       : report.result == CalResult::ABORT ? "ABORT" : "FAIL";
+    const char* reason = "none";
+    switch (report.reason) {
+        case CalFailure::MOTION: reason = "motion"; break;
+        case CalFailure::IMU: reason = "imu"; break;
+        case CalFailure::PRESSURE: reason = "pressure"; break;
+        case CalFailure::RANGE: reason = "range"; break;
+        case CalFailure::TIMEOUT: reason = "timeout"; break;
+        case CalFailure::CANCELLED: reason = "cancelled"; break;
+        case CalFailure::UNSUPPORTED: reason = "unsupported"; break;
+        default: break;
+    }
+    snprintf(text, sizeof(text), "Cal result: %lu %s %s",
+             (unsigned long)report.run_id, result, reason);
+    if (!trySendStatusText(report.result == CalResult::SUCCESS ? MAV_SEVERITY_INFO
+                                                             : MAV_SEVERITY_WARNING, text)) return;
+    StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(3));
+    if (lk.ok() && g_state.cal.sensor_report.run_id == report.run_id)
+        g_state.cal.sensor_report.terminal_pending = false;
+}
+
 // Watch the calibration state and emit QGC-facing progress/result messages.
 static void updateCalReports(uint32_t now) {
     static uint8_t s_last_seq = 0;
@@ -514,6 +548,7 @@ static void updateCalReports(uint32_t now) {
     uint8_t seq = 0;
     float prog = 0, ox = 0, oy = 0, oz = 0;
     MotorDetectReport motor_detect;
+    SensorCalReport sensor_report;
     {
         StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(3));
         if (!lk.ok()) return;
@@ -524,9 +559,11 @@ static void updateCalReports(uint32_t now) {
         prog = g_state.cal.progress;
         ox = g_state.cal.mag_offset.x; oy = g_state.cal.mag_offset.y; oz = g_state.cal.mag_offset.z;
         motor_detect = g_state.cal.motor_detect;
+        sensor_report = g_state.cal.sensor_report;
     }
 
     sendMotorDetectReport(motor_detect);
+    sendSensorCalReport(sensor_report);
 
     // Live compass progress while the MAG routine runs.
     if (routine == CalRoutine::MAG && now - s_last_prog >= 200) {
