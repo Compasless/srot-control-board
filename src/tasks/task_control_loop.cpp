@@ -56,6 +56,7 @@ struct LoopIn {
                                // so a cold boot (BNO needs seconds) is not reported as a
                                // failure -- it is not lost until it has first been found.
     float      grav_x, grav_y, grav_z, mx, my, mz, pressure;
+    uint32_t   gravity_stamp_ms, mag_stamp_ms;
     bool       kill;
     bool       kill_valid;
     uint32_t   kill_stamp_ms;
@@ -160,6 +161,8 @@ static void readInputs(LoopIn& in) {
             in.imu_ever_valid = s.imu_ever_valid;
             in.grav_x = s.gravity.x; in.grav_y = s.gravity.y; in.grav_z = s.gravity.z;
             in.mx = s.mag.x; in.my = s.mag.y; in.mz = s.mag.z;
+            in.gravity_stamp_ms = s.imu_gravity_stamp_ms;
+            in.mag_stamp_ms = s.imu_mag_stamp_ms;
             in.pressure = s.pressure_mbar;
             in.leak = s.leak; in.pm1 = s.pm1_voltage;
             // Thruster pack: only trust it while the ESP-NOW link is genuinely fresh —
@@ -433,7 +436,9 @@ void Task_ControlLoop(void* pv) {
         calibration::update(in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz,
                             in.grav_x, in.grav_y, in.grav_z, in.mx, in.my, in.mz,
                             in.pressure, millis(), in.imu_ok,
-                            in.depth_ok && millis() - in.depth_stamp_ms <= 250);
+                            in.depth_ok && millis() - in.depth_stamp_ms <= 250,
+                            in.gravity_stamp_ms && millis() - in.gravity_stamp_ms < IMU_STALE_MS,
+                            in.mag_stamp_ms && millis() - in.mag_stamp_ms < IMU_STALE_MS);
 
         // On the DISARMED -> ARMED edge, reset the controllers. While disarmed the PID
         // integrators, the feedforward trim (s_trim_*) and the yaw-hold latch keep

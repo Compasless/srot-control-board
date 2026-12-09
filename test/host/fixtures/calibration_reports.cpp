@@ -34,7 +34,7 @@ static void sendAccelPrompt(int) {}
 #include "sensor_calibration_admission.inc"
 static void step(float x=0,float y=0,float z=0) {
     host_millis+=20;
-    calibration::update(0,0,0,x,y,z,0,0,9.80665f,0,0,0,1013.25f,host_millis);
+    calibration::update(0,0,0,x,y,z,0,0,9.80665f,0,0,0,1013.25f,host_millis,true,true,true,true);
 }
 static void run(uint8_t valid) {
     g_state.cal.routine=CalRoutine::MOTOR_DETECT;
@@ -127,12 +127,12 @@ int main() {
     assert(startSensorCalibration(CalRoutine::LEVEL) == MAV_RESULT_ACCEPTED);
     step();
     host_millis += 20;
-    calibration::update(.06f,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis);
+    calibration::update(.06f,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis,true,true,true,true);
     assert(g_state.cal.result == CalResult::FAIL && !g_state.cal.persist_pending);
     assert(g_state.cal.level_roll_off == 0);
     updateCalReports(host_millis);
     assert(startSensorCalibration(CalRoutine::BARO_ZERO) == MAV_RESULT_ACCEPTED);
-    calibration::update(0,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis,true,false);
+    calibration::update(0,0,0,0,0,0,0,0,9.80665f,0,0,0,1013.25f,host_millis,true,false,true,true);
     assert(g_state.cal.result == CalResult::FAIL && !g_state.cal.persist_pending);
     // A completed result cannot be overwritten while the UART is backpressured.
     const uint32_t baro_run = g_state.cal.sensor_report.run_id;
@@ -179,5 +179,53 @@ int main() {
     updateCalReports(host_millis);
     assert(status.size() == 1 && status[0] == "Cal result: 2 FAIL motion");
     for (const auto& line : status) assert(line.size() < 50);
+
+    auto sample = [](float x, float y, float z, bool gravity_fresh, bool mag_fresh) {
+        host_millis += 20;
+        calibration::update(0,0,0,0,0,0,x,y,z,10,20,30,1013.25f,host_millis,
+                            true,true,gravity_fresh,mag_fresh);
+    };
+    assert(startSensorCalibration(CalRoutine::ACCEL_6PT) == MAV_RESULT_ACCEPTED);
+    g_state.cal.step = 0;
+    sample(0,0,9.80665f,false,true);
+    assert(g_state.cal.sensor_report.result == CalResult::FAIL);
+    assert(g_state.cal.sensor_report.reason == CalFailure::IMU);
+    assert(!g_state.cal.persist_pending);
+    updateCalReports(host_millis);
+
+    assert(startSensorCalibration(CalRoutine::ACCEL_6PT) == MAV_RESULT_ACCEPTED);
+    g_state.cal.step = 0;
+    sample(NAN,0,9.80665f,true,true);
+    assert(g_state.cal.sensor_report.reason == CalFailure::IMU);
+    updateCalReports(host_millis);
+#if BNO_USE_MAG
+    assert(startSensorCalibration(CalRoutine::MAG) == MAV_RESULT_ACCEPTED);
+    sample(0,0,9.80665f,true,false);
+    assert(g_state.cal.sensor_report.result == CalResult::FAIL);
+    assert(g_state.cal.sensor_report.reason == CalFailure::IMU);
+    updateCalReports(host_millis);
+#endif
+    // Six operator confirmations of one held pose cannot produce calibration.
+    assert(startSensorCalibration(CalRoutine::ACCEL_6PT) == MAV_RESULT_ACCEPTED);
+    for (int face = 0; face < 6; ++face) {
+        g_state.cal.step = face;
+        sample(0,0,9.80665f,true,true);
+    }
+    assert(g_state.cal.sensor_report.result == CalResult::FAIL);
+    assert(g_state.cal.sensor_report.reason == CalFailure::RANGE);
+    assert(!g_state.cal.persist_pending);
+    updateCalReports(host_millis);
+
+    assert(startSensorCalibration(CalRoutine::ACCEL_6PT) == MAV_RESULT_ACCEPTED);
+    const float faces[6][3] = {{9.80665f,0,0},{-9.80665f,0,0},
+        {0,9.80665f,0},{0,-9.80665f,0},{0,0,9.80665f},{0,0,-9.80665f}};
+    for (int face = 0; face < 6; ++face) {
+        g_state.cal.step = face;
+        sample(faces[face][0],faces[face][1],faces[face][2],true,true);
+    }
+    assert(g_state.cal.sensor_report.result == CalResult::SUCCESS && g_state.cal.persist_pending);
+    assert(fabsf(g_state.cal.accel_scale.x - 1) < 1e-5f);
+    assert(fabsf(g_state.cal.accel_scale.y - 1) < 1e-5f);
+    assert(fabsf(g_state.cal.accel_scale.z - 1) < 1e-5f);
     puts("motor detect: sticky start/ABORT, TX backpressure, success/partial FAIL, mask and uint32 wrap");
 }

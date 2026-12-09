@@ -43,6 +43,7 @@ void update(float roll, float pitch, float yaw,
             float gx, float gy, float gz,
             float grav_x, float grav_y, float grav_z,
             float mx, float my, float mz,
-            float pressure_mbar, uint32_t now, bool imu_fresh = true, bool pressure_fresh = true);
+            float pressure_mbar, uint32_t now, bool imu_fresh, bool pressure_fresh,
+            bool gravity_fresh, bool mag_fresh);
 
 }  // namespace calibration

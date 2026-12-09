@@ -1000,3 +1000,11 @@ receipt within the same budget. A stopped acceleration family suppresses SCALED_
 while fresh attitude and gyro can continue supplying ATTITUDE. Other consumers and
 on-wire per-family metadata still require the remaining Mongla #502 integration.
 Existing ATTITUDE/SCALED_IMU2 stream-time wire fields and parameter tuning survive.
+
+Sensor calibration uses the matching report receipt age as well. Magnetic calibration
+requires a magnetic report within 500 ms. Six-face calibration captures a requested
+face only with fresh gravity, healthy attitude/gyro, finite values and stationary
+gyro. Expiry or invalid samples finish with the existing `FAIL imu` result, and
+motion produces `FAIL motion`. Six faces with a span of 0.2 m/s² or less on any
+axis finish with `FAIL range`, preserving the previous calibration. These checks
+do not establish mounting orientation or physical sensor accuracy.

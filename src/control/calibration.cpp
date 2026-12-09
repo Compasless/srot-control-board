@@ -271,7 +271,8 @@ void update(float roll, float pitch, float yaw,
             float gx, float gy, float gz,
             float grav_x, float grav_y, float grav_z,
             float mx, float my, float mz,
-            float pressure_mbar, uint32_t now, bool imu_fresh, bool pressure_fresh) {
+            float pressure_mbar, uint32_t now, bool imu_fresh, bool pressure_fresh,
+            bool gravity_fresh, bool mag_fresh) {
     clearCancelledOverride();
     if (s_clear_override_pending) return;
     // Detect a newly-requested routine. (NVS persistence is handled off-core by the
@@ -364,7 +365,7 @@ void update(float roll, float pitch, float yaw,
             break;
 #else
             float v[3] = { mx, my, mz };
-            if (!imu_fresh || !isfinite(mx) || !isfinite(my) || !isfinite(mz)) {
+            if (!imu_fresh || !mag_fresh || !isfinite(mx) || !isfinite(my) || !isfinite(mz)) {
                 failSensorCalibration(CalFailure::IMU);
                 break;
             }
@@ -394,6 +395,12 @@ void update(float roll, float pitch, float yaw,
             if (elapsed > 120000) { failSensorCalibration(CalFailure::TIMEOUT); break; }
             // Capture one gravity sample each time the GCS advances the step (0..5).
             if (step != s_last_step && step < 6) {
+                if (!imu_fresh || !gravity_fresh || !isfinite(grav_x) ||
+                    !isfinite(grav_y) || !isfinite(grav_z)) {
+                    failSensorCalibration(CalFailure::IMU);
+                    break;
+                }
+                if (!still) { failSensorCalibration(CalFailure::MOTION); break; }
                 s_grav6[step][0] = grav_x; s_grav6[step][1] = grav_y; s_grav6[step][2] = grav_z;
                 s_face_mask |= (1 << step);
                 s_last_step = step;
@@ -403,12 +410,17 @@ void update(float roll, float pitch, float yaw,
                 float mn[3] = { 1e9f, 1e9f, 1e9f }, mx3[3] = { -1e9f, -1e9f, -1e9f };
                 for (int f = 0; f < 6; ++f)
                     for (int a = 0; a < 3; ++a) { mn[a] = min(mn[a], s_grav6[f][a]); mx3[a] = max(mx3[a], s_grav6[f][a]); }
+                if (mx3[0] - mn[0] <= 0.2f || mx3[1] - mn[1] <= 0.2f ||
+                    mx3[2] - mn[2] <= 0.2f) {
+                    failSensorCalibration(CalFailure::RANGE);
+                    break;
+                }
                 finish(CalResult::SUCCESS, [&](CalState& cal) {
                     float off[3], scale[3];
                     for (int a = 0; a < 3; ++a) {
                         off[a] = (mx3[a] + mn[a]) * 0.5f;
                         const float half = (mx3[a] - mn[a]) * 0.5f;
-                        scale[a] = (half > 0.1f) ? (GRAV / half) : 1.0f;
+                        scale[a] = GRAV / half;
                     }
                     cal.accel_offset = {off[0], off[1], off[2]};
                     cal.accel_scale = {scale[0], scale[1], scale[2]};
