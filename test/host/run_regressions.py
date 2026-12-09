@@ -111,7 +111,7 @@ for name, modules in cases.items():
         if name in ('message_requests', 'message_requests_fused'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             snap=source[source.index('struct Snap {'):source.index('// (Thruster stalls')]
-            senders=source[source.index('static bool sendHeartbeat('):source.index('static void sendNamed(')]
+            senders=source[source.index('static void sendEscStatus('):source.index('static void sendNamed(')]
             version=source[source.index('bool sendAutopilotVersion('):source.index('// COMMAND_ACK addressed back')]
             (Path(d)/'requested_messages.inc').write_text(snap+senders+version)
             source=(root/'src/comms/mav_commands.cpp').read_text()
