@@ -22,6 +22,8 @@ args = parser.parse_args()
 root = args.source.resolve()
 cases = {
     'icm_control': ['control/attitude_control.cpp'],
+    'icm_turns': ['control/attitude_control.cpp', 'control/depth_control.cpp',
+                  'control/stunt.cpp', 'control/pattern.cpp', 'control/movement.cpp'],
     'icm_driver': [],
     'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
@@ -416,7 +418,7 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
-        if name in ('icm_control', 'arming_icm_control'):
+        if name in ('icm_control', 'icm_turns', 'arming_icm_control'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name == 'arming_rmt':

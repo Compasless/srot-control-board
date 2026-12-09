@@ -6,6 +6,9 @@
 #include "control/attitude_control.h"
 #include "control/pid.h"
 #include "comms/params.h"
+#ifdef SROT_ICM_CONTROL
+#include "control/inertial_attitude.h"
+#endif
 
 namespace attitude {
 
@@ -93,6 +96,73 @@ static void loadGains() {
     s_rate_yaw.setFilters(g_params.rat_yaw_fltd,   g_params.rat_yaw_fltt);
 }
 
+#ifdef SROT_ICM_CONTROL
+static void commandRates(rotation::Vector target, rotation::Vector feedback, float dt,
+                         float& roll, float& pitch, float& yaw) {
+    s_shaped_rate = {shapedRate(s_shaped_rate.x, target.x, dt),
+                     shapedRate(s_shaped_rate.y, target.y, dt),
+                     shapedRate(s_shaped_rate.z, target.z, dt)};
+    roll = updateRate(s_rate_roll, 0, s_shaped_rate.x, feedback.x, dt, g_params.rat_rll_ff*s_shaped_rate.x);
+    pitch = updateRate(s_rate_pitch, 1, s_shaped_rate.y, feedback.y, dt, g_params.rat_pit_ff*s_shaped_rate.y);
+    yaw = updateRate(s_rate_yaw, 2, s_shaped_rate.z, feedback.z, dt, g_params.rat_yaw_ff*s_shaped_rate.z);
+}
+
+void AxisTurn::start(Axis axis, float angleRad, float rateRadS) {
+    *this = {};
+    bodyAxis_ = axis == Axis::Roll ? rotation::Vector{1,0,0}
+              : axis == Axis::Pitch ? rotation::Vector{0,1,0} : rotation::Vector{0,0,1};
+    target_ = angleRad;
+    rate_ = isfinite(rateRadS) ? constrain(rateRadS, -MAX_ACRO_RATE, MAX_ACRO_RATE) : 0;
+}
+
+AxisTurn::Result AxisTurn::update(rotation::Vector bodyRates, float dt,
+                                  float& roll, float& pitch, float& yaw) {
+    roll = pitch = yaw = 0;
+    const uint32_t stamp = s_gyro_stamp_us;
+    const uint32_t interval = stamp-stamp_;
+    if (!stamp || (stamp_ && interval > inertial::Attitude::gyroMaxAgeUs) ||
+        !isfinite(bodyRates.x) || !isfinite(bodyRates.y) || !isfinite(bodyRates.z) ||
+        !isfinite(dt) || dt <= 0 || !isfinite(rate_) || rate_ == 0 ||
+        !isfinite(target_) || target_ <= 0) return Result::SENSOR_LOST;
+
+    if (!stamp_) {
+        worldAxis_ = bodyAxis_.z ? bodyAxis_ : s_attitude.rotate(bodyAxis_);
+    }
+    const auto axisInBody = s_attitude.inverse().rotate(worldAxis_);
+    const float rate = copysignf(1.f,rate_)*bodyRates.dot(axisInBody);
+    if (stamp != stamp_) {
+        if (stamp_) travelled_ += (rate+previousRate_)*(.5e-6f*interval);
+        stamp_ = stamp;
+        previousRate_ = rate;
+    }
+
+    constexpr float angleTolerance = .01745329252f; // one degree
+    constexpr float settleRate = .10f;
+    constexpr float alignedCosine = .9961946981f; // five degrees
+    const float remaining = target_-travelled_;
+    const bool atTarget = remaining <= angleTolerance;
+    const float alignment = bodyAxis_.dot(axisInBody);
+    if (atTarget && alignment >= alignedCosine &&
+        bodyRates.norm() <= settleRate && s_shaped_rate.norm() <= settleRate) {
+        if (!settledSince_) settledSince_ = stamp;
+        if (stamp-settledSince_ >= 150000) return Result::REACHED;
+    } else {
+        settledSince_ = 0;
+    }
+
+    const auto error = rotation::directionError(bodyAxis_, axisInBody);
+    const rotation::Vector align{
+        closingRate(error.x,g_params.ang_rll_p,MAX_ACRO_RATE),
+        closingRate(error.y,g_params.ang_pit_p,MAX_ACRO_RATE),
+        closingRate(error.z,g_params.ang_yaw_p,MAX_ACRO_RATE)};
+    const float spin = atTarget ? 0 : copysignf(fminf(fabsf(rate_),
+        sqrtf(2*maxAngularAccel*remaining)),rate_);
+    loadGains();
+    commandRates(align+bodyAxis_*(spin*constrain(alignment,0.f,1.f)),bodyRates,dt,roll,pitch,yaw);
+    return Result::RUNNING;
+}
+#endif
+
 void reset() {
     s_rate_roll.reset();
     s_rate_pitch.reset();
@@ -166,17 +236,15 @@ void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
         des_yaw_rate = constrain(des_yaw_rate+closingRate(tilt.z, g_params.ang_yaw_p, max_yaw_rate),
                                  -max_yaw_rate, max_yaw_rate);
     }
-    des_roll_rate = s_shaped_rate.x = shapedRate(s_shaped_rate.x,
-        closingRate(error.x, g_params.ang_rll_p, MAX_ACRO_RATE), dt);
-    des_pitch_rate = s_shaped_rate.y = shapedRate(s_shaped_rate.y,
-        closingRate(error.y, g_params.ang_pit_p, MAX_ACRO_RATE), dt);
-    des_yaw_rate = s_shaped_rate.z = shapedRate(s_shaped_rate.z, des_yaw_rate, dt);
-#endif
-
+    commandRates({closingRate(error.x, g_params.ang_rll_p, MAX_ACRO_RATE),
+                  closingRate(error.y, g_params.ang_pit_p, MAX_ACRO_RATE), des_yaw_rate},
+                 {gx,gy,gz},dt,out_roll,out_pitch,out_yaw);
+#else
     // Inner rate loop → torque, with feedforward (crisper small commands).
     out_roll  = updateRate(s_rate_roll, 0, des_roll_rate, gx, dt, g_params.rat_rll_ff * des_roll_rate);
     out_pitch = updateRate(s_rate_pitch, 1, des_pitch_rate, gy, dt, g_params.rat_pit_ff * des_pitch_rate);
     out_yaw   = updateRate(s_rate_yaw, 2, des_yaw_rate, gz, dt, g_params.rat_yaw_ff * des_yaw_rate);
+#endif
 }
 
 void acro(float stick_roll, float stick_pitch, float stick_yaw,
@@ -188,13 +256,12 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
     float pr = applyExpo(stick_pitch, expo) * MAX_ACRO_RATE;
     float yr = applyExpo(stick_yaw,   expo) * MAX_ACRO_RATE;
 #ifdef SROT_ICM_CONTROL
-    rr = s_shaped_rate.x = shapedRate(s_shaped_rate.x, rr, dt);
-    pr = s_shaped_rate.y = shapedRate(s_shaped_rate.y, pr, dt);
-    yr = s_shaped_rate.z = shapedRate(s_shaped_rate.z, yr, dt);
-#endif
+    commandRates({rr,pr,yr},{gx,gy,gz},dt,out_roll,out_pitch,out_yaw);
+#else
     out_roll  = updateRate(s_rate_roll, 0, rr, gx, dt, g_params.rat_rll_ff * rr);
     out_pitch = updateRate(s_rate_pitch, 1, pr, gy, dt, g_params.rat_pit_ff * pr);
     out_yaw   = updateRate(s_rate_yaw, 2, yr, gz, dt, g_params.rat_yaw_ff * yr);
+#endif
 }
 
 void setAuthority(float roll, float pitch, float yaw) {

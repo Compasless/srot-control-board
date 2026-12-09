@@ -59,17 +59,20 @@ inline float moveToward(float value, float target, float limit) {
     return value + (diff > limit ? limit : diff < -limit ? -limit : diff);
 }
 
+// Shortest rotation taking one unit direction to the other.
+inline Vector directionError(Vector from, Vector to) {
+    const Vector axis = from.cross(to);
+    const float n = axis.norm(), dot = from.dot(to);
+    if (n > 1e-6f) return axis*(std::atan2(n,dot)/n);
+    if (dot >= 0) return {};
+    const Vector reference = std::fabs(to.x) < .8f ? Vector{1,0,0} : Vector{0,1,0};
+    const Vector orthogonal = reference.cross(to);
+    return orthogonal*(3.14159265359f/orthogonal.norm());
+}
+
 // Tilt error expressed in the current body. World yaw cancels from both down vectors.
 inline Vector tiltError(Quaternion attitude, Quaternion target) {
     const Vector down{0,0,1};
-    const Vector current = attitude.inverse().rotate(down);
-    const Vector desired = target.inverse().rotate(down);
-    const Vector axis = desired.cross(current);
-    const float n = axis.norm(), dot = desired.dot(current);
-    if (n > 1e-6f) return axis*(std::atan2(n,dot)/n);
-    if (dot >= 0) return {};
-    const Vector reference = std::fabs(current.x) < .8f ? Vector{1,0,0} : Vector{0,1,0};
-    const Vector orthogonal = reference.cross(current);
-    return orthogonal*(3.14159265359f/orthogonal.norm());
+    return directionError(target.inverse().rotate(down), attitude.inverse().rotate(down));
 }
 } // namespace rotation

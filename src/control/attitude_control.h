@@ -28,6 +28,23 @@ void reset();
 // Optional filtered rates are copied for the inner PID only.
 void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates = nullptr);
+
+// A signed turn about a world axis captured from the selected body axis.
+// Yaw uses local down so a yaw turn can also level the vehicle.
+class AxisTurn {
+public:
+    enum class Axis { Roll, Pitch, Yaw };
+    enum class Result { RUNNING, REACHED, SENSOR_LOST };
+
+    void start(Axis axis, float angleRad, float rateRadS);
+    Result update(rotation::Vector bodyRates, float dt, float& roll, float& pitch, float& yaw);
+    float travelled() const { return travelled_; } // radians in the commanded direction
+
+private:
+    rotation::Vector bodyAxis_, worldAxis_;
+    float rate_ = 0, target_ = 0, travelled_ = 0, previousRate_ = 0;
+    uint32_t stamp_ = 0, settledSince_ = 0;
+};
 #endif
 
 // Force the heading-hold target to an explicit absolute heading (rad) and engage the

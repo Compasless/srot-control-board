@@ -134,6 +134,18 @@ PID retains gains and allocator anti-windup. The derivative advances on a
 new gyro sample only and uses the measurement interval. Requalification
 of the tune under load is required.
 
+`STUNT`, AUTO `STYLE`, and the `PATTERN` yaw turn use the same shaped
+rate PIDs. Roll and pitch spins capture the requested body axis in the local
+world frame at entry. Yaw spins align to local down. A quaternion direction
+error corrects the passive axes through inversion. Signed rotation is
+integrated from successive raw ICM samples projected onto that fixed axis.
+Repeated control ticks on the same sample add no travel, and a gyro gap
+terminates the turn. The demand slows with the remaining angle. Handoff
+requires travel within one degree of the target or beyond it, alignment within
+five degrees, and 150 ms with measured and commanded rates at or below
+0.1 rad/s. PATTERN heading and
+level holds after the turn use the quaternion attitude path.
+
 Once a loaded spectrum correlates with particular ESC evidence, the local
 control build can specify `SROT_ICM_NOTCH_MOTOR` (1–8) and
 `SROT_ICM_NOTCH_ORDER` (1–5). The centre frequency is order × mechanical RPM
