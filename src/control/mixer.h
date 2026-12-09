@@ -24,6 +24,14 @@ void selectFrame(int frame_class);
 // frames::Class the allocator built. Read by the telemetry and by MOTOR_DETECT.
 int activeFrameClass();
 
+struct VerticalPreview {
+    float first = 0.0f;      // First vertical channel's raw mixer output.
+    float up_sum = 0.0f;     // Sum of vertical output projected onto vehicle-up.
+    uint8_t count = 0;       // Thrusters with a vertical axis.
+    uint8_t sign_agree = 0;  // Vertical thrusters commanded toward vehicle-up.
+};
+void previewVertical(const float out[NUM_THRUSTERS], VerticalPreview& result);
+
 // Allocate demands → per-motor normalized outputs (−1..1). If any output
 // exceeds ±1 the whole set is scaled down so the mix (relative authority) is
 // preserved rather than clipped per-motor.

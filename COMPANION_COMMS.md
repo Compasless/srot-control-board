@@ -633,10 +633,19 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `MIX_SAT_H`| the least of the yaw demand the thrust allocation delivered since the last line: 1 = all of it, 0.667 = a third was scaled away because yaw shares its thrusters with surge and sway |
 | `MIX_SAT_V`| the same for the worst of roll, pitch and heave                       |
 | `BAT_COMP` | the pack fraction thrust is compensated for, V/`MOT_BAT_V_MAX`: 0 = compensation off (not configured, or no thruster-pack voltage has arrived). While armed it holds its last value through a lost voltage source. On a low pack the allocation stops at what the pack can deliver, and that cut is in `MIX_SAT_H`/`MIX_SAT_V` |
+| `MIX_VERT` | raw output of the first vertical thruster in the disarmed full-ASCEND mixer preview; legacy class 0 is negative, geometric frames follow their CAD axis signs |
+| `MIX_VSGN` | number of vertical thrusters whose preview output points up; compare with `MIX_ZNUM` |
+| `MIX_ZSUM` | sum of vertical preview outputs projected onto each thruster's vehicle-up axis; positive means ASCEND |
+| `MIX_ZNUM` | vertical-axis thruster count from the active frame, or four for legacy class 0 |
 
 Non-finite voltage uses the missing-source rule. A disarmed update clears the
 held fraction, and a later finite reading initializes or resumes its filter.
 Non-finite compensation voltage bounds disable compensation.
+
+The four `MIX_*` vertical values come from a pure full-ASCEND mixer preview. They
+describe the active allocation's signs and geometry, not ESC wiring or measured
+vehicle motion. On the seven-thruster frame, `MIX_ZNUM` is four even though the
+vertical outputs are channels 3, 4, 6 and 7.
 
 ---
 

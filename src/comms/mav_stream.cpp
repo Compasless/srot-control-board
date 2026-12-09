@@ -1122,13 +1122,12 @@ void update(uint32_t now) {
         {
             float probe[NUM_THRUSTERS] = {0};
             mixer::mix(0, 0, 0, /*throttle=ascend*/ 1.0f, 0, 0, probe);
-            // MIX_VERT: vertical thruster 5 (index 4) for a full ASCEND demand. Expect -1.
-            sendNamed(now, "MIX_VERT", probe[4]);
-            // MIX_VSGN: how many of the four verticals got the correct (negative) sign.
-            // Expect 4. Anything less is a mixer matrix error, not a wiring one.
-            int agree = 0;
-            for (int i = 4; i < NUM_THRUSTERS; ++i) if (probe[i] < 0.0f) agree++;
-            sendNamed(now, "MIX_VSGN", (float)agree);
+            mixer::VerticalPreview vertical;
+            mixer::previewVertical(probe, vertical);
+            sendNamed(now, "MIX_VERT", vertical.first);
+            sendNamed(now, "MIX_VSGN", (float)vertical.sign_agree);
+            sendNamed(now, "MIX_ZSUM", vertical.up_sum);
+            sendNamed(now, "MIX_ZNUM", (float)vertical.count);
         }
         {
             // The worst the allocation cut the flight loop since the last line: 1 = it
