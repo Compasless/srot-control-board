@@ -7,10 +7,11 @@
 #include "control/movement.h"
 #include "control/attitude_control.h"
 #include "move_token.h"
-#ifdef SROT_FUSED_DISTANCE
 #include "control/frames.h"
-namespace mixer { int activeFrameClass() { return frames::CLASS_MONGLA7; } }
-#endif
+namespace mixer {
+int activeFrameClass() { return frames::CLASS_MONGLA7; }
+uint8_t activeOutputMask() { return 0x7f; }
+}
 SystemState g_state;
 Params g_params{};
 volatile uint32_t g_stack_hw[6]{};

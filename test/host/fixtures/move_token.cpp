@@ -14,6 +14,7 @@
 #include "move_token.h"
 SystemState g_state;
 Params g_params{};
+namespace mixer { uint8_t activeOutputMask() { return 0xff; } }
 volatile uint32_t g_stack_hw[6]{};
 #define MAV_CMD_SROT_MOVE 31000
 namespace mav_stream {
