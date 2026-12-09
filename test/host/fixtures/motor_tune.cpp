@@ -16,6 +16,10 @@ void queueStatusText(uint8_t, const char* text) { notices.emplace_back(text); }
 }
 #include "control/motor_tune.cpp"
 
+#ifdef SROT_TEST_GEOMETRIC_DEFAULT
+static_assert(SROT_ENABLE_GEOMETRIC_FRAMES == 1, "Production geometry selector must be enabled");
+#endif
+
 int main() {
     g_params.mot_spin_min = .8f;
     g_params.mot_spin_arm = .5f;

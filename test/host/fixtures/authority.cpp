@@ -50,6 +50,10 @@ static mixer::Authority tick(float yaw_rate_error, float forward, bool feed_back
     return delivered;
 }
 
+#ifdef SROT_TEST_GEOMETRIC_DEFAULT
+static_assert(SROT_ENABLE_GEOMETRIC_FRAMES == 1, "Production geometry selector must be enabled");
+#endif
+
 int main() {
     // 1. The number is the scale-down itself: forward 1.0 with yaw 0.5 drives one
     //    horizontal thruster to 1.5, so two thirds of that group is delivered.

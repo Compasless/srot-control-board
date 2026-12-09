@@ -396,15 +396,16 @@ live above: battery = `PM1_*`/`PM2_*`; failsafes = `FS_GCS_ENABLE`/`FS_BAT_*`; l
 
 ### Geometric frame development
 
-Release builds use the legacy eight-thruster matrix. An experimental build can
-enable the geometry selector with `-DSROT_ENABLE_GEOMETRIC_FRAMES=1`. In that
-build, `FRAME_CLASS = 0` still uses the legacy mixer. Class 1 is the historical
+Every build carries the geometry selector. `FRAME_CLASS` defaults to 0, the
+legacy eight-thruster matrix of the old vehicle, bit for bit, until a hull's
+output order and per-motor directions are recorded on the vehicle (#82). Set 3
+for the final seven-thruster hull once that is done. `-DSROT_ENABLE_GEOMETRIC_FRAMES=0` builds without the selector. Class 1 is the historical
 five-thruster reference layout with no roll authority. Class 2 also requires
 measured vectored-eight station arms (`FRAME_ARMS_OK`). Class 3 is the final
 seven-thruster hull, read from the CAD: all six axes, one redundant direction.
 Its outputs are 1 `lat_aft`, 2 `lat_fwd`, 3 `vert_aft`, 4 `vert_fwd`, 5 `axial`,
-6 `roll_stbd`, 7 `roll_port`; output 8 is unused. The `esp32-mongla7` environment
-builds with the selector enabled.
+6 `roll_stbd`, 7 `roll_port`; output 8 is unused. The output order and every
+`MOT_n_DIRECTION` are checked on the vehicle, one output at a time, before water.
 
 | axis | authority, class 3 (one thruster's full output = 1) |
 |---|---|
@@ -420,7 +421,9 @@ an axis, while any one vertical or roll unit can be lost and all six remain
 (`test/native/test_mongla7.cpp`).
 
 `FRAME_CLASS` takes effect after reboot. Check motor output mapping and direction
-for the installed hull before arming an experimental build. An active geometric
-allocator reports `FRAME_ACT` and per-axis authority. `ALLOC_PRIO = 0` selects
+for the installed hull before arming. `FRAME_ACT` reports the allocation that is
+live on every telemetry cycle (0 for the legacy matrix), so a companion can tell a
+stored class from the one the boot took; a geometric frame also reports per-axis
+authority at boot. `ALLOC_PRIO = 0` selects
 uniform allocation and `1` gives attitude priority in the experimental path.
 Existing tuning and the parameter defaults version are unchanged.

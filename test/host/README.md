@@ -65,3 +65,8 @@ the ESP32 Pico and RMT backends using PlatformIO 6.2.0. It records the checked
 commit/tree, resolved packages, raw logs and image hashes, and retains ELF/BIN/map
 artifacts. It verifies the selected backend's linked symbols and never flashes.
 That workflow does not build the Pico or second-board images.
+
+The Mongla-7 motor-tune and authority variants exercise the production geometry
+selector default and assert it is enabled. The authority variant checks the
+legacy class-0 path before selecting class 3. Other legacy fixtures compile with
+SROT_ENABLE_GEOMETRIC_FRAMES=0 explicitly.

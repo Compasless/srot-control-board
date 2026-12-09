@@ -343,8 +343,11 @@ for name, modules in cases.items():
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
         if name == 'authority_mongla7':
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
+        # Legacy fixtures link no allocator and select the legacy build explicitly.
         if name in ('motor_tune_mongla7', 'authority_mongla7'):
-            cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
+            cmd.insert(1, '-DSROT_TEST_GEOMETRIC_DEFAULT=1')
+        else:
+            cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=0')
         if name in ('movement_distance', 'movement_fused'):
             cmd[-1] = str(HERE/'fixtures'/'movement.cpp')
             cmd.insert(1, '-DSROT_DISTANCE_CONTROL')

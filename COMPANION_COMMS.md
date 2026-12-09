@@ -1279,3 +1279,12 @@ stored tuning values apply. Zero-feedforward behavior is preserved. Nonzero
 feedforward can reach saturation sooner than its PID term alone, so it now
 holds integration that would increase the saturated demand. Hardware retuning
 and loaded response qualification remain part of commissioning.
+
+Production builds now include the geometry selector. FRAME_CLASS retains its
+stored value and takes effect after reboot. A stored class 3 activates the
+Mongla-7 CAD allocation after this firmware update, including on a board that
+previously used the legacy matrix because the selector was compiled out.
+FRAME_ACT reports the active class periodically. DEF_FRAME_CLASS stays 0 and
+NVS defaults are retained. Verify output mapping and each MOT_n_DIRECTION for
+the installed hull before powered commissioning. The explicit
+SROT_ENABLE_GEOMETRIC_FRAMES=0 build uses the legacy allocation.
