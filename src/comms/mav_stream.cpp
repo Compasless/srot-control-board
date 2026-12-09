@@ -481,10 +481,13 @@ static void sendNamed(uint32_t t, const char* name, float v) {
 }
 
 static bool trySendStatusText(uint8_t severity, const char* text) {
+    if (!text) return false;
     ui_log::set(text);    // mirror onto the OLED log ticker
+    char padded[MAVLINK_MSG_STATUSTEXT_FIELD_TEXT_LEN]{};
+    strncpy(padded, text, sizeof(padded));
     mavlink_message_t m;
     mavlink_msg_statustext_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-        severity, text, 0, 0);
+        severity, padded, 0, 0);
     return mav::txReliable(m);
 }
 
@@ -497,39 +500,93 @@ void sendStatusText(uint8_t severity, const char* text) {
 // loop), but it is where auto-disarms and failsafes
 // are decided. So it queues the text here and Task_MAVLink drains it below.
 static portMUX_TYPE s_qmux = portMUX_INITIALIZER_UNLOCKED;
-static const uint8_t QCAP = 4;
-static char    s_q[QCAP][64];
-static uint8_t s_qsev[QCAP];
-static uint8_t s_qhead = 0, s_qcount = 0;
+static const uint8_t QCAP = 16;
+struct QueuedStatus {
+    char text[51]{};
+    uint8_t order = 0;
+    uint8_t severity = 0;
+    bool used = false;
+};
+static QueuedStatus s_q[QCAP];
+static uint8_t s_qcount = 0;
+static int s_qsending = -1;
+static uint32_t s_qdropped = 0;
+
+// Caller holds s_qmux. Bounded ranks keep FIFO order independent of uptime.
+static void removeStatusSlot(int slot) {
+    for (auto& item : s_q)
+        if (item.used && item.order > s_q[slot].order) --item.order;
+    s_q[slot].used = false;
+    --s_qcount;
+}
 
 void queueStatusText(uint8_t severity, const char* text) {
     if (!text) return;
     portENTER_CRITICAL(&s_qmux);
-    if (s_qcount < QCAP) {
-        uint8_t slot = (uint8_t)((s_qhead + s_qcount) % QCAP);
-        strncpy(s_q[slot], text, sizeof(s_q[0]) - 1);
-        s_q[slot][sizeof(s_q[0]) - 1] = '\0';
-        s_qsev[slot] = severity;
-        s_qcount++;
+    int slot = -1;
+    for (int i = 0; i < QCAP; ++i) {
+        if (!s_q[i].used) { slot = i; break; }
     }
+    if (slot < 0) {
+        // An in-flight slot stays reserved until TX succeeds or the attempt ends.
+        for (int i = 0; i < QCAP; ++i) {
+            if (i == s_qsending) continue;
+            if (slot < 0 || s_q[i].severity > s_q[slot].severity ||
+                (s_q[i].severity == s_q[slot].severity &&
+                 s_q[i].order < s_q[slot].order)) slot = i;
+        }
+        if (s_qdropped != UINT32_MAX) ++s_qdropped;
+        if (slot < 0 || severity >= s_q[slot].severity) {
+            portEXIT_CRITICAL(&s_qmux);
+            return;
+        }
+        removeStatusSlot(slot);
+    }
+    strncpy(s_q[slot].text, text, sizeof(s_q[slot].text) - 1);
+    s_q[slot].text[sizeof(s_q[slot].text) - 1] = '\0';
+    s_q[slot].severity = severity;
+    s_q[slot].order = s_qcount++;
+    s_q[slot].used = true;
     portEXIT_CRITICAL(&s_qmux);
 }
 
-// Drain the queue from Task_MAVLink. Copies one entry out per iteration so the
-// spinlock is never held across the (slow) UART write.
+// Bounded drain on Core 0, with priority/FIFO selection and UART outside the lock.
 static void flushQueuedStatusText() {
-    for (;;) {
-        char text[64];
-        uint8_t sev;
+    for (unsigned sent = 0; sent < 4; ++sent) {
+        char text[51];
+        uint8_t severity;
         portENTER_CRITICAL(&s_qmux);
-        if (s_qcount == 0) { portEXIT_CRITICAL(&s_qmux); return; }
-        strncpy(text, s_q[s_qhead], sizeof(text));
-        text[sizeof(text) - 1] = '\0';
-        sev = s_qsev[s_qhead];
-        s_qhead = (uint8_t)((s_qhead + 1) % QCAP);
-        s_qcount--;
+        int slot = -1;
+        for (int i = 0; i < QCAP; ++i) {
+            if (!s_q[i].used) continue;
+            if (slot < 0 || s_q[i].severity < s_q[slot].severity ||
+                (s_q[i].severity == s_q[slot].severity &&
+                 s_q[i].order < s_q[slot].order)) slot = i;
+        }
+        if (slot < 0) { portEXIT_CRITICAL(&s_qmux); break; }
+        s_qsending = slot;
+        memcpy(text, s_q[slot].text, sizeof(text));
+        severity = s_q[slot].severity;
         portEXIT_CRITICAL(&s_qmux);
-        sendStatusText(sev, text);
+        const bool accepted = trySendStatusText(severity, text);
+        portENTER_CRITICAL(&s_qmux);
+        s_qsending = -1;
+        if (accepted) removeStatusSlot(slot);
+        portEXIT_CRITICAL(&s_qmux);
+        if (!accepted) return;
+    }
+    portENTER_CRITICAL(&s_qmux);
+    const uint32_t dropped = s_qcount == 0 ? s_qdropped : 0;
+    portEXIT_CRITICAL(&s_qmux);
+    if (dropped) {
+        char text[51];
+        snprintf(text, sizeof(text), "%s%lu status messages dropped",
+                 dropped == UINT32_MAX ? ">=" : "", (unsigned long)dropped);
+        if (trySendStatusText(MAV_SEVERITY_WARNING, text)) {
+            portENTER_CRITICAL(&s_qmux);
+            s_qdropped -= dropped;
+            portEXIT_CRITICAL(&s_qmux);
+        }
     }
 }
 

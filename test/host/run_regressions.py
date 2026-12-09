@@ -56,6 +56,7 @@ cases = {
     'message_requests': [],
     'message_requests_fused': [],
     'esc_diagnostics': [],
+    'status_queue': [],
     'pico_stall': [],
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
     'authority_mongla7': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
@@ -67,6 +68,10 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
+        if name=='status_queue':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('static bool trySendStatusText(')
+            (Path(d)/'status_queue.inc').write_text(source[start:source.index('// --- QGC compass-cal',start)])
         if name=='rpm_direction':
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static const int32_t RPM_SIGN_FLIP_MAX')

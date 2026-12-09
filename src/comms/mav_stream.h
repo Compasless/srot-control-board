@@ -46,7 +46,9 @@ void sendStatusText(uint8_t severity, const char* text);
 // Queue a STATUSTEXT from ANY task/core. Only copies the string under a short
 // spinlock; Task_MAVLink emits it on its next update(). Use this from the Core-1
 // control loop so real-time code never touches UART0 or blocks on the tx mutex.
-// Silently drops if the small queue is full (these are human-facing notices).
+// Sixteen slots, severity-first delivery and FIFO within severity. Overflow
+// replaces a lower-priority queued entry or drops the incoming notice, counted
+// for a later loss report. Failed TX remains queued. No UART work runs here.
 void queueStatusText(uint8_t severity, const char* text);
 
 }  // namespace mav_stream

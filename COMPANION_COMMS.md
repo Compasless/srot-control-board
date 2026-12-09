@@ -1209,3 +1209,18 @@ distance command numbers, terminal-ACK semantics and parameter tuning are preser
 Fused-leg admission stages its estimator/controller and commits them only after
 all start checks pass. Rejected history, covariance, velocity or command inputs
 preserve the previously active leg's reference, progress and estimator state.
+
+### Queued fault reporting
+
+Core-1 status notices use sixteen fixed slots, each holding the 50-byte MAVLink
+text plus a local terminator. Core 0 selects the highest severity first and FIFO
+within a severity. On overflow, a more severe incoming notice replaces the oldest
+queued notice at the lowest severity. Otherwise the incoming notice is dropped.
+The slot currently being transmitted remains reserved until that attempt finishes.
+
+Failed TX retains the notice for a later update. Each update sends at most four
+queued notices, with UART and OLED work outside the queue spinlock. Once the queue
+catches up, a WARNING reports `N status messages dropped`. Reporting failure keeps
+that count pending, including new losses during the report. The counter saturates
+at UINT32_MAX and then reports `>=4294967295 status messages dropped`.
+Direct and queued STATUSTEXT packing pads the fixed-length wire text safely.
