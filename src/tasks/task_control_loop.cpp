@@ -846,7 +846,7 @@ void Task_ControlLoop(void* pv) {
         }
 
 #if THRUSTER_BACKEND == THRUSTER_PICO
-        if (in.armed && in.pico_recovery_pending) {
+        if (in.armed && in.pico_recovery_pending && !kill_inhibit) {
             s_fs_surface = true;
             if (pico_recovery_seen != in.pico_recovery_seq) {
                 pico_recovery_seen = in.pico_recovery_seq;

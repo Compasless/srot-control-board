@@ -161,7 +161,7 @@ void Task_DShot_RMT(void* pv) {
         const bool qualified_link = thruster_link::linkOk() &&
             thruster_link::buildIdentity(identity, identity_stamp) &&
             identity.protocol_rev == TL_PROTOCOL_REV;
-        const auto recovery_output = recovery.update(demand_armed, armed, qualified_link,
+        const auto recovery_output = recovery.update(demand_armed && !kill_inhibit, armed, qualified_link,
             pico_reboot, recovery_ack, millis(), !pico_starting);
         {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));

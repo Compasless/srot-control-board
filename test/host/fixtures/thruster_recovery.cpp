@@ -29,10 +29,16 @@ namespace calibration { void cancelMotorTests() { ++calibration_cancels; } }
 #include "recovery_input.inc"
 
 static bool s_fs_surface = false, at_active = true, mt_active = true, g_mtune_active = true;
+static bool kill_inhibit = false;
 static bool prev_autotune = true, prev_mtune = true;
 static uint32_t pico_recovery_seen = 0, pico_recovery_ack = 0;
 static void selectSurface(LoopIn& in) {
 #include "recovery_surface.inc"
+}
+static ThrusterRecovery::Output updateOutput(ThrusterRecovery& recovery, bool demand_armed,
+    bool armed, bool qualified_link, bool pico_reboot, uint32_t recovery_ack, bool pico_starting) {
+#include "recovery_update.inc"
+    return recovery_output;
 }
 static uint32_t publishAck(FlightMode mode, bool armed, bool failsafe, bool test_active = false) {
     LoopIn in{};
@@ -90,6 +96,21 @@ int main() {
     assert(!picoLinkAge(0, 1000));
     assert(picoLinkAge(UINT32_MAX - 10, 10));
     using Output = ThrusterRecovery::Output;
+    ThrusterRecovery killed;
+    kill_inhibit = true;
+    assert(updateOutput(killed, true, false, true, false, 0, true) == Output::STOP);
+    assert(!killed.pending() && killed.sequence() == 0);
+    assert(updateOutput(killed, true, false, false, true, 0, true) == Output::STOP);
+    assert(!killed.pending());
+    LoopIn killed_input{};
+    killed_input.armed = true;
+    killed_input.mode = FlightMode::MANUAL;
+    killed_input.pico_recovery_pending = true;
+    killed_input.pico_recovery_seq = 42;
+    selectSurface(killed_input);
+    assert(killed_input.mode == FlightMode::MANUAL && !s_fs_surface && notices.empty());
+    assert(aborts == 0 && calibration_cancels == 0);
+    kill_inhibit = false;
     g_params.mot_spin_arm = .8f;
     recoveryNeutral(Output::NEUTRAL, true);
     recoveryNeutral(Output::STOP, true);

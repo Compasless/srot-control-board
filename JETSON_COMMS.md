@@ -200,3 +200,11 @@ heartbeats stopped, exceeding the five-second companion-loss window. A subsequen
 Hall power-cut report inhibited output and triggered recovery. The test then
 disarmed immediately. Every identity sample was valid throughout this check.
 This check leaves loaded propulsion and physical fault-recovery qualification open.
+
+Hall CUT or stale Hall state latches output inhibition until disarm and re-arm.
+That inhibition also cancels Pico recovery qualification and blocks its SURFACE
+mode transition. The Pico's neutral-startup status following an intentional
+output stop cannot initiate recovery through the kill latch. Genuine Pico loss
+or reboot with power permission retains the selected SURFACE recovery policy.
+The December 9 direct capture reproduced CUT immediately after a neutral-only
+MANUAL run while Pico communication and build identity remained fresh.
