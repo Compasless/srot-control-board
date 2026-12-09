@@ -380,6 +380,13 @@ static void computeDemands(const LoopIn& in, float dt,
     }
 }
 
+#ifdef SROT_ICM_CONTROL
+static bool usesSharedFlightRates(FlightMode mode) {
+    return mode == FlightMode::STABILIZE || mode == FlightMode::ACRO ||
+           mode == FlightMode::DEPTH_HOLD || mode == FlightMode::AUTO;
+}
+#endif
+
 void Task_ControlLoop(void* pv) {
     const TickType_t period = pdMS_TO_TICKS(1000 / CONTROL_LOOP_HZ);
     TickType_t last = xTaskGetTickCount();
@@ -389,6 +396,9 @@ void Task_ControlLoop(void* pv) {
     int16_t dshot[NUM_THRUSTERS] = {0};
     FlightMode prev_mode = FlightMode::MANUAL;
     bool prev_armed = false;         // disarmed->armed edge: reset controllers
+#ifdef SROT_ICM_CONTROL
+    bool previousRateControl = false;
+#endif
     bool prev_autotune = false;
     bool prev_mtune = false;
     bool s_fs_surface = false;
@@ -708,9 +718,20 @@ void Task_ControlLoop(void* pv) {
                 prev_mode == FlightMode::AUTO && in.mode == FlightMode::DEPTH_HOLD;
             preserve_auto_hold_seq = 0;
             if (!auto_to_depth_hold) {
-                attitude::reset();
                 depth::reset(in.depth);
-                feedforward::reset();   // don't carry a learned trim across modes
+#ifdef SROT_ICM_CONTROL
+                const bool keepRates = previousRateControl && in.armed && in.imu_ok &&
+                    !kill_inhibit && !in.pico_recovery_pending && in.direction_snapshot_valid &&
+                    !in.test_override && !in.autotune && usesSharedFlightRates(in.mode);
+                if (keepRates) {
+                    attitude::handoff();
+                    feedforward::resetDepthTrim();
+                } else
+#endif
+                {
+                    attitude::reset();
+                    feedforward::reset();
+                }
             }
             if (in.mode == FlightMode::STUNT) {
                 stunt::start(in.stunt_axis, in.stunt_target_deg, g_params.stunt_rate);
@@ -1386,6 +1407,9 @@ void Task_ControlLoop(void* pv) {
             }
         }
         // --- Publish thruster demand + loop timestamp. ---
+#ifdef SROT_ICM_CONTROL
+        previousRateControl = false;
+#endif
         {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
             if (lk.ok()) {
@@ -1415,6 +1439,12 @@ void Task_ControlLoop(void* pv) {
                 // No first snapshot, or invalid calibration, cannot authorize
                 // output (including armed idle and raw motor-test/tune paths).
                 g_state.thrusters.output_valid = in.direction_snapshot_valid;
+#ifdef SROT_ICM_CONTROL
+                previousRateControl = armed && in.imu_ok && !test_active && !at_active && !mt_active &&
+                    !kill_inhibit && !in.pico_recovery_pending && in.direction_snapshot_valid &&
+                    usesSharedFlightRates(in.mode) &&
+                    (in.mode != FlightMode::AUTO || movement::type() != movement::Type::STYLE);
+#endif
             }
         }
         {

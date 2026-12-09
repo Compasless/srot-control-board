@@ -34,7 +34,7 @@ enum class Type : uint8_t {
 // Demand produced each control cycle.
 struct Demand {
     float fwd = 0, lat = 0, yaw = 0;   // normalized surge / sway and STYLE yaw torque
-    float yaw_rate_rad_s = NAN;        // finite for a body yaw-rate target
+    float yaw_rate_rad_s = NAN;        // finite for a yaw-rate target
     float roll = 0, pitch = 0;         // torque demands — used only when spin=true (STYLE)
     float depth_target = 0;            // smoothed depth setpoint (m)
     bool  spin = false;                // STYLE: apply roll/pitch/yaw directly (spin controller)

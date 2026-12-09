@@ -4,6 +4,9 @@
 
 #include "control/movement.h"
 #include "control/stunt.h"
+#ifdef SROT_ICM_CONTROL
+#include "control/attitude_control.h"
+#endif
 #include "comms/params.h"
 #include <math.h>
 #ifdef SROT_DISTANCE_CONTROL
@@ -379,7 +382,12 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
                 const float heading_rate = err * gain;
                 d.yaw_rate_rad_s = constrain(heading_rate, -max_rate, max_rate);
             }
-            if (settled(near && isfinite(gz) && fabsf(gz) <= TURN_SETTLE_RATE_RAD_S, now)) {
+#ifdef SROT_ICM_CONTROL
+            const float turnRate = attitude::headingRate({gx,gy,gz});
+#else
+            const float turnRate = gz;
+#endif
+            if (settled(near && isfinite(turnRate) && fabsf(turnRate) <= TURN_SETTLE_RATE_RAD_S, now)) {
                 s_phase = PH_DONE;
                 s_outcome = MoveOutcome::REACHED;
             }

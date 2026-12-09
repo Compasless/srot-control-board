@@ -177,5 +177,67 @@ int main() {
     assert(std::fabs(r+.1f)+std::fabs(p-.2f)+std::fabs(y+.3f) < 1e-6f);
     attitude::setMeasurement({},70000);
     assert(std::fabs(attitude::rateAxis(0,0,.8f,.002f)+.8f) < 1e-6f);
+
+    uint32_t yawStamp = 80000;
+    constexpr float tick = .002f;
+    g_params.pilot_yaw_rate = 90;
+    auto yawTick = [&](float heading, float measuredRate, float commandedRate, float yawStick = 0) {
+        yawStamp += 2000;
+        const auto orientation = Quaternion::fromEuler(0,0,heading);
+        attitude::setMeasurement(orientation,yawStamp);
+        attitude::stabilize(0,0,yawStick,0,0,orientation.euler().z,0,0,measuredRate,
+                            tick,r,p,y,commandedRate);
+    };
+    attitude::reset();
+    float heading = 3.1f;
+    const float pilotTurnRate = g_params.pilot_yaw_rate*.01745329252f * .5f;
+    for (int i=0;i<200;++i) yawTick(heading,pilotTurnRate,NAN,.5f);
+    // A release that crosses ±pi should brake at the shaped rate and capture
+    // where the hull settles, including the motion after the stick was released.
+    for (unsigned i=1;i<=150;++i) {
+        const float rate = std::fmax(0.f,pilotTurnRate-i*.006f);
+        heading += rate*tick;
+        yawTick(heading,rate,NAN);
+        assert(std::fabs(y) < 1e-4f);
+    }
+    for (int i=0;i<65;++i) yawTick(heading,0,NAN);
+    assert(std::fabs(y) < 1e-6f);
+    yawTick(heading+.12f,0,NAN);
+    assert(y < 0);
+    // An explicit mission heading takes ownership during braking.
+    yawTick(heading,0,0);
+    attitude::holdYaw(heading+.2f);
+    for (int i=0;i<5;++i) yawTick(heading,0,NAN);
+    assert(y > .02f);
+
+    attitude::reset();
+    const auto banked = Quaternion::fromEuler(.6f,0,.4f);
+    for (int i=0;i<150;++i) {
+        yawStamp += 2000;
+        attitude::setMeasurement(banked,yawStamp);
+        attitude::stabilize(1,0,0,.6f,0,.4f,0,0,0,tick,r,p,y,.55f);
+    }
+    assert((Vector{r,p,y}-banked.inverse().rotate({0,0,.55f})).norm() < 1e-4f);
+
+    // An armed control-mode handoff keeps the shaped rates and accumulated I.
+    // A hard reset still clears both for disarm and fault handling.
+    attitude::reset();
+    g_params.rat_rll_p = .25f;
+    g_params.rat_rll_i = .05f;
+    g_params.rat_rll_imax = .5f;
+    for (int i=0;i<450;++i) {
+        yawStamp += 2000;
+        attitude::setMeasurement({},yawStamp);
+        attitude::acro(.4f,0,0,0,0,0,tick,r,p,y);
+    }
+    const float rollBefore = r, integralBefore = attitude::rateIntegralOutput(0);
+    assert(rollBefore > .35f && integralBefore > .04f);
+    attitude::handoff();
+    assert(attitude::rateIntegralOutput(0) == integralBefore);
+    yawTick(0,0,NAN);
+    assert(std::fabs(r-rollBefore) < .005f);
+    attitude::reset();
+    yawTick(0,0,NAN);
+    assert(r == 0 && attitude::rateIntegralOutput(0) == 0);
     puts("ICM attitude: holdover, rate shaping, timestamped notch and rate feedback PASS");
 }

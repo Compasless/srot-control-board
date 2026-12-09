@@ -28,6 +28,9 @@ void reset();
 // Optional filtered rates are copied for the inner PID only.
 void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates = nullptr);
+// Preserve the rate PIDs and shaped commands during an armed mode handoff.
+void handoff();
+float headingRate(rotation::Vector bodyRates);
 
 // A signed turn about a world axis captured from the selected body axis.
 // Yaw uses local down so a yaw turn can also level the vehicle.
@@ -57,7 +60,8 @@ void holdYaw(float yaw_rad);
 // STABILIZE: hold target roll/pitch angles (rad); yaw is fine rate-command when the
 // stick is active and heading-hold when centred. Inputs: pilot roll/pitch/yaw sticks
 // (−1..1); measured roll/pitch/yaw + body rates. Outputs torque demands (−1..1).
-// A finite body yaw-rate target is in rad/s and bypasses pilot stick shaping.
+// A finite yaw-rate target is in rad/s and bypasses pilot stick expo. The ICM
+// profile commands rotation about local down. The standard profile uses body yaw.
 void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
                float meas_roll, float meas_pitch, float meas_yaw,
                float gx, float gy, float gz, float dt,

@@ -134,6 +134,21 @@ PID retains gains and allocator anti-windup. The derivative advances on a
 new gyro sample only and uses the measurement interval. Requalification
 of the tune under load is required.
 
+Pilot yaw and AUTO yaw-rate commands rotate about local down in body
+coordinates. Tilt feedback is perpendicular to local down. On yaw
+release the shaped heading rate brakes to zero before capturing a new
+bearing. Capture waits for 120 ms of low measured and commanded heading
+rates from fresh samples, with a 1.25 s ceiling if the heading remains
+observable. Explicit mission heading locks take effect immediately.
+AUTO TURN completion also checks angular rate about local down.
+
+Armed handoffs among STABILIZE, ACRO, DEPTH_HOLD and ordinary AUTO preserve
+the shaped rate, PID state, and roll/pitch trim when the previous tick
+published a valid flight-control output. Motor overrides, tune modes,
+STYLE spins, recovery, and invalid feedback exclude this handoff path.
+The depth controller and depth trim reset on entry unless the existing
+AUTO-to-DEPTH_HOLD continuity rule applies.
+
 `STUNT`, AUTO `STYLE`, and the `PATTERN` yaw turn use the same shaped
 rate PIDs. Roll and pitch spins capture the requested body axis in the local
 world frame at entry. Yaw spins align to local down. A quaternion direction

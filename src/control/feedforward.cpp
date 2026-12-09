@@ -13,6 +13,9 @@ namespace feedforward {
 static float s_trim_roll = 0, s_trim_pitch = 0, s_trim_thr = 0;
 
 void reset() { s_trim_roll = s_trim_pitch = s_trim_thr = 0; }
+#ifdef SROT_ICM_CONTROL
+void resetDepthTrim() { s_trim_thr = 0; }
+#endif
 
 void apply(float& roll, float& pitch, float& yaw, float& throttle,
            float gx, float gy, float gz, FlightMode mode, bool learn) {

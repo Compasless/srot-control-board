@@ -128,6 +128,24 @@ int main() {
     styleTick(0,0);
     assert(!running && movement::type() == movement::Type::NONE);
 
+    // The AUTO TURN settling gate measures about local down. Body-Z alone
+    // reads low enough to settle early while the vehicle is banked.
+    movement::enter(1);
+    movement::start(movement::Type::TURN,0,90,1,0,5,0,1);
+    const auto banked = Quaternion::fromEuler(.65f,0,0);
+    auto turnTick = [&](float rate) {
+        sample(banked);
+        const Vector gyro = banked.inverse().rotate({0,0,rate});
+        return movement::update(.65f,0,0,gyro.x,gyro.y,gyro.z,1,nullptr,dt,
+                                running,true,true,host_millis);
+    };
+    for (int i=0;i<100;++i) {
+        assert(turnTick(.10f).yaw_lock_valid && running);
+        assert(movement::outcome() != MoveOutcome::REACHED);
+    }
+    for (int i=0;i<100 && running;++i) turnTick(0);
+    assert(!running && movement::outcome() == MoveOutcome::REACHED);
+
     // A lagging plant can still overshoot with a limited rate command.
     // Exercise the arrival condition with torque driving the simulated rate.
     g_params.rat_rll_p = .7f;

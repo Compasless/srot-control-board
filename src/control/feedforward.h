@@ -18,6 +18,9 @@ namespace feedforward {
 
 // Clear the learned auto-trim (call on mode entry so it isn't carried across modes).
 void reset();
+#ifdef SROT_ICM_CONTROL
+void resetDepthTrim();
+#endif
 
 // Add the model terms to the demands. gx/gy/gz = measured body rates (rad/s).
 // `mode` gates which terms apply; `learn` enables auto-trim learning (pass true only

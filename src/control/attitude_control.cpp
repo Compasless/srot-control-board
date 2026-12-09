@@ -57,8 +57,33 @@ static inline float updateRate(PID& pid, unsigned axis, float target, float rate
 
 // Yaw heading-hold: when the yaw stick is centred we hold this captured heading.
 static float s_yaw_target = 0.0f;
-static bool  s_yaw_hold   = false;
 static bool  s_yaw_capture_pending = false;   // capture heading on next centred cycle
+#ifdef SROT_ICM_CONTROL
+static bool s_braking_for_heading = false;
+static uint32_t s_yaw_release_us = 0, s_yaw_quiet_us = 0, s_yaw_previous_us = 0;
+
+static void brakeBeforeHeading() {
+    s_yaw_capture_pending = true;
+    s_braking_for_heading = true;
+    s_yaw_release_us = s_yaw_quiet_us = s_yaw_previous_us = 0;
+}
+
+static bool yawSettledForCapture(float measuredRate, float commandedRate) {
+    if (!s_gyro_stamp_us) return false;
+    if (!s_braking_for_heading) return true;
+    if (!s_yaw_release_us) s_yaw_release_us = s_gyro_stamp_us;
+    if (s_yaw_previous_us && s_gyro_stamp_us-s_yaw_previous_us > inertial::Attitude::gyroMaxAgeUs)
+        s_yaw_quiet_us = 0;
+    s_yaw_previous_us = s_gyro_stamp_us;
+    if (fabsf(measuredRate) <= .10f && fabsf(commandedRate) <= .10f) {
+        if (!s_yaw_quiet_us) s_yaw_quiet_us = s_gyro_stamp_us;
+    } else {
+        s_yaw_quiet_us = 0;
+    }
+    return (s_yaw_quiet_us && s_gyro_stamp_us-s_yaw_quiet_us >= 120000) ||
+           s_gyro_stamp_us-s_yaw_release_us >= 1250000;
+}
+#endif
 
 // Cubic stick expo: fine resolution near centre, full authority at the ends.
 static float applyExpo(float x, float e) {
@@ -171,17 +196,67 @@ void reset() {
     s_rate_yaw.reset();
 #ifdef SROT_ICM_CONTROL
     s_shaped_rate = {};
+    s_braking_for_heading = false;
+    s_yaw_release_us = s_yaw_quiet_us = s_yaw_previous_us = 0;
 #endif
-    s_yaw_hold = false;
-    s_yaw_capture_pending = true;   // capture heading on the next centred-stick cycle
+    s_yaw_capture_pending = true;
 }
 
 void holdYaw(float yaw_rad) {
     if (!isfinite(yaw_rad)) return;      // a NaN target would poison the hold forever
     s_yaw_target = wrapPi(yaw_rad);
-    s_yaw_hold   = true;
     s_yaw_capture_pending = false;       // an explicit target beats "capture on next cycle"
+#ifdef SROT_ICM_CONTROL
+    s_braking_for_heading = false;
+    s_yaw_release_us = s_yaw_quiet_us = s_yaw_previous_us = 0;
+#endif
 }
+
+#ifdef SROT_ICM_CONTROL
+void handoff() { brakeBeforeHeading(); }
+
+float headingRate(rotation::Vector bodyRates) {
+    return bodyRates.dot(s_attitude.inverse().rotate({0,0,1}));
+}
+
+static void stabilizeQuaternion(float targetRoll, float targetPitch, float steeringRate,
+                                float maximumYawRate, rotation::Vector gyro, float dt,
+                                float& roll, float& pitch, float& yaw) {
+    const auto down = s_attitude.inverse().rotate({0,0,1});
+    const auto forward = s_attitude.rotate({1,0,0});
+    const bool headingObservable = s_gyro_stamp_us && forward.x*forward.x+forward.y*forward.y >= .04f;
+    const bool steering = isfinite(steeringRate);
+    if (steering) {
+        brakeBeforeHeading();
+    } else if (s_yaw_capture_pending &&
+               yawSettledForCapture(gyro.dot(down),s_shaped_rate.dot(down)) &&
+               headingObservable) {
+        holdYaw(atan2f(forward.y,forward.x));
+    }
+
+    const auto target = rotation::Quaternion::fromEuler(targetRoll,targetPitch,s_yaw_target);
+    const auto tilt = rotation::tiltError(s_attitude,target);
+    const rotation::Vector tiltRate{
+        closingRate(tilt.x,g_params.ang_rll_p,MAX_ACRO_RATE),
+        closingRate(tilt.y,g_params.ang_pit_p,MAX_ACRO_RATE),
+        closingRate(tilt.z,g_params.ang_yaw_p,MAX_ACRO_RATE)};
+    float headingRate = steering ? steeringRate : 0;
+    if (!steering && !s_yaw_capture_pending && headingObservable) {
+        const auto tiltStep = rotation::Quaternion::fromVector(tilt);
+        const auto heading = ((s_attitude*tiltStep).inverse()*target).shortestVector();
+        const float headingError = tiltStep.rotate(heading).dot(down);
+        const float weight = constrain(1.f-tilt.norm()/1.57f, 0.f, 1.f);
+        headingRate = closingRate(headingError*weight,g_params.ang_yaw_p,maximumYawRate);
+    }
+
+    // Tilt feedback is perpendicular to local down even with unequal axis gains.
+    // Pilot yaw and automatic heading rates act about local down in body coordinates.
+    auto demand = tiltRate+down*(headingRate-tiltRate.dot(down));
+    const float largest = fmaxf(fabsf(demand.x),fmaxf(fabsf(demand.y),fabsf(demand.z)));
+    if (largest > MAX_ACRO_RATE) demand = demand*(MAX_ACRO_RATE/largest);
+    commandRates(demand,gyro,dt,roll,pitch,yaw);
+}
+#endif
 
 void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
                float meas_roll, float meas_pitch, float meas_yaw,
@@ -193,55 +268,40 @@ void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
     // Outer angle loop (roll/pitch) with stick expo → desired body rate.
     float tgt_roll  = applyExpo(stick_roll,  expo) * MAX_LEAN_RAD;
     float tgt_pitch = applyExpo(stick_pitch, expo) * MAX_LEAN_RAD;
-    float des_roll_rate  = (tgt_roll  - meas_roll)  * g_params.ang_rll_p;
-    float des_pitch_rate = (tgt_pitch - meas_pitch) * g_params.ang_pit_p;
-
     // Yaw: fine rate-command when the stick is active (PILOT_YAW_RATE deg/s, expo);
     // when centred, HOLD the last heading (angle-P → rate, clamped to the same max)
     // so you can nudge a few °/s then lock heading.
     float max_yaw_rate = g_params.pilot_yaw_rate * DEG2RAD;
     if (!(isfinite(max_yaw_rate) && max_yaw_rate > 0.0f)) max_yaw_rate = MAX_YAW_RATE;
     float yaw_stick = applyExpo(stick_yaw, expo);
-    float des_yaw_rate;
     const bool direct_yaw_rate = isfinite(yaw_rate_target);
     const bool steering = direct_yaw_rate || fabsf(yaw_stick) > 0.02f;
+    const float steering_rate = direct_yaw_rate
+        ? constrain(yaw_rate_target, -max_yaw_rate, max_yaw_rate)
+        : yaw_stick * max_yaw_rate;
+#ifdef SROT_ICM_CONTROL
+    (void)meas_roll; (void)meas_pitch; (void)meas_yaw;
+    stabilizeQuaternion(tgt_roll,tgt_pitch,steering ? steering_rate : NAN,max_yaw_rate,
+                        {gx,gy,gz},dt,out_roll,out_pitch,out_yaw);
+#else
+    const float des_roll_rate  = (tgt_roll  - meas_roll)  * g_params.ang_rll_p;
+    const float des_pitch_rate = (tgt_pitch - meas_pitch) * g_params.ang_pit_p;
+    float des_yaw_rate;
     if (steering) {
-        des_yaw_rate = direct_yaw_rate
-            ? constrain(yaw_rate_target, -max_yaw_rate, max_yaw_rate)
-            : yaw_stick * max_yaw_rate;
+        des_yaw_rate = steering_rate;
         s_yaw_target = meas_yaw;   // remember heading for when the stick releases
-        s_yaw_hold   = true;
         s_yaw_capture_pending = false;
     } else {
         // Centred stick: capture the heading on the first cycle after mode entry so
         // hold engages immediately (not only after the pilot nudges yaw once).
         if (s_yaw_capture_pending) {
             s_yaw_target = meas_yaw;
-            s_yaw_hold   = true;
             s_yaw_capture_pending = false;
         }
         float err = wrapPi(s_yaw_target - meas_yaw);
         des_yaw_rate = constrain(err * g_params.ang_yaw_p, -max_yaw_rate, max_yaw_rate);
     }
 
-#ifdef SROT_ICM_CONTROL
-    const auto target = rotation::Quaternion::fromEuler(tgt_roll, tgt_pitch, s_yaw_target);
-    const auto tilt = rotation::tiltError(s_attitude, target);
-    auto error = tilt;
-    if (!steering) {
-        const auto tiltStep = rotation::Quaternion::fromVector(tilt);
-        const auto heading = ((s_attitude*tiltStep).inverse()*target).shortestVector();
-        const float weight = constrain(1.f-tilt.norm()/1.57f, 0.f, 1.f);
-        error = error + tiltStep.rotate(heading)*weight;
-        des_yaw_rate = closingRate(error.z, g_params.ang_yaw_p, max_yaw_rate);
-    } else {
-        des_yaw_rate = constrain(des_yaw_rate+closingRate(tilt.z, g_params.ang_yaw_p, max_yaw_rate),
-                                 -max_yaw_rate, max_yaw_rate);
-    }
-    commandRates({closingRate(error.x, g_params.ang_rll_p, MAX_ACRO_RATE),
-                  closingRate(error.y, g_params.ang_pit_p, MAX_ACRO_RATE), des_yaw_rate},
-                 {gx,gy,gz},dt,out_roll,out_pitch,out_yaw);
-#else
     // Inner rate loop → torque, with feedforward (crisper small commands).
     out_roll  = updateRate(s_rate_roll, 0, des_roll_rate, gx, dt, g_params.rat_rll_ff * des_roll_rate);
     out_pitch = updateRate(s_rate_pitch, 1, des_pitch_rate, gy, dt, g_params.rat_pit_ff * des_pitch_rate);
