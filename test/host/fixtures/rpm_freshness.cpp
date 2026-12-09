@@ -47,14 +47,21 @@ static void publish(bool fresh, const int16_t rpm[NUM_THRUSTERS],
                     const uint8_t st[NUM_THRUSTERS], uint8_t fault) {
 #include "rpm_publish.inc"
 }
+static uint8_t learning_mask(uint32_t nowt) {
+    uint8_t present = 0;
+    int16_t rpm_now[NUM_THRUSTERS]{};
+#include "rpm_learning_mask.inc"
+    return present;
+}
 
 int main() {
     g_state.initMutexes();
     tl_tlm_t first{}, second{}, held{};
-    first.rpm[0]=1000; first.status[0]=TL_ST_PRESENT|TL_ST_RPM_VALID;
-    second=first; second.status[0]=TL_ST_PRESENT;
-    second.rpm[1]=2000; second.status[1]=TL_ST_PRESENT|TL_ST_RPM_VALID;
-    held=second; held.status[1]=TL_ST_PRESENT|TL_ST_WARNING;
+    const uint8_t direction=TL_ST_DIR_KNOWN|TL_ST_DIR_TRACKED;
+    first.rpm[0]=1000; first.status[0]=TL_ST_PRESENT|TL_ST_RPM_VALID|direction;
+    second=first; second.status[0]=TL_ST_PRESENT|direction;
+    second.rpm[1]=2000; second.status[1]=TL_ST_PRESENT|TL_ST_RPM_VALID|direction;
+    held=second; held.status[1]=TL_ST_PRESENT|TL_ST_WARNING|direction;
     held.fault_mask=4;
     receive(first); receive(second); receive(held);
     int16_t rpm[NUM_THRUSTERS]{};
@@ -62,8 +69,8 @@ int main() {
     host_millis=100;
     assert(thruster_link::poll(rpm,st,fault));
     assert(rpm[0]==1000 && rpm[1]==2000 && fault==4);
-    assert(st[0]==(TL_ST_PRESENT|TL_ST_RPM_VALID));
-    assert(st[1]==(TL_ST_PRESENT|TL_ST_RPM_VALID|TL_ST_WARNING));
+    assert(st[0]==(TL_ST_PRESENT|TL_ST_RPM_VALID|direction));
+    assert(st[1]==(TL_ST_PRESENT|TL_ST_RPM_VALID|TL_ST_WARNING|direction));
     publish(true,rpm,st,fault);
     assert(g_state.thrusters.rpm_stamp_ms[0]==100 && g_state.thrusters.rpm_stamp_ms[1]==100);
     assert(g_state.thrusters.rpm_stamp_ms[2]==0);
@@ -154,5 +161,15 @@ int main() {
     host_millis += 110; held.uptime_ms += 110;
     receive(held); assert(thruster_link::poll(rpm,st,fault));
     assert(thruster_link::buildIdentity(identity,stamp));
-    puts("RPM freshness: burst updates retained, held data cannot refresh stamps, CRC failures rejected PASS");
+    held.status[0] &= ~TL_ST_DIR_KNOWN;
+    receive(held); assert(thruster_link::poll(rpm,st,fault));
+    publish(true,rpm,st,fault);
+    assert(g_state.thrusters.rpm_stamp_ms[0] == 0);
+    g_state.thrusters.esc_present = 3;
+    g_state.thrusters.esc_status[0] = TL_ST_DIR_KNOWN;
+    g_state.thrusters.esc_status[1] = TL_ST_PRESENT;
+    g_state.thrusters.rpm_stamp_ms[0] = g_state.thrusters.rpm_stamp_ms[1] = host_millis;
+    assert(learning_mask(host_millis) == 1);
+    assert(learning_mask(host_millis + 50) == 0);
+    puts("RPM freshness: burst updates, held data, unknown-direction learning gates and CRC rejection PASS");
 }

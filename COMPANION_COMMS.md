@@ -1105,7 +1105,37 @@ interval. Raw mode, neutral, disarm, beacon and driver replacement clear PI stat
 The Pico sets TL_ST_WARNING while armed in closed-loop RPM mode with stale eRPM.
 Hengla forwards the live warning bitmask as `ESC_WARN`, with bit i naming channel
 i+1. NaN means the current warning status is unavailable. Rising warning bits
-also produce `RPM feedback stale mask=XX feedforward` STATUSTEXT. A snapshot mutex
+also produce `RPM feedback invalid mask=XX feedforward` STATUSTEXT. A snapshot mutex
 miss or stale Pico telemetry cannot claim a clear warning mask.
 
 Physical load-step, reversal and telemetry-drop qualification remain open in #62.
+
+### RPM direction validity
+
+Pico status bits now include DIR_TRACKED (0x10), DIR_KNOWN (0x04) and REVERSING
+(0x08). Existing command/config/telemetry layouts are preserved. DIR_KNOWN means
+direction inferred from a fresh magnitude below 60 mechanical rpm while a
+non-neutral command was applied. This is command/low-speed provenance. Independent
+rotor direction remains unmeasured.
+
+A command-direction change or 50 ms eRPM gap invalidates the inference immediately.
+Reversal remains explicitly unknown until a fresh low-speed receipt under the new
+command. No elapsed-time rule assigns the requested sign. Unknown direction can
+persist if low-speed packets are absent. Neutral, reset and driver recreation
+require new evidence. Reported RPM retains positive magnitude while unknown.
+The existing TL_ST_RPM_VALID bit denotes a new magnitude sample.
+
+Pico PI correction requires DIR_KNOWN plus fresh eRPM. Unknown direction clears
+the integral and uses the existing shaped-feedforward warning policy. Hengla
+clears signed-RPM timestamps when direction is unknown, so MOTOR_TUNE refuses
+that input. Thrust-trim learning requires direction-known samples younger than
+50 ms. Overspeed monitoring and unsigned ESC_TELEMETRY magnitude remain available.
+
+Direct USB `RPM_DIR` is the fresh direction-known channel bitmask, and `RPM_REV`
+is the reversal-pending mask. NaN denotes unavailable or legacy untracked status.
+Signed ESC_STATUS banks are emitted only when all four channels have fresh inferred
+direction. Unsigned ESC_TELEMETRY banks continue carrying magnitude. Hosts must
+preserve the distinction between an inferred direction and independent measurement.
+Per-channel acquisition sequence/provenance transport and exact-assembly physical
+direction validation remain open in #88. Existing firmware without DIR_TRACKED
+supplies unknown signed direction to the new learning gates.

@@ -144,20 +144,37 @@ static inline uint16_t rawToThrottle(int16_t d) {
     return (uint16_t)v;
 }
 
-// Bidirectional DShot reports an UNSIGNED eRPM magnitude, so the sign has to come from
-// the direction we are driving. Flipping it the instant the command reverses is wrong:
-// the prop has inertia and is still turning the old way, so the reported speed would jump
-// by 2x in one cycle (e.g. +900 -> -900), which a controller sees as a huge fake error.
-// Only adopt the new sign once the wheel has actually slowed through zero.
+// Direction is inferred from low-speed eRPM plus the applied command. Command edges
+// and sample gaps invalidate it. Unknown samples carry positive magnitude.
 static const int32_t RPM_SIGN_FLIP_MAX = 60;      // below this the prop may have reversed
 static int8_t s_rpm_sign[TL_NUM_THRUSTERS] = {1}; // last reported sign, per motor
+static int8_t s_direction_cmd[TL_NUM_THRUSTERS] = {0};
+static bool s_rpm_known[TL_NUM_THRUSTERS] = {false};
+static bool s_rpm_reversing[TL_NUM_THRUSTERS] = {false};
+
+static void setRpmDirection(int idx, int8_t want) {
+    if (want != s_direction_cmd[idx]) {
+        s_rpm_reversing[idx] = want && s_direction_cmd[idx] && want != s_direction_cmd[idx];
+        s_rpm_known[idx] = false;
+        s_rpm_sample_us[idx] = 0;
+        s_direction_cmd[idx] = want;
+    }
+}
 
 static inline int16_t signedRpm(int idx, int dir, uint32_t erpm) {
     int32_t mag = (int32_t)(erpm / THR_POLE_PAIRS);
     if (mag > 32000) mag = 32000;
-    int8_t want = (dir < 0) ? -1 : 1;
-    if (mag < RPM_SIGN_FLIP_MAX) s_rpm_sign[idx] = want;   // slow enough to have flipped
-    return (s_rpm_sign[idx] < 0) ? (int16_t)(-mag) : (int16_t)mag;
+    if (!s_rpm_sample_us[idx] || micros() - s_rpm_sample_us[idx] >= RPM_FEEDBACK_TIMEOUT_US)
+        s_rpm_known[idx] = false;
+    const int8_t want = dir < 0 ? -1 : (dir > 0 ? 1 : 0);
+    setRpmDirection(idx, want);
+    if (want && mag < RPM_SIGN_FLIP_MAX) {
+        if (!s_rpm_known[idx]) s_rpm_sample_us[idx] = 0;
+        s_rpm_sign[idx] = want;
+        s_rpm_known[idx] = true;
+        s_rpm_reversing[idx] = false;
+    }
+    return s_rpm_known[idx] && s_rpm_sign[idx] < 0 ? (int16_t)(-mag) : (int16_t)mag;
 }
 
 // A signed throttle level (-1..1) -> raw DShot 3D value (0 | 48..2047), 1048 = neutral.
@@ -196,7 +213,7 @@ static float shapeRpmLevel(float level, float previous, int16_t target) {
 }
 
 static float rpmLevel(int motor, int16_t target, uint32_t now_us) {
-    const bool feedback = rpmFeedbackFresh(motor, now_us);
+    const bool feedback = s_rpm_known[motor] && rpmFeedbackFresh(motor, now_us);
     if (!g_rpm_loop || !feedback) s_integ[motor] = 0;
     const float error = feedback ? ((float)target - s_filt_rpm[motor]) / g_rpm_max : 0;
     const float base = g_rpm_ff_a * target + (g_rpm_loop ? g_rpm_kp * error : 0);
@@ -220,6 +237,8 @@ static void initDrivers(bool bidir) {
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
         s_rpm_sample_us[i] = s_rpm_interval_us[i] = 0;
         s_rpm_new[i] = false;
+        s_rpm_known[i] = s_rpm_reversing[i] = false;
+        s_direction_cmd[i] = 0;
         s_integ[i] = s_prev_lvl[i] = s_filt_rpm[i] = 0;
     }
     for (int i = 0; i < TL_NUM_THRUSTERS; i++) if (s_esc[i])  { delete s_esc[i];  s_esc[i]  = nullptr; }
@@ -303,13 +322,13 @@ void loop() {
         int16_t rawval;
         int     dir;
         if (!armed) {                                   // disarm/link-loss/estop -> stop
-            rawval = 0; dir = 1; s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
+            rawval = 0; dir = 0; s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
         } else if (rpm_mode) {                          // Stage 2: FF + PI + dynamic idle + slew
             int16_t target = cmd[i];                    // signed target RPM
             bool centred = (fabsf((float)target) < g_rpm_min_target);
             if (centred && g_rpm_idle >= 1.0f) target = (int16_t)g_rpm_idle;   // dynamic idle (fwd)
             if (centred && g_rpm_idle < 1.0f) {
-                rawval = 1048; dir = 1; s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
+                rawval = 1048; dir = 0; s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
             } else {
                 const float lvl = rpmLevel(i, target, micros());
                 s_prev_lvl[i] = lvl;
@@ -323,7 +342,7 @@ void loop() {
         } else {                                        // Stage 1: raw DShot passthrough
             s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
             rawval = cmd[i];
-            dir = (rawval >= 48 && rawval <= 1047) ? -1 : 1;
+            dir = rawval == 0 || rawval == 1048 ? 0 : ((rawval >= 48 && rawval <= 1047) ? -1 : 1);
         }
         rv[i] = rawval; dr[i] = dir;
     }
@@ -367,7 +386,8 @@ void loop() {
                 s_tc_none[i]++;
                 break;
             }
-            rpm[i] = (int16_t)s_filt_rpm[i];
+            setRpmDirection(i, rv[i] == -1 ? 0 : dr[i]);
+            rpm[i] = s_rpm_known[i] ? (int16_t)s_filt_rpm[i] : (int16_t)fabsf(s_filt_rpm[i]);
 
             // ---- 2. SEND this cycle's frame ---------------------------------------
             if (rv[i] == -1) {                          // beacon chirp
@@ -387,7 +407,10 @@ void loop() {
                 s_filt_rpm[i] = 0.0f;
                 rpm[i] = 0;
             }
-            if (armed && rpm_mode && g_rpm_loop && !rpmFeedbackFresh(i, micros()))
+            status[i] |= TL_ST_DIR_TRACKED;
+            if (s_rpm_known[i] && rpmFeedbackFresh(i, micros())) status[i] |= TL_ST_DIR_KNOWN;
+            if (s_rpm_reversing[i]) status[i] |= TL_ST_REVERSING;
+            if (armed && rpm_mode && g_rpm_loop && (!s_rpm_known[i] || !rpmFeedbackFresh(i, micros())))
                 status[i] |= TL_ST_WARNING;
             // fault: PRESENT but commanded to spin and effectively stopped.
             int16_t meas_mag = (int16_t)fabsf(s_filt_rpm[i]);
@@ -420,7 +443,7 @@ void loop() {
             }
             if (s_esc4[g]) s_esc4[g]->sendRaw12Bit(raw12);
         }
-        for (int i = 0; i < TL_NUM_THRUSTERS; i++) { rpm[i] = 0; status[i] = 0; s_nospin_ms[i] = 0; }
+        for (int i = 0; i < TL_NUM_THRUSTERS; i++) { rpm[i] = 0; status[i] = TL_ST_DIR_TRACKED; s_nospin_ms[i] = 0; }
     }
 
     // Publish telemetry for core1 to send.

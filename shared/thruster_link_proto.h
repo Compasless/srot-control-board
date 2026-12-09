@@ -41,6 +41,9 @@
 #define TL_ST_PRESENT      0x02   // ESC seen recently (any valid telemetry) => connected.
                                   // Clear = no telemetry at all: ESC absent, OR an ESC
                                   // without bidirectional DShot enabled ("not detected").
+#define TL_ST_DIR_KNOWN    0x04   // direction inferred from low-speed receipt + applied command
+#define TL_ST_REVERSING    0x08   // command direction changed; awaiting low-speed evidence
+#define TL_ST_DIR_TRACKED  0x10   // sender implements explicit direction validity
 #define TL_ST_WARNING      0x40
 #define TL_ST_ALERT        0x80
 
@@ -60,7 +63,7 @@ typedef struct __attribute__((packed)) {
     uint8_t  magic1;                        // TL_MAGIC_TLM_1
     uint8_t  seq;                           // echoes the last command seq acted on
     uint8_t  fault_mask;                    // bit i set = thruster i faulted
-    int16_t  rpm[TL_NUM_THRUSTERS];         // signed mechanical RPM (eRPM / pole_pairs)
+    int16_t  rpm[TL_NUM_THRUSTERS];         // mechanical RPM; sign usable only with TL_ST_DIR_KNOWN
     uint8_t  status[TL_NUM_THRUSTERS];      // TL_ST_* per thruster
     uint32_t uptime_ms;                     // Pico millis() — ESP32 detects a Pico reset if this
                                             // jumps backward (definitive "did the Pico reboot?")

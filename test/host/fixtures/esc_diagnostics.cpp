@@ -83,7 +83,7 @@ int main() {
     snap.esc_warning = 4;
     reportEscNotDetected(snap, 1700);
     assert(status_texts.size() == 1);
-    assert(status_texts.back().second == "RPM feedback stale mask=04 feedforward");
+    assert(status_texts.back().second == "RPM feedback invalid mask=04 feedforward");
     reportEscNotDetected(snap, 1701);
     assert(status_texts.size() == 1);
     snap.esc_warning = NAN;

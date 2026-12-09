@@ -10,6 +10,7 @@ static uint8_t g_rpm_loop=1;
 static float s_integ[8]{}, s_prev_lvl[8]{}, s_filt_rpm[8]{};
 static uint32_t s_rpm_sample_us[8]{}, s_rpm_interval_us[8]{}, s_last_tlm_ms[8]{}, s_nospin_ms[8]{};
 static bool s_rpm_new[8]{};
+static bool s_rpm_known[8]{};
 static uint16_t s_tc_erpm[8]{}, s_tc_edt[8]{}, s_tc_crc[8]{}, s_tc_none[8]{};
 static int s_prev_dir[8]{};
 static int16_t signedRpm(int, int, uint32_t value) { return (int16_t)value; }
@@ -50,6 +51,7 @@ static void reset() {
         s_integ[i]=s_prev_lvl[i]=s_filt_rpm[i]=0;
         s_rpm_sample_us[i]=s_rpm_interval_us[i]=0;
         s_rpm_new[i]=false;
+        s_rpm_known[i]=true;
     }
 }
 
@@ -114,6 +116,9 @@ int main() {
     s_integ[0]=.3f; output(1000,false,true,true); assert(s_integ[0]==0);
     reset(); g_rpm_loop=0; s_integ[0]=.3f;
     assert(fabsf(output(1000)-.25f)<1e-6f && s_integ[0]==0);
+    reset(); packet(BidirDshotTelemetryType::ERPM,1000);
+    s_rpm_known[0]=false; s_integ[0]=.3f;
+    assert(fabsf(output(1000)-.25f)<1e-6f && s_integ[0]==0 && warning());
 
     reset(); test_us=UINT32_MAX-200;
     packet(BidirDshotTelemetryType::ERPM,1000); output(2000);

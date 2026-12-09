@@ -157,6 +157,14 @@ int main() {
     mav_stream::Snap health;
     mav_stream::snapshot(health);
     assert(health.esc_warning == 4);
+    assert(!isfinite(health.rpm_direction));
+    for (auto& status : g_state.thrusters.esc_status) status |= TL_ST_DIR_TRACKED;
+    g_state.thrusters.esc_status[0] |= TL_ST_DIR_KNOWN;
+    g_state.thrusters.rpm_stamp_ms[0] = host_millis;
+    g_state.thrusters.esc_status[1] |= TL_ST_REVERSING;
+    mav_stream::Snap direction;
+    mav_stream::snapshot(direction);
+    assert(direction.rpm_direction == 1 && direction.rpm_reversing == 2);
     g_state.mtx_thrusters->fail_next = 1;
     mav_stream::Snap busy;
     mav_stream::snapshot(busy);
@@ -165,6 +173,22 @@ int main() {
     mav_stream::Snap expired;
     mav_stream::snapshot(expired);
     assert(!isfinite(expired.esc_warning));
+    mav_stream::Snap rpm_report;
+    rpm_report.rpm[0] = -700;
+    sent.clear();
+    mav_stream::sendEscStatus(rpm_report, host_millis);
+    assert(sent.size() == 2); // unsigned magnitude remains available without a known direction
+    mavlink_esc_telemetry_1_to_4_t magnitude;
+    mavlink_msg_esc_telemetry_1_to_4_decode(&sent[0], &magnitude);
+    assert(magnitude.rpm[0] == 700);
+    sent.clear();
+    rpm_report.rpm_direction = 0x0F;
+    mav_stream::sendEscStatus(rpm_report, host_millis);
+    assert(sent.size() == 3 && sent[0].msgid == MAVLINK_MSG_ID_ESC_STATUS);
+    mavlink_esc_status_t signed_status;
+    mavlink_msg_esc_status_decode(&sent[0], &signed_status);
+    assert(signed_status.rpm[0] == -700);
+    sent.clear();
 
     for (auto target : {std::pair<uint8_t,uint8_t>{0,0}, {MAV_SYSTEM_ID,MAV_COMPONENT_ID}}) {
         mavlink_message_t request;

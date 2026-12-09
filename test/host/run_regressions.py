@@ -29,6 +29,7 @@ cases = {
     'rpm_freshness': [],
     'pico_config': [],
     'pico_pi': [],
+    'rpm_direction': [],
     'velocity_receiver': [],
     'pico_usb': [],
     'arming': ['control/arming.cpp'],
@@ -65,6 +66,10 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
+        if name=='rpm_direction':
+            source=(root/'src/pico/main.cpp').read_text()
+            start=source.index('static const int32_t RPM_SIGN_FLIP_MAX')
+            (Path(d)/'rpm_direction.inc').write_text(source[start:source.index('// A signed throttle level',start)])
         if name=='pico_pi':
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static bool rpmFeedbackFresh(')
@@ -74,8 +79,8 @@ for name, modules in cases.items():
             start=source.index('    int16_t rv[TL_NUM_THRUSTERS]')
             (Path(d)/'pico_pi_output.inc').write_text(source[start:source.index('    // ---- output + telemetry',start)])
             start=source.index('            case BidirDshotTelemetryType::ERPM:')
-            (Path(d)/'pico_pi_observe.inc').write_text(source[start:source.index('            rpm[i] =',start)])
-            start=source.index('            if (armed && rpm_mode && g_rpm_loop && !rpmFeedbackFresh(')
+            (Path(d)/'pico_pi_observe.inc').write_text(source[start:source.index('            setRpmDirection(i,',start)])
+            start=source.index('            if (armed && rpm_mode && g_rpm_loop && (')
             (Path(d)/'pico_pi_warning.inc').write_text(source[start:source.index('            // fault:',start)])
         if name=='pico_config':
             source=(root/'src/pico/main.cpp').read_text()
@@ -97,6 +102,8 @@ for name, modules in cases.items():
             start=source.index('                if (fresh) {')
             end=source.index('                g_state.thrusters.link_ok',start)
             (Path(d)/'rpm_publish.inc').write_text(source[start:end])
+            start=source.index('                      for (int i = 0; i < NUM_THRUSTERS; ++i) {', source.index('// Only learn while armed'))
+            (Path(d)/'rpm_learning_mask.inc').write_text(source[start:source.index('                  } else {',start)])
         if name in ('motor_tune', 'motor_tune_mongla7'):
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('            if (armed && am >= 0 && am < NUM_THRUSTERS)')

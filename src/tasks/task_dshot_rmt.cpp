@@ -170,7 +170,9 @@ void Task_DShot_RMT(void* pv) {
                     uint8_t present = 0;
                     for (int i = 0; i < NUM_THRUSTERS; ++i) {
                         g_state.thrusters.rpm[i] = rpm[i];
-                        if (st[i] & TL_ST_RPM_VALID) g_state.thrusters.rpm_stamp_ms[i] = millis();
+                        if ((st[i] & (TL_ST_RPM_VALID | TL_ST_DIR_KNOWN)) == (TL_ST_RPM_VALID | TL_ST_DIR_KNOWN))
+                            g_state.thrusters.rpm_stamp_ms[i] = millis();
+                        if (!(st[i] & TL_ST_DIR_KNOWN)) g_state.thrusters.rpm_stamp_ms[i] = 0;
                         g_state.thrusters.esc_status[i] = st[i];
                         if (st[i] & TL_ST_PRESENT) present |= (1 << i);
                     }
@@ -227,8 +229,14 @@ void Task_DShot_RMT(void* pv) {
                 int16_t rpm_now[NUM_THRUSTERS] = {0};
                 { StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
                   if (lk.ok()) {
-                      present = g_state.thrusters.esc_present;
-                      for (int i = 0; i < NUM_THRUSTERS; ++i) rpm_now[i] = g_state.thrusters.rpm[i];
+                      for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                          rpm_now[i] = g_state.thrusters.rpm[i];
+                          if ((g_state.thrusters.esc_present & (1u << i)) &&
+                              (g_state.thrusters.esc_status[i] & TL_ST_DIR_KNOWN) &&
+                              g_state.thrusters.rpm_stamp_ms[i] &&
+                              nowt - g_state.thrusters.rpm_stamp_ms[i] < 50)
+                              present |= 1u << i;
+                      }
                   } else {
                       allow = false;   // couldn't read a consistent snapshot this tick
                   } }

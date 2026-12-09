@@ -387,6 +387,9 @@ and shaped feedforward remains active with TL_ST_WARNING. The first recovered
 sample seeds the filter and interval without integrating the gap. Disarm,
 neutral, raw mode, beacon and driver replacement clear PI state. Ki retains its
 per-500 µs units. Dynamic idle supplies a positive idle target when configured.
+Direction-dependent PI and learning also require fresh DIR_KNOWN evidence.
+A command edge or 50 ms sample gap invalidates direction, and recovery requires
+a low-speed receipt under a non-neutral command. Unknown RPM carries magnitude.
 
 Fault detection distinguishes two cases from telemetry.
 

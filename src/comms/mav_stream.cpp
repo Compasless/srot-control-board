@@ -54,6 +54,7 @@ struct Snap {
     bool    demand_valid = false;
     uint8_t esc_fault = 0;              // bit i = thruster i faulted
     float   esc_warning = NAN;         // fresh TL_ST_WARNING mask, NaN when unknown
+    float   rpm_direction = NAN, rpm_reversing = NAN;
     uint8_t esc_present = 0;            // bit i = thruster i sending telemetry (connected)
     bool    thr_link_ok = false;        // Pico link alive
     // AUTO movement (SROT_MOVE progress/telemetry)
@@ -134,9 +135,20 @@ static void snapshot(Snap& s) {
             if (thr.link_ok && thr.pico_tlm_stamp_ms &&
                 millis() - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS) {
                 uint8_t warnings = 0;
+                uint8_t tracked = 0, known = 0, reversing = 0;
                 for (int i = 0; i < NUM_THRUSTERS; ++i)
+                {
                     if (thr.esc_status[i] & TL_ST_WARNING) warnings |= 1u << i;
+                    if (thr.esc_status[i] & TL_ST_DIR_TRACKED) tracked |= 1u << i;
+                    if ((thr.esc_status[i] & TL_ST_DIR_KNOWN) && thr.rpm_stamp_ms[i] &&
+                        millis() - thr.rpm_stamp_ms[i] < 50) known |= 1u << i;
+                    if (thr.esc_status[i] & TL_ST_REVERSING) reversing |= 1u << i;
+                }
                 s.esc_warning = warnings;
+                if (tracked == (uint8_t)((1u << NUM_THRUSTERS) - 1u)) {
+                    s.rpm_direction = known;
+                    s.rpm_reversing = reversing;
+                }
             }
             for (int i = 0; i < NUM_THRUSTERS; ++i) {
                 s_rpm_last[i] = g_state.thrusters.rpm[i];
@@ -172,7 +184,7 @@ static void reportEscNotDetected(const Snap& s, uint32_t now) {
         const uint8_t warnings = (uint8_t)s.esc_warning;
         if (warnings & ~previous_warning) {
             char message[50];
-            snprintf(message, sizeof(message), "RPM feedback stale mask=%02X feedforward", warnings);
+            snprintf(message, sizeof(message), "RPM feedback invalid mask=%02X feedforward", warnings);
             queueStatusText(MAV_SEVERITY_WARNING, message);
         }
         previous_warning = warnings;
@@ -233,6 +245,8 @@ static void reportEscNotDetected(const Snap& s, uint32_t now) {
 // consumer should treat 0 as "not instrumented", not "measured zero".
 static void sendEscStatus(const Snap& s, uint32_t t) {
     for (int base = 0; base < NUM_THRUSTERS; base += 4) {
+        const uint8_t bank = (uint8_t)(0x0Fu << base);
+        if (!isfinite(s.rpm_direction) || ((uint8_t)s.rpm_direction & bank) != bank) continue;
         int32_t rpm[4]; float volt[4] = {0}, curr[4] = {0};
         for (int i = 0; i < 4; ++i) rpm[i] = (base + i < NUM_THRUSTERS) ? s.rpm[base + i] : 0;
         mavlink_message_t m;
@@ -1185,6 +1199,8 @@ void update(uint32_t now) {
         t_nvf = now;
         sendNamed(now, "ESC_PRES", (float)s_esc_ever_seen);
         sendNamed(now, "ESC_WARN", s.esc_warning);
+        sendNamed(now, "RPM_DIR", s.rpm_direction);
+        sendNamed(now, "RPM_REV", s.rpm_reversing);
         // LEAK also rides SYS_STATUS's extended health bits now (see sendSysStatus). Kept here
         // for ONE release as a deprecated duplicate so the companion has a migration window --
         // pymavlink caches one message per msgid, so LEAK sharing NAMED_VALUE_FLOAT with
