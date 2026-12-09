@@ -62,9 +62,9 @@ int main() {
         assert(sent.size() == 1 && sent[0].msgid == id);
     }
     assert(command(MAVLINK_MSG_ID_SYS_STATUS) == MAV_RESULT_ACCEPTED);
-    mavlink_sys_status_t health;
-    mavlink_msg_sys_status_decode(&sent.back(), &health);
-    assert(health.drop_rate_comm==1250 && health.errors_comm==7);
+    mavlink_sys_status_t link_health;
+    mavlink_msg_sys_status_decode(&sent.back(), &link_health);
+    assert(link_health.drop_rate_comm==1250 && link_health.errors_comm==7);
     sent.clear();
     assert(command(MAVLINK_MSG_ID_AUTOPILOT_VERSION) == MAV_RESULT_ACCEPTED);
     mavlink_autopilot_version_t version;
