@@ -642,7 +642,6 @@ int indexOf(const char* name) {
 bool getByName(const char* name, float& value_out) {
     int i = indexOf(name);
     if (i < 0) return false;
-    if (!rpm_parameter_valid(name, value)) return false;
     value_out = (s_table[i].cal_id != CALP_NONE) ? calGet(s_table[i].cal_id)
                                                  : *s_table[i].ptr;
     return true;
@@ -685,6 +684,7 @@ bool set(const char* name, float value, bool* persisted, bool* deferred) {
     if (deferred) *deferred = false;
     int i = indexOf(name);
     if (i < 0) return false;
+    if (!rpm_parameter_valid(name, value)) return false;
     if (strcmp(name, "FRAME_CLASS") == 0 &&
         value != 0.0f && (!SROT_ENABLE_GEOMETRIC_FRAMES || !frames::selectable(value)))
         return false;
