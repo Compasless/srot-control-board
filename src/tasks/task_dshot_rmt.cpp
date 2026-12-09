@@ -170,9 +170,10 @@ void Task_DShot_RMT(void* pv) {
                     uint8_t present = 0;
                     for (int i = 0; i < NUM_THRUSTERS; ++i) {
                         g_state.thrusters.rpm[i] = rpm[i];
-                        if ((st[i] & (TL_ST_RPM_VALID | TL_ST_DIR_KNOWN)) == (TL_ST_RPM_VALID | TL_ST_DIR_KNOWN))
+                        const uint8_t known = TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN;
+                        if ((st[i] & (TL_ST_RPM_VALID | known)) == (TL_ST_RPM_VALID | known))
                             g_state.thrusters.rpm_stamp_ms[i] = millis();
-                        if (!(st[i] & TL_ST_DIR_KNOWN)) g_state.thrusters.rpm_stamp_ms[i] = 0;
+                        if ((st[i] & known) != known) g_state.thrusters.rpm_stamp_ms[i] = 0;
                         g_state.thrusters.esc_status[i] = st[i];
                         if (st[i] & TL_ST_PRESENT) present |= (1 << i);
                     }
@@ -232,7 +233,8 @@ void Task_DShot_RMT(void* pv) {
                       for (int i = 0; i < NUM_THRUSTERS; ++i) {
                           rpm_now[i] = g_state.thrusters.rpm[i];
                           if ((g_state.thrusters.esc_present & (1u << i)) &&
-                              (g_state.thrusters.esc_status[i] & TL_ST_DIR_KNOWN) &&
+                              (g_state.thrusters.esc_status[i] & (TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN)) ==
+                                  (TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN) &&
                               g_state.thrusters.rpm_stamp_ms[i] &&
                               nowt - g_state.thrusters.rpm_stamp_ms[i] < 50)
                               present |= 1u << i;

@@ -166,10 +166,12 @@ int main() {
     publish(true,rpm,st,fault);
     assert(g_state.thrusters.rpm_stamp_ms[0] == 0);
     g_state.thrusters.esc_present = 3;
-    g_state.thrusters.esc_status[0] = TL_ST_DIR_KNOWN;
+    g_state.thrusters.esc_status[0] = TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN;
     g_state.thrusters.esc_status[1] = TL_ST_PRESENT;
     g_state.thrusters.rpm_stamp_ms[0] = g_state.thrusters.rpm_stamp_ms[1] = host_millis;
     assert(learning_mask(host_millis) == 1);
     assert(learning_mask(host_millis + 50) == 0);
+    g_state.thrusters.esc_status[0] = TL_ST_DIR_KNOWN;
+    assert(learning_mask(host_millis) == 0);
     puts("RPM freshness: burst updates, held data, unknown-direction learning gates and CRC rejection PASS");
 }
