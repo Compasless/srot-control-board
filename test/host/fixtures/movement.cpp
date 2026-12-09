@@ -27,6 +27,7 @@ void sendStatusText(uint8_t,const char*) {}
 #include "move_reporting.inc"
 }
 static uint8_t s_cmd_src_sys=255, s_cmd_src_comp=190;
+static bool kill_inhibit=false;
 #ifdef SROT_DISTANCE_CONTROL
 static uint64_t esp_timer_get_time() { return uint64_t(host_millis) * 1000; }
 #endif
@@ -46,6 +47,7 @@ static void publish(uint32_t prev_mv_seq, FlightMode mode = FlightMode::AUTO,
 }
 struct MoveInput {
     FlightMode mode=FlightMode::AUTO;
+    bool depth_ok=true;
     uint32_t mv_seq=12, mv_retired_seq=0;
     uint8_t mv_type=(uint8_t)movement::Type::DIVE, mv_submode=0;
     float mv_primary=4, mv_speed=0, mv_aux=0, mv_timeout=2, yaw=0, depth=1;

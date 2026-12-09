@@ -15,7 +15,7 @@ namespace stunt { void abort() {} }
 namespace pattern { void abort() {} }
 #include "loop_input.inc"
 static void disarm(bool miss) {
-    LoopIn in{}; bool prev_armed=true;
+    LoopIn in{}; bool prev_armed=true, kill_inhibit=false;
     in.armed=false; in.test_override=true; in.test_motor=0;
     in.test_throttle=.15f; in.test_expire=host_millis+3000;
     g_state.thrusters.test_override=true;
@@ -48,7 +48,7 @@ int main() {
     LoopIn in{}; in.test_override=true; in.test_motor=0; in.test_throttle=.15f;
     for (int i=0;i<NUM_THRUSTERS;++i) in.dir[i]=1;
     host_millis=UINT32_MAX-50; in.test_expire=host_millis+200;
-    bool armed=true; int16_t dshot[NUM_THRUSTERS]{};
+    bool armed=true, kill_inhibit=false; int16_t dshot[NUM_THRUSTERS]{};
 #include "motor_test.inc"
     assert(test_active && dshot[0]>1048);
     puts("disarm: active override cleared, lock-miss local stop, both output gates, armed deadline wrap");
