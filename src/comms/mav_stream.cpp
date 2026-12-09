@@ -268,6 +268,9 @@ static bool sendHeartbeat(const Snap& s) {
 }
 
 static bool sendAttitude(const Snap& s, uint32_t t) {
+    if (!s.sensors_valid || !s.imu_ok) return false;
+    for (float value : {s.roll, s.pitch, s.yaw, s.gx, s.gy, s.gz})
+        if (!isfinite(value)) return false;
     mavlink_message_t m;
     mavlink_msg_attitude_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         t, s.roll, s.pitch, s.yaw, s.gx, s.gy, s.gz);
@@ -275,24 +278,33 @@ static bool sendAttitude(const Snap& s, uint32_t t) {
 }
 
 static bool sendScaledImu(const Snap& s, uint32_t t) {
+    if (!s.sensors_valid || !s.imu_ok) return false;
+    // Validate before float-to-integer conversion, including overflow of finite inputs.
+    const float scaled[] = {
+        (s.lx + s.grx) / 9.80665f * 1000.0f,
+        (s.ly + s.gry) / 9.80665f * 1000.0f,
+        (s.lz + s.grz) / 9.80665f * 1000.0f,
+        s.gx * 1000.0f, s.gy * 1000.0f, s.gz * 1000.0f,
+        s.mx * 10.0f, s.my * 10.0f, s.mz * 10.0f
+    };
+    int16_t axes[9];
+    for (unsigned i = 0; i < 9; ++i) {
+        if (!isfinite(scaled[i]) || scaled[i] < INT16_MIN || scaled[i] > INT16_MAX) return false;
+        axes[i] = (int16_t)scaled[i];
+    }
+    // Temperature is optional, with MAVLink zero meaning unavailable.
+    const float temp = s.wtemp * 100.0f;
+    const int16_t temperature = s.depth_ok && isfinite(temp) && temp >= INT16_MIN && temp <= INT16_MAX
+        ? (int16_t)temp : 0;
     mavlink_message_t m;
-    // accel (incl. gravity) in mg; gyro in mrad/s; mag in mgauss (uT×10).
-    int16_t xa = (int16_t)((s.lx + s.grx) / 9.80665f * 1000.0f);
-    int16_t ya = (int16_t)((s.ly + s.gry) / 9.80665f * 1000.0f);
-    int16_t za = (int16_t)((s.lz + s.grz) / 9.80665f * 1000.0f);
     mavlink_msg_scaled_imu2_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t,
-        xa, ya, za,
-        (int16_t)(s.gx * 1000.0f), (int16_t)(s.gy * 1000.0f), (int16_t)(s.gz * 1000.0f),
-        (int16_t)(s.mx * 10.0f), (int16_t)(s.my * 10.0f), (int16_t)(s.mz * 10.0f),
-        // Temperature comes from the Bar30, not the IMU. 0 is the MAVLink-defined
-        // "temperature not provided" sentinel for this field, so suppressing it when the
-        // baro is unhealthy is spec-correct rather than a local convention. Sending the
-        // number anyway is what let a -160 C reading look like a measurement.
-        s.depth_ok ? (int16_t)(s.wtemp * 100.0f) : (int16_t)0);
+        axes[0], axes[1], axes[2], axes[3], axes[4], axes[5], axes[6], axes[7], axes[8], temperature);
     return mav::tx(m);
 }
 
 static bool sendScaledPressure(const Snap& s, uint32_t t) {
+    if (!s.sensors_valid || !s.depth_ok || !isfinite(s.pressure) ||
+        !isfinite(s.wtemp) || s.wtemp * 100.0f < INT16_MIN || s.wtemp * 100.0f > INT16_MAX) return false;
     mavlink_message_t m;
     mavlink_msg_scaled_pressure2_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t,
         s.pressure, 0.0f, (int16_t)(s.wtemp * 100.0f), 0);
@@ -300,10 +312,10 @@ static bool sendScaledPressure(const Snap& s, uint32_t t) {
 }
 
 static bool sendVfrHud(const Snap& s) {
+    if (!s.sensors_valid || !s.depth_ok || !isfinite(s.depth) || !isfinite(s.yaw)) return false;
     mavlink_message_t m;
-    float hdg = s.yaw * 57.2957795f;
-    while (hdg < 0) hdg += 360.0f;
-    while (hdg >= 360.0f) hdg -= 360.0f;
+    float hdg = fmodf(s.yaw, 6.28318530718f) * 57.2957795f;
+    if (hdg < 0) hdg += 360.0f;
     mavlink_msg_vfr_hud_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         0.0f, 0.0f, (int16_t)hdg, (uint16_t)s.throttle_pct, -s.depth, 0.0f);
     return mav::tx(m);

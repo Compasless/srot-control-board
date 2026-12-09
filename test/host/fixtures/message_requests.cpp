@@ -72,6 +72,41 @@ int main() {
     assert(command(MAVLINK_MSG_ID_SCALED_PRESSURE2) == MAV_RESULT_TEMPORARILY_REJECTED);
     assert(sent.empty());
 
+    // The shared encoders are also called directly by scheduled/parameter-download paths.
+    mav_stream::Snap snap;
+    snap.sensors_valid = true;
+    assert(!mav_stream::sendAttitude(snap, 1));
+    assert(!mav_stream::sendScaledImu(snap, 1));
+    snap.imu_ok = true;
+    assert(mav_stream::sendAttitude(snap, 1)); // a valid level zero remains valid
+    snap.grz = 9.80665f;
+    assert(mav_stream::sendScaledImu(snap, 1));
+    mavlink_scaled_imu2_t imu;
+    mavlink_msg_scaled_imu2_decode(&sent.back(), &imu);
+    assert(imu.zacc == 1000 && imu.temperature == 0);
+    sent.clear();
+    snap.gx = NAN;
+    assert(!mav_stream::sendAttitude(snap, 1) && !mav_stream::sendScaledImu(snap, 1));
+    snap.gx = 1e30f;
+    assert(!mav_stream::sendScaledImu(snap, 1));
+    snap.gx = 0;
+    assert(!mav_stream::sendVfrHud(snap) && !mav_stream::sendScaledPressure(snap, 1));
+    snap.depth_ok = true;
+    snap.depth = 2;
+    snap.yaw = -1e20f;
+    assert(mav_stream::sendVfrHud(snap));
+    mavlink_vfr_hud_t hud;
+    mavlink_msg_vfr_hud_decode(&sent.back(), &hud);
+    assert(hud.alt == -2 && hud.heading >= 0 && hud.heading <= 360);
+    sent.clear();
+    snap.depth = NAN;
+    assert(!mav_stream::sendVfrHud(snap));
+    snap.wtemp = INFINITY;
+    assert(!mav_stream::sendScaledPressure(snap, 1));
+    snap.sensors_valid = false;
+    assert(!mav_stream::sendAttitude(snap, 1) && !mav_stream::sendScaledImu(snap, 1));
+    assert(sent.empty());
+
     for (auto target : {std::pair<uint8_t,uint8_t>{0,0}, {MAV_SYSTEM_ID,MAV_COMPONENT_ID}}) {
         mavlink_message_t request;
         mavlink_msg_timesync_pack(255, 191, &request, 0, 9876543210987LL, target.first, target.second);

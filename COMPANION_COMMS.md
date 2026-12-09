@@ -959,3 +959,24 @@ host reference. Mongla may use it for paired log alignment and camera timing aft
 validation. SD-log download remains a separate unsupported service.
 
 Protocol reference: https://mavlink.io/en/services/timesync.html
+
+### Sensor-health suppression and timestamp provenance
+
+ATTITUDE and SCALED_IMU2 are suppressed by their shared encoders when the IMU
+health flag is false or a sensor snapshot is unavailable. VFR_HUD and
+SCALED_PRESSURE2 are suppressed when depth is unavailable or stale. This applies
+to normal streaming, parameter-download streaming and one-shot requests. A valid
+numerical zero is transmitted. Non-finite or unrepresentable inertial fields are
+refused before fixed-point conversion. SCALED_IMU2 acceleration remains linear
+acceleration plus gravity, in mg, with gyro in mrad/s and magnetometer in mgauss.
+
+Current ATTITUDE/SCALED_IMU2 time_boot_ms is the stream-task encoding time. It
+labels a snapshot of the latest received fields. Each field's sensor acquisition
+instant remains unspecified on this message. The ordinary build enables attitude, gyro and gravity
+reports. Only the fused-distance profile enables the additional linear-acceleration
+report and preserves its separate receipt timestamp. Its linear-plus-gravity
+telemetry therefore requires that profile for dynamic acceleration. The ongoing
+per-family timing contract is tracked in Mongla #502. TIMESYNC establishes the
+relationship between clocks, while each measurement still needs its own original
+receipt/acquisition identity. Host freshness checks should continue using health
+and arrival-age evidence while that coordinated contract is completed.
