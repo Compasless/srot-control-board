@@ -334,7 +334,7 @@ struct MotorDetectReport {
 };
 
 enum class CalFailure : uint8_t {
-    NONE = 0, MOTION, IMU, PRESSURE, RANGE, TIMEOUT, CANCELLED, UNSUPPORTED
+    NONE = 0, MOTION, IMU, PRESSURE, RANGE, TIMEOUT, CANCELLED, UNSUPPORTED, OUTPUT_BUSY
 };
 
 struct SensorCalReport {

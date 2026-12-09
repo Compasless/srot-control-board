@@ -31,7 +31,7 @@ and may not compile against an older API.
 | mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |
 | second_board | Actual setup/loop: read faults, latched ON recovery, OFF-then-ON reset and unreadable boot under both output polarities. |
 | espnow | Actual startup and decoder. WiFi/channel/power-save/init/callback errors fail admission, callback failure cleans up, delayed STA startup retains disabled sleep, and kill reasons and link expiry stay observable. |
-| calibration_reports | Actual calibration/mixer/trim and complete report block: fast start/abort, lock/TX retry, partial FAIL, full SUCCESS and run-ID wrap. |
+| calibration_reports / calibration_reports_mongla7 | Actual calibration/mixer/trim and report blocks. Active output counts, missing/failed writes, bounded lock budgets, completion output-clear retries, held terminal/start markers, sensor input guards, partial results and eight-slot direction reporting. |
 | inbox | Actual inbox, dispatch block and params::set: bounded FIFO/full/expiry behavior and request arrival during an NVS transaction. |
 | persistence | Actual parameter save and comms-service blocks with the calibration module. Armed requests perform no NVS I/O, latest per-key intent survives live tuning, busy locks retain requests, reset supersedes queued values and attempted write failures are reported. |
 | movement | Actual movement and complete command/snapshot/publication/report blocks. Heartbeat lock lifetime, outcome/sequence correlation, depth timeout, retries, signed full relative turns across yaw wrap and shortest-path absolute turns. |
@@ -70,3 +70,7 @@ The Mongla-7 motor-tune and authority variants exercise the production geometry
 selector default and assert it is enabled. The authority variant checks the
 legacy class-0 path before selecting class 3. Other legacy fixtures compile with
 SROT_ENABLE_GEOMETRIC_FRAMES=0 explicitly.
+
+The host runner also supports a native Windows g++ installation. It writes .exe
+files there and applies the Unix core-dump limit on Unix hosts. Hardware I/O stays
+inside the same deterministic shim boundaries.

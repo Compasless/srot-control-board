@@ -89,3 +89,12 @@ advance the existing 1000 ms near-zero stall interval. Feedback expiry clears
 the interval. Wire status bits, raw command mapping and tuning units retain
 their current definitions. Physical loaded-stall/reversal qualification remains
 in the ESC and release hardware issues.
+
+Motor calibration latches the active frame's output count. Mongla-7 routines use
+seven outputs, with the existing eight-slot direction representation. Inactive
+outputs are excluded from success masks and progress. Output-state write failure
+ends calibration with an output failure and queued operator feedback. Successful
+and failed motor-calibration completion clears its override before reporting the
+terminal result. Abort retains the independent output-clear retry. Core-1
+calibration lock attempts use a 2 ms budget. Parameter values and tuning units
+retain their current meanings.

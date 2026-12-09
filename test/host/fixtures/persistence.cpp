@@ -42,6 +42,7 @@ static bool calSet(uint8_t, float value) {
 
 static std::vector<std::string> status;
 namespace mav_stream {
+void queueStatusText(uint8_t, const char* text) { status.emplace_back(text); }
 void sendStatusText(uint8_t, const char* text) { status.emplace_back(text); }
 }
 #include "persistence_service.inc"

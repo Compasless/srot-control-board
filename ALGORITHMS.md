@@ -521,3 +521,12 @@ fresh eRPM-derived feedback, with near-zero filtered magnitude for longer than
 RPM_FAULT_MS (1000 ms). Losing fresh RPM resets the evidence interval. The fault
 uses the existing alert/warning path. Independent direction confidence and raw
 sample provenance retain their existing meaning.
+
+### Motor-calibration output admission
+
+Motor calibration captures the active frame's output count at routine start and
+uses it for sequencing, completion masks and progress. An output write must be
+accepted before its response can be evaluated. Contention fails the routine with
+an output-state warning. Successful or failed completion waits for override clear
+before publishing its result. Abort publishes independently and retains pending
+output clear. Each runtime calibration state-lock attempt waits at most 2 ms.

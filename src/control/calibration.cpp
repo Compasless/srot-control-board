@@ -13,6 +13,9 @@
 #include "config.h"
 #include "state_types.h"
 #include "control/mixer.h"
+#include "control/frames.h"
+#include "comms/mav_stream.h"
+#include "comms/mavlink_bridge.h"
 #include "comms/params.h"
 
 namespace calibration {
@@ -129,6 +132,7 @@ static float       s_grav6[6][3];                   // accel 6-point samples
 static uint8_t     s_face_mask = 0;
 static uint8_t     s_last_step = 0xFF;
 static int8_t      s_motor_idx = 0;
+static int         s_motor_count = NUM_THRUSTERS;
 static int         s_md_phase = 0;      // motor-detect: 0=settle,1=thrust,2=detect
 static uint32_t    s_md_t = 0;
 static float       s_md_peak[3] = {0, 0, 0};
@@ -140,7 +144,7 @@ static bool        s_clear_override_pending = false;
 static CalFailure  s_sensor_failure = CalFailure::NONE;
 
 static bool beginRoutine(CalRoutine r, uint32_t now) {
-    StateLock lk(g_state.mtx_cal);
+    StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
     if (!lk.ok()) return false;
     if (r == CalRoutine::MOTOR_DETECT) {
         MotorDetectReport& report = g_state.cal.motor_detect;
@@ -159,6 +163,8 @@ static bool beginRoutine(CalRoutine r, uint32_t now) {
         report.reason = CalFailure::NONE;
         report.start_pending = true;
     }
+    const auto* frame = frames::get(mixer::activeFrameClass());
+    s_motor_count = frame ? frame->n : NUM_THRUSTERS;
     s_active = r; s_start = now; s_count = 0;
     s_sensor_failure = CalFailure::NONE;
     s_ax = s_ay = s_az = 0;
@@ -176,22 +182,31 @@ static bool beginRoutine(CalRoutine r, uint32_t now) {
 }
 
 static void setProgress(float pr) {
-    StateLock lk(g_state.mtx_cal);
+    StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
     if (lk.ok()) g_state.cal.progress = pr;
 }
+
+static void clearCancelledOverride();
 
 // Complete the active routine: record result, auto-persist to NVS, and bump the
 // result sequence so the comms core can report success/failure to the GCS.
 template <typename Apply>
 static void finish(CalResult result, Apply apply) {
     CalRoutine done = s_active;
+    if (result != CalResult::ABORT &&
+        (done == CalRoutine::MOTOR_DETECT || done == CalRoutine::MOTOR_TEST)) {
+        s_clear_override_pending = true;
+        clearCancelledOverride();
+        if (s_clear_override_pending) return;
+    }
+
     {
-        StateLock lk(g_state.mtx_cal);
+        StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
         if (!lk.ok()) return; // retain the active routine and retry its completion
         {
             if (done == CalRoutine::MOTOR_DETECT) {
                 MotorDetectReport& report = g_state.cal.motor_detect;
-                const uint8_t all = (uint8_t)((1u << NUM_THRUSTERS) - 1u);
+                const uint8_t all = (uint8_t)((1u << s_motor_count) - 1u);
                 if (result == CalResult::SUCCESS && report.valid_mask != all)
                     result = CalResult::FAIL;
                 report.result = result;
@@ -229,19 +244,19 @@ static void failSensorCalibration(CalFailure reason) {
     finish(CalResult::FAIL);
 }
 
-static void driveTestMotor(int8_t motor, float thr, uint32_t dur_ms) {
-    StateLock lk(g_state.mtx_thrusters);
-    if (lk.ok()) {
-        g_state.thrusters.test_override = true;
-        g_state.thrusters.test_motor = motor;
-        g_state.thrusters.test_throttle = thr;
-        g_state.thrusters.test_expire_ms = millis() + dur_ms;
-    }
+static bool driveTestMotor(int8_t motor, float thr, uint32_t dur_ms) {
+    StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+    if (!lk.ok()) return false;
+    g_state.thrusters.test_override = true;
+    g_state.thrusters.test_motor = motor;
+    g_state.thrusters.test_throttle = thr;
+    g_state.thrusters.test_expire_ms = millis() + dur_ms;
+    return true;
 }
 
 static void clearCancelledOverride() {
     if (!s_clear_override_pending) return;
-    StateLock lk(g_state.mtx_thrusters);
+    StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
     if (lk.ok()) {
         g_state.thrusters.test_override = false;
         g_state.thrusters.test_motor = -1;
@@ -249,6 +264,12 @@ static void clearCancelledOverride() {
         g_state.thrusters.test_expire_ms = 0;
         s_clear_override_pending = false;
     }
+}
+
+static void failOutputCalibration() {
+    s_clear_override_pending = true;
+    mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "Calibration failed: output state busy");
+    failSensorCalibration(CalFailure::OUTPUT_BUSY);
 }
 
 void cancelMotorDetect() {
@@ -259,7 +280,7 @@ void cancelMotorDetect() {
         s_md_abort_requested = true;
         finish(CalResult::ABORT);
     } else {
-        StateLock lk(g_state.mtx_cal);
+        StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
         if (lk.ok() && g_state.cal.routine == CalRoutine::MOTOR_DETECT)
             g_state.cal.routine = CalRoutine::NONE; // requested but never started
     }
@@ -443,16 +464,16 @@ void update(float roll, float pitch, float yaw,
             // "Correct by", not "set to" — that distinction is the whole fix, see the
             // DETECT phase below.
             float gmag = sqrtf(gx * gx + gy * gy + gz * gz);
-            if (s_motor_idx >= NUM_THRUSTERS) {
+            if (s_motor_idx >= s_motor_count) {
                 finish(s_md_inconclusive ? CalResult::FAIL : CalResult::SUCCESS); break;
             }
             if (s_md_phase == 0) {                 // SETTLE — hold neutral, wait quiet 500 ms
-                driveTestMotor(-1, 0, 100);
+                if (!driveTestMotor(-1, 0, 100)) { failOutputCalibration(); break; }
                 if (gmag > 0.15f) s_md_t = now;
                 if (now - s_md_t >= 500) { s_md_phase = 1; s_md_t = now;
                                            s_md_peak[0] = s_md_peak[1] = s_md_peak[2] = 0; }
             } else if (s_md_phase == 1) {          // THRUST — pulse up, capture peak PROJECTION
-                driveTestMotor((int8_t)s_motor_idx, 0.30f, 200);
+                if (!driveTestMotor((int8_t)s_motor_idx, 0.30f, 200)) { failOutputCalibration(); break; }
                 // Project the LIVE gyro sample onto this motor's expected angular direction
                 // and keep the signed peak of that projection.
                 //
@@ -518,7 +539,7 @@ void update(float roll, float pitch, float yaw,
                     // The projection is already expressed IN the expected direction, so its
                     // sign IS the agreement -- no per-axis comparison needed.
                     int8_t agree = (peak > 0) ? 1 : -1;
-                    StateLock lk(g_state.mtx_cal);
+                    StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
                     if (lk.ok()) {
                         int8_t cur = g_state.cal.motor_dir[s_motor_idx];
                         if (cur == 0) cur = 1;          // never multiply a stored 0 to 0
@@ -537,13 +558,13 @@ void update(float roll, float pitch, float yaw,
                     s_md_inconclusive = true;
                 }
                 s_motor_idx++; s_md_phase = 0; s_md_t = now;
-                if (s_motor_idx >= NUM_THRUSTERS) {
+                if (s_motor_idx >= s_motor_count) {
                     // FAIL keeps persist_pending clear, so an inconclusive run cannot reach
                     // flash and cannot be mistaken for a completed calibration.
                     finish(s_md_inconclusive ? CalResult::FAIL : CalResult::SUCCESS); break;
                 }
             }
-            setProgress((float)s_motor_idx / NUM_THRUSTERS);
+            setProgress((float)s_motor_idx / s_motor_count);
             break;
         }
 
@@ -551,9 +572,9 @@ void update(float roll, float pitch, float yaw,
             // Simple sequence: each thruster at a gentle throttle for 1 s.
             const uint32_t PER = 1000;
             int idx = elapsed / PER;
-            if (idx >= NUM_THRUSTERS) { finish(); break; }
-            driveTestMotor((int8_t)idx, 0.15f, PER);
-            setProgress((float)idx / NUM_THRUSTERS);
+            if (idx >= s_motor_count) { finish(); break; }
+            if (!driveTestMotor((int8_t)idx, 0.15f, PER)) { failOutputCalibration(); break; }
+            setProgress((float)idx / s_motor_count);
             break;
         }
 

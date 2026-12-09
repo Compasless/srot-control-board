@@ -695,6 +695,7 @@ static void sendSensorCalReport(const SensorCalReport& report) {
         case CalFailure::TIMEOUT: reason = "timeout"; break;
         case CalFailure::CANCELLED: reason = "cancelled"; break;
         case CalFailure::UNSUPPORTED: reason = "unsupported"; break;
+        case CalFailure::OUTPUT_BUSY: reason = "output"; break;
         default: break;
     }
     snprintf(text, sizeof(text), "Cal result: %lu %s %s",

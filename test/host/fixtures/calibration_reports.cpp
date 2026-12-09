@@ -7,6 +7,7 @@
 #include "comms/mavlink_bridge.h"
 #include "control/calibration.h"
 #include "control/mixer.h"
+#include "control/frames.h"
 SystemState g_state;
 Params g_params{};
 namespace params {
@@ -29,12 +30,19 @@ bool txReliable(const mavlink_message_t& m,uint32_t) {
 // The runner extracts the unchanged complete reporting block from mav_stream.cpp.
 // This compiles its actual reporting/TX/marker-clearing code, without UART hardware.
 #include "calibration_reporting.inc"
-namespace mav_stream { using ::sendStatusText; }
+namespace mav_stream {
+using ::sendStatusText;
+void queueStatusText(uint8_t severity,const char* text) { ::queueStatusText(severity,text); }
+}
 static void sendAccelPrompt(int) {}
 #include "sensor_calibration_admission.inc"
+static int motor_count=NUM_THRUSTERS;
 static void step(float x=0,float y=0,float z=0) {
     host_millis+=20;
+    host_max_lock_wait_ticks=0;
     calibration::update(0,0,0,x,y,z,0,0,9.80665f,0,0,0,1013.25f,host_millis,true,true,true,true);
+    assert(host_max_lock_wait_ticks<=pdMS_TO_TICKS(2));
+    assert(g_state.thrusters.test_motor<motor_count);
 }
 static void run(uint8_t valid) {
     g_state.cal.routine=CalRoutine::MOTOR_DETECT;
@@ -44,8 +52,11 @@ static void run(uint8_t valid) {
         const int motor=g_state.thrusters.test_motor;
         if (motor>=0 && (valid&(1<<motor)) && g_state.thrusters.test_throttle>0) {
             mixer::motorAngular(motor,x,y,z);
-            float scale=(motor==0 ? -0.20f : 0.20f)/sqrtf(x*x+y*y+z*z);
-            x*=scale; y*=scale; z*=scale;
+            const float magnitude=sqrtf(x*x+y*y+z*z);
+            if (magnitude>0.1f) {
+                const float scale=(motor==0 ? -0.20f : 0.20f)/magnitude;
+                x*=scale; y*=scale; z*=scale;
+            }
         }
         step(x,y,z);
     }
@@ -65,6 +76,11 @@ static void check(const char* result,unsigned mask,uint32_t id) {
 }
 int main() {
     g_state.initMutexes();
+#ifdef SROT_TEST_GEOMETRIC_DEFAULT
+    static_assert(SROT_ENABLE_GEOMETRIC_FRAMES==1, "Production geometry selector must be enabled");
+    mixer::selectFrame(frames::CLASS_MONGLA7);
+    motor_count=7;
+#endif
     // Fast abort before any telemetry snapshot: both markers must survive.
     g_state.cal.routine=CalRoutine::MOTOR_DETECT; step();
     assert(g_state.cal.motor_detect.start_pending && g_state.cal.motor_detect.run_id==1);
@@ -91,9 +107,13 @@ int main() {
     // Complete real detect with synthetic response for every actual mixer axis.
     g_state.cal.motor_detect.run_id=UINT32_MAX-1;
     run(0xFF);
-    assert(g_state.cal.result==CalResult::SUCCESS && g_state.cal.persist_pending);
-    assert(g_state.cal.motor_detect.valid_mask==0xFF);
-    check("SUCCESS",255,UINT32_MAX);
+    const uint8_t observable=motor_count==7 ? 0x6F : 0xFF;
+    const bool complete=observable==((1u<<motor_count)-1u);
+    assert(g_state.cal.result==(complete ? CalResult::SUCCESS : CalResult::FAIL));
+    assert(g_state.cal.persist_pending==complete);
+    assert(g_state.cal.motor_detect.valid_mask==observable);
+    assert(!g_state.thrusters.test_override);
+    check(complete ? "SUCCESS" : "FAIL",observable,UINT32_MAX);
     // Mixed conclusive/inconclusive run: accepted corrections survive, outcome fails.
     run(0x01);
     assert(g_state.cal.result==CalResult::FAIL && !g_state.cal.persist_pending);
@@ -239,5 +259,41 @@ int main() {
     assert(!g_state.cal.persist_pending);
     step();
     assert(!g_state.thrusters.test_override);
+    updateCalReports(host_millis);
+    status.clear();
+    g_state.cal.routine=CalRoutine::MOTOR_DETECT;
+    g_state.mtx_thrusters->fail_next=1;
+    step();
+    assert(g_state.cal.motor_detect.result==CalResult::FAIL);
+    assert(g_state.cal.motor_detect.valid_mask==0 && !g_state.cal.persist_pending);
+    assert(!g_state.thrusters.test_override);
+    updateCalReports(host_millis);
+    // A pulse write miss must also fail before using the next gyro sample.
+    g_state.cal.routine=CalRoutine::MOTOR_DETECT;
+    for (int i=0;i<26;++i) step();
+    g_state.mtx_thrusters->fail_next=1;
+    step(.2f,0,0);
+    assert(g_state.cal.motor_detect.result==CalResult::FAIL && g_state.cal.motor_detect.valid_mask==0);
+    assert(!g_state.thrusters.test_override && !g_state.cal.persist_pending);
+    updateCalReports(host_millis);
+    // The simple motor sequence respects the active count and clears its last output.
+    g_state.cal.routine=CalRoutine::MOTOR_TEST;
+    step();
+    for (int i=0;i<motor_count*50-1;++i) step();
+    g_state.mtx_thrusters->fail_next=1;
+    step();
+    assert(g_state.cal.routine==CalRoutine::MOTOR_TEST && !g_state.cal.sensor_report.terminal_pending);
+    assert(g_state.thrusters.test_override);
+    step();
+    assert(g_state.cal.routine==CalRoutine::NONE && g_state.cal.result==CalResult::SUCCESS);
+    assert(!g_state.thrusters.test_override);
+    updateCalReports(host_millis);
+    g_state.cal.persist_pending=false;
+    g_state.cal.routine=CalRoutine::MOTOR_TEST;
+    g_state.mtx_thrusters->fail_next=1;
+    step();
+    assert(g_state.cal.sensor_report.result==CalResult::FAIL);
+    assert(g_state.cal.sensor_report.reason==CalFailure::OUTPUT_BUSY);
+    assert(!g_state.thrusters.test_override && !g_state.cal.persist_pending);
     puts("motor detect: sticky start/ABORT, TX backpressure, success/partial FAIL, mask and uint32 wrap");
 }

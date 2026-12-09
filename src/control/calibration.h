@@ -38,7 +38,9 @@ void cancelMotorDetect();
 
 // Advance the active routine one control step. Reads the freshly published
 // sensor sample (passed in to avoid re-locking). `now` = millis().
-// If a motor drive is requested (MOTOR_DETECT/TEST), sets *test_motor/*test_thr.
+// Motor routines latch the active frame's output count. A missed output write
+// fails the routine, and completion clears its override before publishing a result.
+// Runtime state-lock attempts have a 2 ms budget.
 void update(float roll, float pitch, float yaw,
             float gx, float gy, float gz,
             float grav_x, float grav_y, float grav_z,

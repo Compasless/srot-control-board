@@ -10,9 +10,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import sys
-import resource
-
-resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+if sys.platform != "win32":
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 HERE = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
@@ -42,6 +42,7 @@ cases = {
     'second_board': [],
     'espnow': ['drivers/espnow_link.cpp'],
     'calibration_reports': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
+    'calibration_reports_mongla7': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp'],
     'inbox': ['comms/command_inbox.cpp'],
     'persistence': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
@@ -70,7 +71,7 @@ for name, modules in cases.items():
     if args.case and name not in args.case:
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
-        binary=Path(d)/name
+        binary=Path(d)/(name + (".exe" if sys.platform == "win32" else ""))
         if name=='manual_control':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static uint16_t s_prev_buttons')
@@ -176,7 +177,7 @@ for name, modules in cases.items():
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('        in.imu_ok = in.imu_ok && in.imu_attitude_stamp_ms')
             (Path(d)/'imu_control_gate.inc').write_text(source[start:source.index('        const int kill_state',start)])
-        if name=='calibration_reports':
+        if name in ('calibration_reports', 'calibration_reports_mongla7'):
             commands=(root/'src/comms/mav_commands.cpp').read_text()
             base=commands.index('static uint8_t disarmedGate(')
             guard_end=commands.index('// Modes the GCS dropdown',base)
@@ -212,7 +213,7 @@ for name, modules in cases.items():
             (Path(d)/'persistence_service.inc').write_text(source[start:source.index('void update(',start)])
             start=source.index('        case MAV_CMD_PREFLIGHT_STORAGE:')
             (Path(d)/'storage_command.inc').write_text(source[start:source.index('        case MAV_CMD_DO_SET_SERVO:',start)])
-        if name == 'calibration_reports':
+        if name in ('calibration_reports', 'calibration_reports_mongla7'):
             source=(root/'src/comms/params.cpp').read_text()
             start=source.index('bool persistenceAllowed(')
             (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
@@ -341,10 +342,12 @@ for name, modules in cases.items():
             cmd[-1] = str(HERE/'fixtures'/'message_requests.cpp')
         if name in ('motor_tune', 'motor_tune_mongla7'):
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
+        if name == 'calibration_reports_mongla7':
+            cmd[-1] = str(HERE/'fixtures'/'calibration_reports.cpp')
         if name == 'authority_mongla7':
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
         # Legacy fixtures link no allocator and select the legacy build explicitly.
-        if name in ('motor_tune_mongla7', 'authority_mongla7'):
+        if name in ('motor_tune_mongla7', 'authority_mongla7', 'calibration_reports_mongla7'):
             cmd.insert(1, '-DSROT_TEST_GEOMETRIC_DEFAULT=1')
         else:
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=0')
