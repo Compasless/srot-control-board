@@ -99,7 +99,7 @@ Yaw is handled separately (§3).
 err    = desired_rate − ω
 I     += err · dt ;   I = clamp(I, −IMAX, +IMAX)          # ATC_RAT_*_IMAX
 D      = −(ω − ω_prev) / dt                                # derivative ON MEASUREMENT
-out    = Kp·err + Ki·I + Kd·D
+out    = Kp·err + Ki·I + Kd·D + rate_feedforward
 τ      = clamp(out, −1, +1)
 ```
 Key choices: **derivative-on-measurement** (not on error) → no "derivative kick" when the
@@ -108,8 +108,13 @@ setpoint steps; **integrator clamp** (anti-windup) so `I` can't run away at satu
 
 **Rate feedforward** adds a lead proportional to the *commanded* rate:
 ```
-τ = PID(desired_rate, ω) + ATC_RAT_*_FF · desired_rate
+τ = PID(desired_rate, ω, feedforward = ATC_RAT_*_FF · desired_rate)
 ```
+
+Rate feedforward participates in the PID's saturation and allocation-authority
+anti-windup checks. A saturated feedforward demand holds integration that would
+push further into the limit, while opposing error can unwind it. Non-finite
+feedforward or dt returns zero without updating controller state.
 
 **Stick expo** (fine centre resolution, full authority at the ends):
 ```

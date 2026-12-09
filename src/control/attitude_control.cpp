@@ -112,12 +112,12 @@ void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
     }
 
     // Inner rate loop → torque, with feedforward (crisper small commands).
-    out_roll  = constrain(s_rate_roll.update(des_roll_rate, gx, dt)
-                          + g_params.rat_rll_ff * des_roll_rate, -1.0f, 1.0f);
-    out_pitch = constrain(s_rate_pitch.update(des_pitch_rate, gy, dt)
-                          + g_params.rat_pit_ff * des_pitch_rate, -1.0f, 1.0f);
-    out_yaw   = constrain(s_rate_yaw.update(des_yaw_rate, gz, dt)
-                          + g_params.rat_yaw_ff * des_yaw_rate, -1.0f, 1.0f);
+    out_roll  = s_rate_roll.update(des_roll_rate, gx, dt,
+                                   g_params.rat_rll_ff * des_roll_rate);
+    out_pitch = s_rate_pitch.update(des_pitch_rate, gy, dt,
+                                   g_params.rat_pit_ff * des_pitch_rate);
+    out_yaw   = s_rate_yaw.update(des_yaw_rate, gz, dt,
+                                   g_params.rat_yaw_ff * des_yaw_rate);
 }
 
 void acro(float stick_roll, float stick_pitch, float stick_yaw,
@@ -128,9 +128,9 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
     float rr = applyExpo(stick_roll,  expo) * MAX_ACRO_RATE;
     float pr = applyExpo(stick_pitch, expo) * MAX_ACRO_RATE;
     float yr = applyExpo(stick_yaw,   expo) * MAX_ACRO_RATE;
-    out_roll  = constrain(s_rate_roll.update(rr, gx, dt)  + g_params.rat_rll_ff * rr, -1.0f, 1.0f);
-    out_pitch = constrain(s_rate_pitch.update(pr, gy, dt) + g_params.rat_pit_ff * pr, -1.0f, 1.0f);
-    out_yaw   = constrain(s_rate_yaw.update(yr, gz, dt)   + g_params.rat_yaw_ff * yr, -1.0f, 1.0f);
+    out_roll  = s_rate_roll.update(rr, gx, dt, g_params.rat_rll_ff * rr);
+    out_pitch = s_rate_pitch.update(pr, gy, dt, g_params.rat_pit_ff * pr);
+    out_yaw   = s_rate_yaw.update(yr, gz, dt, g_params.rat_yaw_ff * yr);
 }
 
 void setAuthority(float roll, float pitch, float yaw) {

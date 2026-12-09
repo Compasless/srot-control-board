@@ -61,10 +61,12 @@ public:
     // Below this the axis counts as cut. Not 1.0: a scale of 0.999 is arithmetic.
     static constexpr float AUTHORITY_CUT = 0.98f;
 
-    // One step. Derivative is taken on the measurement (no setpoint-kick).
-    float update(float setpoint, float measurement, float dt) {
+    // Feedforward participates in output saturation and allocation anti-windup.
+    // Derivative is taken on the measurement (no setpoint-kick).
+    float update(float setpoint, float measurement, float dt, float feedforward = 0.0f) {
         // A non-finite input contributes nothing and must not touch stored state.
-        if (!isfinite(setpoint) || !isfinite(measurement) || !(dt > 0.0f)) {
+        if (!isfinite(setpoint) || !isfinite(measurement) || !isfinite(dt) ||
+            !(dt > 0.0f) || !isfinite(feedforward)) {
             return 0.0f;
         }
         // Self-heal if state was somehow poisoned (belt-and-braces with the check above).
@@ -107,7 +109,7 @@ public:
         // Predict the output WITHOUT adding to the integrator. If it is already
         // saturated and this error pushes further into the same rail, hold the
         // integrator; otherwise integrate normally.
-        const float out_unsat = _kp * err + _ki * _integ + _kd * _deriv;
+        const float out_unsat = _kp * err + _ki * _integ + _kd * _deriv + feedforward;
         const bool  push_high = (out_unsat >=  _outmax) && (err > 0.0f);
         const bool  push_low  = (out_unsat <= -_outmax) && (err < 0.0f);
         // Cut by the allocation, and this error would raise the output's magnitude.
@@ -116,7 +118,7 @@ public:
             _integ = constrain(_integ + err * dt, -_imax, _imax);
         }
 
-        const float out = _kp * err + _ki * _integ + _kd * _deriv;
+        const float out = _kp * err + _ki * _integ + _kd * _deriv + feedforward;
         if (!isfinite(out)) { _integ = 0.0f; _deriv = 0.0f; return 0.0f; }
         return constrain(out, -_outmax, _outmax);
     }

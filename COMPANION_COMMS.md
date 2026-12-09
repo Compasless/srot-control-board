@@ -1272,3 +1272,10 @@ A consumer must validate integrality/range, original board timestamp and local
 receive freshness. Relay arrival supplies no new pilot measurement. An absent
 field means ownership reporting is unavailable. The operator display labels it
 as the reported pilot. Existing parameter tuning survives.
+
+Rate feedforward in STABILIZE and ACRO now participates in the PID's own
+saturation and allocation anti-windup. Existing feedforward parameter units and
+stored tuning values apply. Zero-feedforward behavior is preserved. Nonzero
+feedforward can reach saturation sooner than its PID term alone, so it now
+holds integration that would increase the saturated demand. Hardware retuning
+and loaded response qualification remain part of commissioning.

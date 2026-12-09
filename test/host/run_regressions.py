@@ -36,6 +36,7 @@ cases = {
     'stunt': ['control/stunt.cpp', 'control/attitude_control.cpp'],
     'manoeuvre': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
+    'rate_feedforward': ['control/attitude_control.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],
     'second_board': [],
