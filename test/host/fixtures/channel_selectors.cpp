@@ -5,6 +5,8 @@
 #include "comms/mavlink_bridge.h"
 SystemState g_state;
 Params g_params{};
+static uint8_t output_mask = 0xff;
+namespace mixer { uint8_t activeOutputMask() { return output_mask; } }
 namespace mav_stream { void sendStatusText(uint8_t,const char*) {} }
 #include "selector_helper.inc"
 static uint8_t dispatch(uint16_t command,const float p[7]) {
@@ -45,6 +47,9 @@ int main() {
         assert(dispatch(MAV_CMD_DO_MOTOR_TEST,p)==MAV_RESULT_ACCEPTED);
         assert(g_state.thrusters.test_override && g_state.thrusters.test_motor==id-1);
     }
+    output_mask = 0x7f;
+    rejected(MAV_CMD_DO_MOTOR_TEST, 8);
+    output_mask = 0xff;
     for (int id: {1,9,PCA9685_NUM_CH}) {
         clean(); g_params.servo_role[id-1]=(id==1 ? 1 : 2);
         float p[7]={(float)id,1600,0,0,0,0,0};

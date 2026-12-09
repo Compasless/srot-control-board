@@ -134,7 +134,13 @@ require healthy, fresh depth data; refusal falls back to STABILIZE and reports
 `Depth refused: baro not initialised`. SURFACE retains an open-loop ascent fallback.
 
 ### The mixer & thrust shaping — `control/mixer.cpp`
-Six body demands → 8 thrusters via a fixed **SUB_FRAME_VECTORED_6DOF** matrix (M1-4
+Frame 4 selects the owner-numbered seven-thruster torpedo geometry. M1/M4 provide
+depth and pitch, M2/M3 sway and yaw, M5 surge, and M6/M7 roll with shared heave.
+The geometric allocator retains CAD offsets, redundant vertical allocation and
+delivered-authority feedback. Positive yaw maps to negative body Mz. M8 is
+disabled at both output processors. See [the thruster map](docs/THRUSTER_MAP.md).
+
+Frame 0 maps six body demands → 8 thrusters via a fixed **SUB_FRAME_VECTORED_6DOF** matrix (M1-4
 horizontal = yaw/surge/sway; M5-8 vertical = heave/roll/pitch). Saturation scales each
 four-motor group independently, preserving its internal ratios without reducing
 the other group's authority. Each output → DShot via: direction
@@ -163,7 +169,9 @@ arm. A task stall is not a measured physical stop bound. See
 [`OUTPUT_PERMISSION.md`](docs/OUTPUT_PERMISSION.md) for recovery, tests, alternate
 RMT build selection and the independent hardware qualification still required.
 
-Pico protocol 2 adds startup qualification and sequence-correlated SURFACE
+Pico protocol 3 adds a CRC-covered active-output mask to every command. Disabled
+outputs emit DShot 0, including RPM idle, startup and beacon paths. Paired firmware
+is required. Protocol 2 introduced startup qualification and sequence-correlated SURFACE
 recovery after link loss or reboot while armed. A newly published SURFACE demand,
 fresh compatible link, normal output permission and 400 ms of neutral precede
 propulsion restart. The Pico separately monitors actual output cadence. Arming

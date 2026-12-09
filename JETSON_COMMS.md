@@ -2,9 +2,43 @@
 
 See the [companion communications reference](COMPANION_COMMS.md).
 
-Hengla reports behaviour revision 19. Signed ARC support begins at revision 16,
+Hengla reports behaviour revision 20. Signed ARC support begins at revision 16,
 which remains the minimum for Mongla PR #619's `move_arc` entry point.
 The firmware mirror and source pin advance with this integration.
+
+## Revision 20 torpedo drive contract
+
+`FRAME_CLASS=4` adds the owner's seven-output stern-pusher layout. Output order
+is bow vertical CCW, bow lateral CW, stern lateral CCW, stern vertical CW,
+stern axial CCW, starboard vertical CCW, port vertical CW. M8 is disabled.
+`FRAME_ACT` identifies the boot-selected frame, independently of a pending
+parameter edit. Select `FRAME_REVERSE=0` for the canonical axes.
+
+Control inputs retain forward surge, right sway, up heave, right-side-down roll,
+nose-up pitch and right yaw. The geometric coordinates are X right, Y forward,
+Z up. Roll is My, pitch is Mx and positive control yaw is negative Mz. Raw CAD
+native Z-up positions are translated by `(-19.693,-3.822,21.668)` mm. The datum
+is a hull construction reference. Companion IMU, camera/flow extrinsics, plant
+geometry and simulation motor indexing must use this bow and output ordering.
+MAVLink velocity conventions and movement wire codes retain their definitions.
+Fused measured-distance admission accepts frame 3 and frame 4.
+
+The paired ESP32/Pico command protocol advances to 3. A CRC-covered `active_mask`
+byte follows the eight int16 setpoints, making the command 23 bytes. The Pico
+enforces disabled outputs before raw output, RPM idle, startup and beacons.
+Identity protocol compatibility continues to gate arming. Update both images.
+Config and telemetry layouts retain their existing definitions.
+
+Bondor displays roles from `FRAME_ACT`. The LoRa MAVLink relay forwards active
+frame metadata through its bulk queue at most every five seconds, immediately
+on a changed value. Bondor expires it after 15 seconds and clears it on a new
+session. Pilot/capability reports retain their higher-priority relay service.
+
+The existing parameter defaults version and units survive. Frame 4 separates
+learned direction corrections from historical numbering. Stored manual motor
+directions and PID gains require physical qualification with the new hull.
+Axial thrust polarity, centre of mass and propeller reaction torque coefficients
+require hardware measurements. See [the physical map](docs/THRUSTER_MAP.md).
 
 The paired Mongla battery-health consumer receives `BAT_COMP`, the filtered pack
 fraction used by allocation. Missing or non-finite voltage retains a valid fraction

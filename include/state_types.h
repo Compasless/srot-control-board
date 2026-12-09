@@ -365,6 +365,7 @@ struct CalState {
     float      baro_zero_mbar = 0;
     float      level_roll_off = 0, level_pitch_off = 0; // AHRS mounting trim (rad)
     int8_t     motor_dir[NUM_THRUSTERS] = {1, 1, 1, 1, 1, 1, 1, 1}; // +1 / -1 spin dir
+    int8_t     motor_dir_frame = 0; // New channel orders use a separate NVS direction bank.
     bool       loaded_from_nvs = false;
 };
 

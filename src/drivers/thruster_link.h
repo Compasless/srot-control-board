@@ -20,8 +20,9 @@ void begin();
 // Send one command frame. rpm_mode=false: cmd[] = DShot values (0 | 48..2047, open
 // loop). rpm_mode=true: cmd[] = signed target RPM (the Pico closes the per-motor loop).
 // beep=true requests a one-shot ESC beacon chirp (Pico plays it only while disarmed).
+// active_mask disables unused outputs through every Pico output mode, including idle.
 void send(const int16_t cmd[NUM_THRUSTERS], bool armed, bool estop, bool rpm_mode,
-          bool beep = false);
+          bool beep = false, uint8_t active_mask = 0xff);
 
 // Push the Pico's RPM control config (resent periodically so it survives a Pico reset).
 // loop_mode:   0 = open-loop (feedforward), 1 = closed-loop RPM (PI).

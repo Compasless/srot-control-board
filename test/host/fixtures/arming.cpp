@@ -86,7 +86,7 @@ int main() {
     g_state.thrusters.pico_identity_stamp_ms = host_millis - TL_ID_TIMEOUT_MS;
     assert(!arming::canArm(&reason));
     g_state.thrusters.pico_identity_stamp_ms = host_millis;
-    for (int frame : {frames::CLASS_LEGACY_VECTORED8, frames::CLASS_MONGLA5, frames::CLASS_MONGLA7}) {
+    for (int frame : {frames::CLASS_LEGACY_VECTORED8, frames::CLASS_MONGLA5, frames::CLASS_MONGLA7, frames::CLASS_TORPEDO7}) {
         active_frame = frame;
         g_state.thrusters.esc_fault = 0;
         const auto* geometry = frames::get(frame);

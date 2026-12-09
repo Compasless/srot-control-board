@@ -1,12 +1,12 @@
 #pragma once
 
 // =============================================================================
-//  control/mixer — Vectored-8 thrust allocation
+//  control/mixer — active-frame thrust allocation
 //
 //  Maps the six body-axis demands (roll, pitch, yaw, throttle/heave, forward,
-//  lateral), each in −1..1, onto 8 thruster outputs with the standard vectored
-//  6-DOF allocation matrix for this frame. Motors 1–4 = horizontal, mounted at 45°
-//  (yaw/surge/sway); motors 5–8 = vertical (heave/roll/pitch). See docs/THRUSTER_MAP.md.
+//  lateral), each in −1..1, onto the selected geometry's active outputs.
+//  Class 0 uses the historical vectored-eight matrix. Class 4 is the owner's
+//  seven-thruster torpedo. See docs/THRUSTER_MAP.md.
 // =============================================================================
 
 #include <Arduino.h>
@@ -23,6 +23,7 @@ void selectFrame(int frame_class);
 // Which allocation mix() is currently using: 0 = the legacy matrix here, else the
 // frames::Class the allocator built. Read by the telemetry and by MOTOR_DETECT.
 int activeFrameClass();
+uint8_t activeOutputMask();
 
 struct VerticalPreview {
     float first = 0.0f;      // First vertical channel's raw mixer output.

@@ -21,6 +21,7 @@ parser.add_argument('--case', action='append')
 args = parser.parse_args()
 root = args.source.resolve()
 cases = {
+    'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
     'imu_freshness': [],
     'baro_zero': [],
@@ -78,6 +79,16 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/(name + (".exe" if sys.platform == "win32" else ""))
+        if name == 'torpedo7':
+            source = (root/'src/pico/main.cpp').read_text()
+            start = source.index('    // ---- decide the raw DShot 3D value per channel')
+            (Path(d)/'torpedo_pico.inc').write_text(source[start:source.index('    // ---- output + telemetry', start)])
+            source = (root/'src/tasks/task_dshot_rmt.cpp').read_text()
+            start = source.index('        // Enforce the shared snapshot')
+            (Path(d)/'torpedo_backend.inc').write_text(source[start:source.index('#if THRUSTER_BACKEND', start)])
+            source = (root/'src/drivers/thruster_link.cpp').read_text()
+            start = source.index('void send(')
+            (Path(d)/'torpedo_send.inc').write_text(source[start:source.index('void sendConfig(', start)])
         if name == 'baro_zero':
             source = (root/'src/tasks/task_sensor_read.cpp').read_text()
             start = source.index('        if (baro_new) {')
@@ -397,7 +408,7 @@ for name, modules in cases.items():
         if name == 'authority_mongla7':
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
         # Legacy fixtures link no allocator and select the legacy build explicitly.
-        if name in ('motor_tune_mongla7', 'authority_mongla7', 'calibration_reports_mongla7'):
+        if name in ('torpedo7', 'motor_tune_mongla7', 'authority_mongla7', 'calibration_reports_mongla7'):
             cmd.insert(1, '-DSROT_TEST_GEOMETRIC_DEFAULT=1')
         else:
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=0')

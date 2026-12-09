@@ -575,8 +575,9 @@
 // 0 keeps the compiled +-1 vectored-8 matrix in mixer.cpp, bit for bit: the old
 // eight-thruster vehicle, and the default until a hull's output order and
 // per-motor directions are recorded on the vehicle (issue #82). 1 is the mongla-5
-// hull, whose roll axis is unactuated. 3 is the final seven-thruster hull, read
-// from the CAD; set it there once that check is done. See src/control/frames.h.
+// hull, whose roll axis is unactuated. 3 retains the historical proposed order.
+// 4 is the owner's seven-thruster torpedo order, with the axial unit at the stern.
+// See src/control/frames.h and docs/THRUSTER_MAP.md.
 // The selector is compiled into every build. -DSROT_ENABLE_GEOMETRIC_FRAMES=0
 // builds without it, and then every stored class flies the legacy matrix.
 #ifndef SROT_ENABLE_GEOMETRIC_FRAMES
@@ -877,7 +878,8 @@
 // Rev 19 qualifies the Pico path at arm time and recovers Pico faults through
 // acknowledged SURFACE demand and neutral output. Requires paired Pico protocol 2.
 // Companion loss applies to AUTO/companion-owned sticks. Bondor manual is independent.
-#define SROT_FW_BEHAVIOUR_REV   19
+// Revision 20 adds FRAME_CLASS 4 and paired Pico protocol 3 active-output masks.
+#define SROT_FW_BEHAVIOUR_REV   20
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

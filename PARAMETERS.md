@@ -410,10 +410,15 @@ live above: battery = `PM1_*`/`PM2_*`; failsafes = `FS_GCS_ENABLE`/`FS_BAT_*`; l
 
 Every build carries the geometry selector. `FRAME_CLASS` defaults to 0, the
 legacy eight-thruster matrix of the old vehicle, bit for bit, until a hull's
-output order and per-motor directions are recorded on the vehicle (#82). Set 3
-for the final seven-thruster hull once that is done. `-DSROT_ENABLE_GEOMETRIC_FRAMES=0` builds without the selector. Class 1 is the historical
+output order and per-motor directions are recorded on the vehicle (#82). Set 4
+for the owner's stern-pusher torpedo numbering and set `FRAME_REVERSE=0`.
+Class 4 orders M1 bow depth CCW, M2 bow sway CW, M3 stern sway CCW, M4 stern
+depth CW, M5 stern axial CCW, M6 starboard roll CCW, M7 port roll CW. M8 is
+disabled through both processors, including idle. It requires paired Pico protocol 3.
+Its learned directions have a separate NVS bank. Manual motor directions require
+physical qualification. `-DSROT_ENABLE_GEOMETRIC_FRAMES=0` builds without the selector. Class 1 is the historical
 five-thruster reference layout with no roll authority. Class 2 also requires
-measured vectored-eight station arms (`FRAME_ARMS_OK`). Class 3 is the final
+measured vectored-eight station arms (`FRAME_ARMS_OK`). Class 3 is the historical
 seven-thruster hull, read from the CAD: all six axes, one redundant direction.
 Its outputs are 1 `lat_aft`, 2 `lat_fwd`, 3 `vert_aft`, 4 `vert_fwd`, 5 `axial`,
 6 `roll_stbd`, 7 `roll_port`; output 8 is unused. The output order and every

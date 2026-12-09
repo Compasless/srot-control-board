@@ -64,6 +64,7 @@ static bool picoLinkAge(uint32_t stamp, uint32_t current) {
     return link_ok;
 }
 static void picoOutputs(bool armed, bool rpm_mode, uint32_t now, int16_t emitted[8], bool beeping = false) {
+    const uint8_t active_mask = 0xff;
     host_millis = now;
     int16_t cmd[8] = {1500, 500, 1500, 500, 1500, 500, 1500, 500};
 #include "pico_startup.inc"

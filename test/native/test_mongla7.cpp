@@ -81,8 +81,8 @@ int main() {
     check(begin(frames::CLASS_MONGLA7), "begin(CLASS_MONGLA7) succeeds");
     check(thrusterCount() == 7, "seven thrusters");
     check(unactuatedMask() == 0, "all six axes actuated");
-    check(frames::selectable(3.0f) && !frames::selectable(3.5f) && !frames::selectable(4.0f)
-          && !frames::selectable(0.0f), "FRAME_CLASS 3 is selectable; 3.5, 4 and 0 are not");
+    check(frames::selectable(3.0f) && !frames::selectable(3.5f) && frames::selectable(4.0f)
+          && !frames::selectable(5.0f) && !frames::selectable(0.0f), "FRAME_CLASS 3 and 4 are selectable");
 
     bool same = true;
     for (int j = 0; j < 7; ++j) {

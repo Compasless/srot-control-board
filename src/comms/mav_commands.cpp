@@ -16,6 +16,7 @@
 #include "control/movement.h"
 #include "drivers/analog_mon.h"   // voltMultLooksStale() — PM1_VMULT advisory on set
 #include "config.h"
+#include "control/mixer.h"
 #include "state_types.h"
 #include "move_token.h"
 #ifdef SROT_DISTANCE_CONTROL
@@ -606,8 +607,9 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #ifdef SROT_DISTANCE_CONTROL
             const bool measured = wire == SROT_MOVE_DIST_WIRE;
 #ifdef SROT_FUSED_DISTANCE
-            if (measured && mixer::activeFrameClass() != frames::CLASS_MONGLA7) {
-                mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "DIST needs Mongla FRAME_CLASS 3");
+            if (measured && mixer::activeFrameClass() != frames::CLASS_MONGLA7 &&
+                mixer::activeFrameClass() != frames::CLASS_TORPEDO7) {
+                mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "DIST needs seven-thruster frame 3 or 4");
                 return MAV_RESULT_DENIED;
             }
 #endif
@@ -695,6 +697,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             int8_t motor = (int8_t)((int)p[0] - 1);
             int    ttype = (int)p[1];
             if (motor < 0 || motor >= NUM_THRUSTERS) return MAV_RESULT_DENIED;
+            if (!(mixer::activeOutputMask() & (1u << motor))) return MAV_RESULT_DENIED;
             if (ttype == 2) {   // MOTOR_TEST_THROTTLE_PILOT — not supported
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "bad throttle type");
                 return MAV_RESULT_DENIED;

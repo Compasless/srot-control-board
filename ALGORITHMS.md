@@ -278,7 +278,16 @@ resets on mode change (so a maneuver can't corrupt it). Finally all demands are 
 ## 6. Thrust allocation & shaping (`control/mixer.cpp`)
 
 ### 6.1 6-DOF allocation
-The six body demands `[roll, pitch, yaw, throttle, forward, lateral]` map onto 8 thrusters
+For `FRAME_CLASS=4`, the torpedo's seven propeller action lines build a six-row
+force/moment matrix. Body X is right, Y forward, Z up. Control roll maps to My,
+pitch to Mx and right-yaw to negative Mz. M6/M7 share heave with M1/M4 while
+providing roll. The allocator uses the inverse and one vertical null direction
+for uniform saturation redistribution. Attitude-priority allocation is selectable.
+Both policies return delivered authority for PID anti-windup. M8 is disabled.
+The independently recorded CAD hub fixture checks the physical mapping and
+mixed-demand regressions check the achieved wrench against every requested axis.
+
+For `FRAME_CLASS=0`, the six body demands `[roll, pitch, yaw, throttle, forward, lateral]` map onto 8 thrusters
 by a fixed **SUB_FRAME_VECTORED_6DOF** matrix `M` (row = motor, column = axis):
 ```
 out[m] = Σ_axis  M[m][axis] · demand[axis]
@@ -291,8 +300,8 @@ group exceeds unit demand, scale all four outputs in that group by the same amou
 for group in [M1..M4, M5..M8]:
     s = max(1, max_m_in_group |out[m]|) ;   out[m] /= s
 ```
-This preserves ratios inside each group. It does not implement axis priorities or
-feed the achieved allocation back to the PID integrators.
+This preserves ratios inside each group. Delivered group authority feeds the
+attitude and depth integrators for allocation anti-windup.
 
 ### 6.2 Per-thruster shaping → DShot (`oneToDshot`)
 Each normalized output becomes a 3D-DShot value through, in order:
@@ -331,7 +340,10 @@ THRUST:  pulse motor m at +0.30 for 200 ms
 DETECT:  project each live gyro vector onto the expected angular factor for m;
          retain the signed peak and reject a weak or large cross-axis response
 ```
-The expected response comes from `mixer::motorAngular(m)` (the roll/pitch/yaw row of `M`).
+The expected response comes from `mixer::motorAngular(m)`, using the active
+geometry's moments and control-axis signs for geometric frames. Frame 4 stores
+learned directions in its own NVS bank. Its axial M5 has no geometric moment,
+so gyro-only detection leaves axial direction unqualified.
 If the measured sign matches, keep the existing detect correction; if opposite,
 multiply that correction by −1. An inconclusive motor leaves its correction unchanged
 and makes the overall result FAIL. The effective direction is

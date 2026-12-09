@@ -10,6 +10,7 @@
 #include "config.h"
 #include "state_types.h"
 #include "control/output_permission.h"
+#include "control/mixer.h"
 
 #include "comms/mav_stream.h"
 #include "comms/mavlink_bridge.h"
@@ -116,13 +117,14 @@ void Task_DShot_RMT(void* pv) {
         // Enforce the shared snapshot's armed permission at the final backend
         // boundary too. An inconsistent/stale nonzero payload tagged disarmed
         // must never become an RMT frame or a Pico RPM target.
-        if (!armed) {
-            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+        const uint8_t active_mask = mixer::activeOutputMask();
+        for (int i = 0; i < NUM_THRUSTERS; ++i) {
+            if (!armed || !(active_mask & (1u << i))) {
                 out[i] = DSHOT_DISARMED;
                 nrm[i] = 0.0f;
             }
-            testing = false;
         }
+        if (!armed) testing = false;
 
 #if THRUSTER_BACKEND == THRUSTER_PICO
         // One-shot ESC beacon chirp: latch the request and tag ~6 consecutive frames so
@@ -220,9 +222,9 @@ void Task_DShot_RMT(void* pv) {
                 float r = nrm[i] * rpm_full;
                 tgt[i] = (int16_t)constrain(r, -32000.0f, 32000.0f);
             }
-            thruster_link::send(tgt, pico_armed, output_fault, true, beep);
+            thruster_link::send(tgt, pico_armed, output_fault, true, beep, active_mask);
         } else {
-            thruster_link::send(out, pico_armed, output_fault, false, beep);
+            thruster_link::send(out, pico_armed, output_fault, false, beep, active_mask);
         }
         // Announce a stalled thruster HERE rather than in mav_stream: this is the only
         // place the commanded value and the measured rpm are in scope on the same cycle,

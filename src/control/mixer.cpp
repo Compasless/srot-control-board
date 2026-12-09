@@ -89,6 +89,14 @@ void selectFrame(int) {}
 int activeFrameClass() { return 0; }
 #endif
 
+uint8_t activeOutputMask() {
+#if SROT_ENABLE_GEOMETRIC_FRAMES
+    if (const frames::Frame* frame = frames::get(activeFrameClass()))
+        return static_cast<uint8_t>((1u << frame->n) - 1u);
+#endif
+    return 0xff;
+}
+
 void previewVertical(const float out[NUM_THRUSTERS], VerticalPreview& result) {
     result = {};
 #if SROT_ENABLE_GEOMETRIC_FRAMES
@@ -136,7 +144,7 @@ void mix(float roll, float pitch, float yaw,
         d[allocator::AX_HEAVE] = throttle;
         d[allocator::AX_PITCH] = pitch;
         d[allocator::AX_ROLL]  = roll;
-        d[allocator::AX_YAW]   = yaw;
+        d[allocator::AX_YAW]   = yaw * frames::get(s_frame_class)->yaw_sign;
         float u[ALLOC_MAX_THRUSTERS];
         const int prio = (g_params.alloc_prio >= 0.5f) ? allocator::PRIO_ATTITUDE
                                                        : allocator::PRIO_UNIFORM;
@@ -153,8 +161,8 @@ void mix(float roll, float pitch, float yaw,
             for (int m = 0; m < NUM_THRUSTERS; ++m) out[m] *= pack;
         if (delivered) {
             // The allocator scales attitude and translation as two groups.
-            const float att = (res.ok ? res.scale_attitude    : 1.0f) * pack;
-            const float tra = (res.ok ? res.scale_translation : 1.0f) * pack;
+            const float att = (res.ok ? res.scale_attitude    : 0.0f) * pack;
+            const float tra = (res.ok ? res.scale_translation : 0.0f) * pack;
             delivered->roll = att; delivered->pitch = att; delivered->yaw = att;
             delivered->heave = tra;
         }
@@ -296,7 +304,7 @@ void motorAngular(int m, float& roll, float& pitch, float& yaw) {
         allocator::thrusterWrench(m, w);
         roll  = w[allocator::AX_ROLL];
         pitch = w[allocator::AX_PITCH];
-        yaw   = w[allocator::AX_YAW];
+        yaw   = w[allocator::AX_YAW] * frames::get(s_frame_class)->yaw_sign;
         return;
     }
 #endif
@@ -306,7 +314,7 @@ void motorAngular(int m, float& roll, float& pitch, float& yaw) {
 void toDshot(const float norm[NUM_THRUSTERS], const int8_t dir[NUM_THRUSTERS],
              bool armed, int16_t dshot[NUM_THRUSTERS]) {
     for (int m = 0; m < NUM_THRUSTERS; ++m) {
-        if (!armed) {
+        if (!armed || !(activeOutputMask() & (1u << m))) {
             dshot[m] = DSHOT_DISARMED;
         } else {
             // Apply the slow per-thruster thrust normalisation. This is a bounded,

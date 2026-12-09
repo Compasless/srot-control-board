@@ -40,7 +40,7 @@ void begin() {
 }
 
 void send(const int16_t cmd[NUM_THRUSTERS], bool armed, bool estop, bool rpm_mode,
-          bool beep) {
+          bool beep, uint8_t active_mask) {
     digitalWrite(PIN_PICO_ESTOP, estop ? HIGH : LOW);
 
     tl_cmd_t c;
@@ -50,6 +50,7 @@ void send(const int16_t cmd[NUM_THRUSTERS], bool armed, bool estop, bool rpm_mod
     c.flags  = (armed ? TL_FLAG_ARMED : 0) | (estop ? TL_FLAG_ESTOP : 0)
              | (rpm_mode ? TL_FLAG_MODE_RPM : 0) | (beep ? TL_FLAG_BEEP : 0);
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) c.cmd[i] = cmd[i];
+    c.active_mask = active_mask;
     c.crc = tl_cmd_crc(&c);
 
     // Non-blocking: only write if the whole frame fits, else drop (retry next cycle).

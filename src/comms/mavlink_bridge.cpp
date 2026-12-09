@@ -56,6 +56,7 @@ static SemaphoreHandle_t ringMutex() {
 // Copy whitelisted control-plane messages into the LoRa ring when the tap is on.
 static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t len) {
     if (!s_lora_tap || len > UINT8_MAX) return;
+    bool frame_metadata = false;
     switch (msg.msgid) {
         case MAVLINK_MSG_ID_NAMED_VALUE_FLOAT: {
             // Control capabilities and pilot ownership. Decode MAVLink 2 truncated payloads.
@@ -65,6 +66,17 @@ static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t 
             bool capability = memcmp(named.name, move_cap_name, sizeof(named.name)) == 0;
             static constexpr char pilot_source_name[10] = "PILOT_SRC";
             capability |= memcmp(named.name, pilot_source_name, sizeof(named.name)) == 0;
+            static constexpr char frame_name[10] = "FRAME_ACT";
+            if (memcmp(named.name, frame_name, sizeof(named.name)) == 0) {
+                static uint32_t last_ms = 0;
+                static float last_frame = -1.0f;
+                const uint32_t now = millis();
+                if (named.value == last_frame && now - last_ms < 5000u) break;
+                last_ms = now;
+                last_frame = named.value;
+                capability = true;
+                frame_metadata = true;
+            }
 
 #ifdef SROT_DISTANCE_CONTROL
             static constexpr char distance_cap_name[10] = "DIST_CAP";
@@ -80,7 +92,7 @@ static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t 
             xSemaphoreTake(ringMutex(), portMAX_DELAY);
             if (s_lora_tap) {
                 if (msg.msgid == MAVLINK_MSG_ID_COMMAND_ACK) s_acks.push(buf, len);
-                else if (msg.msgid == MAVLINK_MSG_ID_PARAM_VALUE) s_bulk.push(buf, len);
+                else if (msg.msgid == MAVLINK_MSG_ID_PARAM_VALUE || frame_metadata) s_bulk.push(buf, len);
                 else s_priority.push(buf, len);
             }
             xSemaphoreGive(ringMutex());

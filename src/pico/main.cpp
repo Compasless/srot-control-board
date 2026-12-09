@@ -118,6 +118,7 @@ struct Shared {
     int8_t direction[TL_NUM_THRUSTERS];
     int16_t cmd[TL_NUM_THRUSTERS];      // raw DShot 3D value (0 | 48..2047) from ESP32
     uint8_t flags;
+    uint8_t active_mask;
     uint8_t seq;
     int16_t rpm[TL_NUM_THRUSTERS];      // signed mechanical RPM back to ESP32
     uint8_t status[TL_NUM_THRUSTERS];
@@ -283,10 +284,11 @@ void loop() {
 
     // Snapshot the latest command.
     int16_t cmd[TL_NUM_THRUSTERS];
-    uint8_t flags;
+    uint8_t flags, active_mask;
     mutex_enter_blocking(&s_mtx);
     memcpy(cmd, s_sh.cmd, sizeof(cmd));
     flags = s_sh.flags;
+    active_mask = s_sh.active_mask;
     if (s_config_pending) {
         g_rpm_kp = s_pending_cfg.kp; g_rpm_ki = s_pending_cfg.ki;
         g_rpm_ff_a = s_pending_cfg.ff_a; g_rpm_idle = s_pending_cfg.idle_rpm;
@@ -336,6 +338,11 @@ void loop() {
     int16_t rv[TL_NUM_THRUSTERS];       // 3D DShot raw: 0 stop | 48..2047 | -1 = beacon
     int     dr[TL_NUM_THRUSTERS];       // commanded direction (telemetry sign)
     for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
+        if (!(active_mask & (1u << i))) {
+            rv[i] = 0; dr[i] = 0; s_nospin_ms[i] = 0;
+            s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
+            continue;
+        }
         if (beeping) {
             rv[i] = -1; dr[i] = 1; s_nospin_ms[i] = 0;
             s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
@@ -417,6 +424,13 @@ void loop() {
             rpm[i] = s_rpm_known[i] ? (int16_t)s_filt_rpm[i] : (int16_t)fabsf(s_filt_rpm[i]);
 
             // ---- 2. SEND this cycle's frame ---------------------------------------
+            if (!(active_mask & (1u << i))) {
+                s_esc[i]->sendThrottle(0);
+                s_prev_dir[i] = 0;
+                status[i] = 0;
+                rpm[i] = 0;
+                continue;
+            }
             if (rv[i] == -1) {                          // beacon chirp
                 s_esc[i]->sendRaw11Bit(BEACON_CMD);
                 s_prev_dir[i] = 1;
@@ -477,7 +491,8 @@ void loop() {
     }
 
     if (!startup_ready) {
-        for (int i = 0; i < TL_NUM_THRUSTERS; ++i) status[i] |= TL_ST_STARTING;
+        for (int i = 0; i < TL_NUM_THRUSTERS; ++i)
+            if (active_mask & (1u << i)) status[i] |= TL_ST_STARTING;
     }
 
     // Publish telemetry for core1 to send.
@@ -660,6 +675,7 @@ void loop1() {
                     mutex_enter_blocking(&s_mtx);
                     memcpy(s_sh.cmd, c.cmd, sizeof(c.cmd));
                     s_sh.flags = c.flags;
+                    s_sh.active_mask = c.active_mask;
                     s_sh.seq   = c.seq;
                     mutex_exit(&s_mtx);
                     s_last_cmd_ms = millis();

@@ -29,7 +29,7 @@
 #define TL_MAGIC_RPM_1     0x59
 #define TL_RPM_SCHEMA      1
 #define TL_ID_SCHEMA       1
-#define TL_PROTOCOL_REV    2
+#define TL_PROTOCOL_REV    3
 #define TL_NEUTRAL_START_MS 400u // Continuous neutral, including disarmed output.
 #define TL_OUTPUT_GAP_MS     50u // An interrupted Pico output cadence restarts qualification.
 #define TL_ID_TIMEOUT_MS   2500u
@@ -59,8 +59,10 @@ typedef struct __attribute__((packed)) {
     uint8_t  seq;                           // rolling sequence (wraps)
     uint8_t  flags;                         // TL_FLAG_*
     int16_t  cmd[TL_NUM_THRUSTERS];         // raw: DShot 3D value 0|48..2047; rpm: signed RPM
+    uint8_t  active_mask;                   // protocol 3: disabled outputs always emit DShot 0
     uint16_t crc;                           // CRC16 over all preceding bytes
 } tl_cmd_t;
+static_assert(sizeof(tl_cmd_t) == 23, "protocol 3 command layout");
 
 // --- Pico -> ESP32 : thruster telemetry ---------------------------------------
 typedef struct __attribute__((packed)) {
@@ -75,7 +77,7 @@ typedef struct __attribute__((packed)) {
     uint16_t crc;                           // CRC16 over all preceding bytes
 } tl_tlm_t;
 
-// Additive identity frame. Command, config and RPM telemetry layouts stay fixed.
+// Identity advertises the required paired command protocol revision.
 typedef struct __attribute__((packed)) {
     uint8_t magic0, magic1;
     uint8_t schema, protocol_rev;

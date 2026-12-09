@@ -1,133 +1,92 @@
-# Thruster map — which motor pushes which way
+# SROT torpedo thruster map
 
-The mixer (`src/control/mixer.cpp`) is the ArduSub **Vectored 6DOF** matrix (BlueROV2-Heavy
-layout): **M1-M4 horizontal at 45°**, **M5-M8 vertical**. This page is the physical build
-reference — mount and verify against it.
+## Frame selection
 
-> **Common misconception:** the thrusters do **not** all share one "normal thrust direction".
-> The four horizontals sit at 45° and each pushes a *different diagonal*. Only the four
-> verticals share a direction (all push **down** on a positive command).
+The owner-numbered seven-thruster torpedo uses `FRAME_CLASS=4` and
+`FRAME_REVERSE=0`. Reboot after changing the frame and confirm `FRAME_ACT=4`.
+Hengla behaviour revision 20 and paired Pico protocol 3 are required for the
+per-output disable mask. M8 emits DShot 0 through raw output, RPM dynamic idle,
+startup neutral and beacon requests. Motor-test commands for M8 are denied.
 
-## Frame layout (viewed from above, bow at top)
+## Physical output order
 
-```
-              BOW (forward, +X)
-                     ^
-                     |
-     M2 \                     / M1        M1  front-RIGHT horizontal, 45°
-        \   [M6]     [M5]    /            M2  front-LEFT  horizontal, 45°
-         \                  /             M5  front-RIGHT vertical
-          +----------------+              M6  front-LEFT  vertical
-          |                |              M7  rear-RIGHT  vertical
-   PORT   |     VEHICLE    |  STARBOARD   M8  rear-LEFT   vertical
-   (-Y)   |                |    (+Y)      M3  rear-RIGHT  horizontal, 45°
-          +----------------+              M4  rear-LEFT   horizontal, 45°
-         /                  \
-        /   [M8]     [M7]    \            [Mn] = vertical thruster
-     M4 /                     \ M3        Mn / = horizontal, angled 45°
-                     |
-                     v
-                  STERN
-```
+View port and starboard while facing the bow. The axial thruster is at the stern.
 
-## What a positive command does (this is what Motor Test sends)
+| Output | Pico pin | Position | Prop handedness | Positive vehicle force |
+|---|---|---|---|---|
+| M1 | GP6 | Bow vertical | CCW | Up |
+| M2 | GP7 | Bow lateral | CW | Starboard |
+| M3 | GP8 | Stern lateral | CCW | Starboard |
+| M4 | GP9 | Stern vertical | CW | Up |
+| M5 | GP10 | Stern axial | CCW | Forward |
+| M6 | GP11 | Mid-body starboard vertical | CCW | Up |
+| M7 | GP12 | Mid-body port vertical | CW | Up |
+| M8 | GP13 | Unused | — | Disabled |
 
-Motor Test deliberately forces `dir = +1`, so it always drives a thruster in its **native**
-direction, ignoring `MOT_n_DIRECTION`. Hold each button and check against this:
+CW/CCW record the owner's propeller labels. Determine the electrical direction
+with a physical thrust check. Each test applies `MOT_n_DIRECTION` multiplied by
+the learned direction correction. MOTOR_TUNE uses raw electrical duty instead.
+Frame 4 has a separate learned-direction NVS bank, so calibration from the old
+channel order cannot invert the new frame silently. Existing manual direction
+parameters remain stored and require verification on the installed wiring.
 
-| Motor | Position | A positive command pushes the vehicle… |
-|---|---|---|
-| **M1** | Front-Right horizontal | **aft + starboard** (toward the rear-right corner) |
-| **M2** | Front-Left horizontal | **aft + port** (rear-left corner) |
-| **M3** | Rear-Right horizontal | **forward + starboard** (front-right corner) |
-| **M4** | Rear-Left horizontal | **forward + port** (front-left corner) |
-| **M5** | Front-Right vertical | **DOWN** |
-| **M6** | Front-Left vertical | **DOWN** |
-| **M7** | Rear-Right vertical | **DOWN** |
-| **M8** | Rear-Left vertical | **DOWN** |
+## Control signs
 
-Note the horizontals are in **opposing diagonal pairs**: M1/M2 push the vehicle backwards
-(outward at the bow), M3/M4 push it forwards. That is what lets the four of them produce
-surge, sway and yaw independently.
+The geometric body axes are X starboard, Y bow, Z up. Positive pilot/control
+commands mean forward surge, starboard sway, ascent heave, starboard-down roll,
+nose-up pitch and bow-right yaw. The mixer maps positive yaw to negative geometric
+Mz and uses the same mapping for motor-direction detection.
 
-## Axis sign conventions
+The principal responses are M1 up and M4 down for nose-up pitch, M6 down and
+M7 up for starboard-down roll, and M2 starboard and M3 port for bow-right yaw.
+All four vertical thrusters share heave. Small additional contributions cancel
+the actual CAD offsets and retain the requested wrench direction.
 
-| Axis | Positive means |
-|---|---|
-| forward (surge) | toward the **bow** |
-| lateral (sway) | toward **starboard** (right) |
-| yaw | nose **right** (clockwise viewed from above) |
-| throttle (heave) | **ascend** (toward the surface) |
-| roll | **right side down** |
-| pitch | **nose up** |
+## Geometry and allocation
 
-## Per-axis motor outputs
+Positions come from propeller hubs in Assembly 1, exported 2026-12-09 with native
+Z-up orientation. The source SHA256 is
+`f947be434bc84200dd214a625ea2cc0a1c96b466654cc0ec1afe4819da369d26`.
+The datum is CAD `(-19.693, -3.822, 21.668)` mm, at the hull axis and mid-length.
+The body transform subtracts this datum and converts millimetres to metres.
+The centre of mass, thrust curves and propeller reaction torques require measurement.
+[Onshape Assembly 1](https://cad.onshape.com/documents/7254e77ceff30ba82f72f408/w/1ac100c7c4a0660307476d72/e/e4c81c36dfb8afe512895138)
 
-Pure demand on one axis, all others zero (`norm[]`, before direction is applied):
+The shared geometric allocator builds the six-axis force/moment matrix from
+`r × axis` and computes its inverse at boot. Seven outputs provide six axes and
+one redundant vertical direction. `ALLOC_PRIO=0`, the existing default, preserves
+the complete wrench direction under saturation and redistributes the redundant
+vertical effort. `ALLOC_PRIO=1` preserves attitude first and scales translation
+into remaining headroom. Delivered authority reaches the attitude/depth
+integrators. Battery voltage limiting retains the allocated wrench direction.
 
-| Demand | M1 | M2 | M3 | M4 | M5 | M6 | M7 | M8 |
-|---|---|---|---|---|---|---|---|---|
-| forward +1 | −1 | −1 | +1 | +1 | 0 | 0 | 0 | 0 |
-| lateral +1 (starboard) | +1 | −1 | +1 | −1 | 0 | 0 | 0 | 0 |
-| yaw +1 (nose right) | +1 | −1 | −1 | +1 | 0 | 0 | 0 | 0 |
-| throttle +1 (ascend) | 0 | 0 | 0 | 0 | −1 | −1 | −1 | −1 |
-| roll +1 (right down) | 0 | 0 | 0 | 0 | +1 | −1 | +1 | −1 |
-| pitch +1 (nose up) | 0 | 0 | 0 | 0 | −1 | −1 | +1 | +1 |
+Loss of M5 removes surge authority. Loss of either lateral removes an independent
+lateral/yaw axis. A surviving mathematical rank after losing a vertical motor
+does not supply automatic failed-motor reallocation in the current firmware.
 
-## Bring-up procedure
+## Commissioning
 
-1. **Wire** ESC *n* → Pico **GP(5+n)**, i.e. M1→GP6 … M8→GP13.
-2. **Arm** in Bondor → Setup → Motors. (Releasing a test button stops that motor but keeps
-   the vehicle armed, so you can walk through all eight in one session.)
-3. **Hold each M*n*** at ~15 % and observe which way the vehicle is pushed (or which way the
-   prop blows water/air). Compare to the table above.
-4. **If a thruster pushes the opposite way**, set that motor's **`MOT_n_DIRECTION` = -1**
-   (Bondor → Parameters). Do *not* re-mount or swap motor phases — the parameter exists for
-   exactly this.
-5. Re-check: with `MOT_n_DIRECTION` applied, a forward stick should move the vehicle forward.
+1. Confirm the installed wiring matches the seven output rows and the IMU's
+   reported roll, pitch and yaw follow the control signs above.
+2. Install matching Hengla/Pico images with propulsion isolated. Check protocol
+   identity, `FRAME_ACT`, disarmed outputs and the normal arming diagnostics.
+3. Qualify each positive vehicle force using a restrained wet thrust test and
+   set the corresponding `MOT_n_DIRECTION`. A dry rotation check establishes
+   shaft rotation only. Keep the kill switch attended during powered tests.
+4. Verify pure surge, sway, heave, roll, pitch and yaw at low demand, then mixed
+   axes and mode transitions. Retune the loaded vehicle's control gains.
 
-### `Run Motor Detect` — what it actually does
-It works out each thruster's direction **automatically, by feeling the vehicle rotate** — it is
-not a spin-and-watch. Per motor, in sequence (~1.5 s each, ~12 s total):
+Gyro-only MOTOR_DETECT can qualify angular response when movement is observable.
+The axial M5 acts through the hull axis and requires translational thrust
+qualification. Insufficient angular response returns a partial/failed result.
+It never supplies a measured axial polarity. Preserve unrelated sensor tuning
+and parameters while adjusting motor directions.
 
-1. **Settle** — all motors neutral until the gyro is quiet (|ω| < 0.15 rad/s for 500 ms).
-2. **Thrust** — pulse *that one motor* to **30 % for 500 ms**, recording the peak signed gyro.
-3. **Detect** — look up the motor's row in the mixer, take the axis it should rotate the
-   vehicle around most, and compare the measured sign with the expected sign:
-   match → `+1`, opposite → `−1`. If the vehicle barely moved (< 0.05 rad/s) it gives up and
-   assumes `+1`.
+## Historical frames
 
-Motors **1-4 are judged on yaw**; motors **5-8 on roll** (M5/M7 expect one sign, M6/M8 the
-other). Because the verticals are distinguished only by roll, detect determines **direction,
-not position** — it cannot tell a swapped M5/M7 (both expect the same roll sign) apart.
-
-**Requirements: ARMED, in water, and free to rotate.** On a bench it reads noise and defaults
-everything to `+1`. It refuses to start while disarmed, and returns to STABILIZE when done,
-reporting e.g. `MotorDetect: + + - + + + - +`.
-
-> ⚠️ It writes `g_state.cal.motor_dir[]` (persisted separately in NVS), **not** the
-> `MOT_n_DIRECTION` parameters — and the two **multiply**. A detected `−1` combined with a
-> parameter `−1` cancels back to `+1`. **Use one or the other**, not both: for a hand-built
-> frame, verifying with Motor Test and setting `MOT_n_DIRECTION` is the more predictable route.
->
-> If flipping `MOT_n_DIRECTION` appears to do nothing, a stale detected `−1` is the usual
-> reason. Send **`MAV_CMD_PREFLIGHT_STORAGE` with param1 = 2** — it resets the parameters
-> *and* clears all learned motor directions back to `+1`, giving you a clean slate.
-
-**Motor Test applies `MOT_n_DIRECTION`**, so the tab shows what the vehicle will really do.
-(MOTOR_TUNE deliberately does not — it characterises the motor itself, not the frame.)
-
-## Depth sensor
-
-Depth-dependent behaviour is gated on a live Bar30 (`DEPTH_STALE_MS`). Without one:
-- **DEPTH_HOLD and AUTO are refused** (fall back to STABILIZE, with a GCS message).
-- **SURFACE failsafe** ascends **open-loop** at `DEPTH_LOST_ASCENT` instead of doing nothing.
-- **Autotune skips its depth phase.**
-- MANUAL and STABILIZE are unaffected.
-
-Water density is currently hard-coded to fresh water (`src/drivers/bar30.cpp`) — adjust there
-for salt water.
-
-## Related
-[`ESC_FLASHING.md`](ESC_FLASHING.md) · [`T200_PROFILE.md`](T200_PROFILE.md) ·
-[`../PARAMETERS.md`](../PARAMETERS.md)
+Class 0 retains the legacy vectored-eight matrix, with horizontal M1–M4 and
+vertical M5–M8. Class 1 is the historical five-thruster layout. Class 2 is the
+vectored-eight geometry with placeholder arms requiring measurement. Class 3
+retains the earlier proposed order of lateral aft, lateral forward, vertical
+aft, vertical forward, axial, starboard roll, port roll. Select class 4 for the
+owner's torpedo numbering in this document.

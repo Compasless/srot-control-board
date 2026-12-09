@@ -249,5 +249,17 @@ int main() {
     drainRadio();
     assert(radio_named.size()==1 && !strncmp(radio_named[0].name,"MOVE_CAP",10));
     assert(((int)radio_named[0].value & SROT_MOVE_CAP_TOKEN) != 0);
+    radio_named.clear(); host_millis = 6000;
+    static constexpr char active_frame[10] = "FRAME_ACT";
+    mav_stream::sendNamed(host_millis, active_frame, 4); drainRadio();
+    assert(radio_named.size() == 1 && radio_named.back().value == 4);
+    host_millis = 7000;
+    mav_stream::sendNamed(host_millis, active_frame, 4); drainRadio();
+    assert(radio_named.size() == 1);
+    mav_stream::sendNamed(host_millis, active_frame, 3); drainRadio();
+    assert(radio_named.size() == 2 && radio_named.back().value == 3);
+    host_millis = 12000;
+    mav_stream::sendNamed(host_millis, active_frame, 3); drainRadio();
+    assert(radio_named.size() == 3);
     puts("move_token: immediate rejection, addressed token-less reply, component/system filters, non-finite and invalid tokens, delayed same-recipient ACK, two recipients, COMMAND_INT, detail byte, LoRa route, capability");
 }
