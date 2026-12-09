@@ -43,6 +43,7 @@ and may not compile against an older API.
 | esc_diagnostics | Actual ESC-response reporting logic: idle channels are not called missing; only sustained commanded outputs are checked, the seen mask is sticky, and a later response loss is reported once. |
 | pico_stall | Actual Pico stall qualification: brief spin-up is not called a stall; no-spin must persist under a real DShot command, recovered RPM clears the timer, and neutral output resets it. |
 | authority / authority_mongla7 | Actual mixer, rate/depth controllers and flight mix lines. Delivered authority feeds anti-windup, low-pack limits preserve wrench direction in legacy and both Mongla-7 priority policies, vertical previews follow legacy and CAD-frame signs/counts, missing/non-finite voltage holds while armed and clears while disarmed, and finite recovery stays filtered. |
+| manual_control | Actual MANUAL_CONTROL admission and LoRa telemetry. System targets, single-sender expiry, held-button handover, lock misses, reordered/stale/future receipts, clock wrap, AUTO handoff and reported source identity. |
 | manual_axes | The actual `MANUAL_CONTROL` mapping, through pack and decode: stick axes and gain unchanged, pitch (`s`) and roll (`t`) only when their extension bit is set, never scaled by the gain, clamped. |
 
 The mutex shim can inject acquisition failure and rejects recursive acquisition.

@@ -180,9 +180,11 @@ int main() {
     g_state.control.mv_seq=11;
     g_state.control.mv_done_seq=0;
     g_state.control.sp_stamp_ms=100;
+    g_state.control.pilot_source_valid=true;
     publish(11);
     assert(g_state.control.mode==FlightMode::DEPTH_HOLD && mav_stream::handoffs==1);
     assert(g_state.control.sp_stamp_ms==0 && g_state.control.pilot_resume_pending);
+    assert(!g_state.control.pilot_source_valid);
     assert(g_state.control.pilot_resume_after_ms==host_millis);
     g_state.control.mode=FlightMode::AUTO;
     publish(11);

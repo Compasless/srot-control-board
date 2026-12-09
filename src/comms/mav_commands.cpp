@@ -1048,10 +1048,16 @@ static void onParamRequestRead(const mavlink_message_t& msg) {
 }
 
 static uint16_t s_prev_buttons = 0;
+static bool s_manual_reject_seen = false;
+static uint32_t s_manual_reject_ms = 0;
 
 static void onManualControl(const mavlink_message_t& msg) {
     mavlink_manual_control_t mc;
     mavlink_msg_manual_control_decode(&msg, &mc);
+    if (mc.target != 0 && mc.target != MAV_SYSTEM_ID) return;
+    const uint32_t now = millis();
+    if (now - s_received_ms >= MANUAL_FRESH_MS) return;
+    uint16_t pressed = 0;
     // x=forward, y=lateral, z=throttle/heave (500 neutral), r=yaw.
     //
     // CLAMP FIRST. These are raw int16_t on the wire and MAVLink does not enforce the
@@ -1065,37 +1071,60 @@ static void onManualControl(const mavlink_message_t& msg) {
     // Apply the joystick gain to the translational axes (JS_GAIN). This is the LIVE gain,
     // which the gain buttons step at runtime; JS_GAIN_DEFAULT is only the power-on value.
     // The mapping itself, including the pitch and roll extension axes, is manual_axes.h.
-    const manual_axes::Setpoints sp = manual_axes::fromManualControl(
-        mc.x, mc.y, mc.z, mc.r, mc.enabled_extensions, mc.s, mc.t, pilotGain());
     {
         StateLock lk(g_state.mtx_control);
-        if (lk.ok()) {
-            auto& control = g_state.control;
-            if (control.pilot_resume_pending) {
-                if (static_cast<int32_t>(s_received_ms - control.pilot_resume_after_ms) <= 0)
-                    return;
-                control.pilot_resume_pending = false;
+        if (!lk.ok()) return;
+        auto& control = g_state.control;
+        if (control.pilot_resume_pending &&
+            static_cast<int32_t>(s_received_ms - control.pilot_resume_after_ms) <= 0) return;
+        const bool same_source = control.pilot_source_valid &&
+                                 control.pilot_src_sys == msg.sysid &&
+                                 control.pilot_src_comp == msg.compid;
+        const bool fresh_owner = control.pilot_source_valid &&
+                                 now - control.sp_stamp_ms < MANUAL_FRESH_MS;
+        if (fresh_owner && !same_source) {
+            if (!s_manual_reject_seen || now - s_manual_reject_ms >= 1000) {
+                char text[50];
+                snprintf(text, sizeof(text), "Pilot %u/%u ignored, owner %u/%u", msg.sysid, msg.compid,
+                         control.pilot_src_sys, control.pilot_src_comp);
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING, text);
+                s_manual_reject_seen = true;
+                s_manual_reject_ms = now;
             }
-            control.sp_forward  = sp.forward;
-            control.sp_lateral  = sp.lateral;
-            control.sp_throttle = sp.throttle;
-            control.sp_yaw      = sp.yaw;
-            control.sp_pitch    = sp.pitch;
-            control.sp_roll     = sp.roll;
-            // Stamp AT RECEIPT so the flight loop can age these out. See sp_stamp_ms.
-            control.sp_stamp_ms = s_received_ms;
+            return;
         }
+        if (fresh_owner && same_source &&
+            static_cast<int32_t>(s_received_ms - control.sp_stamp_ms) < 0) return;
+        // A new or returning sender must release held buttons before creating edges.
+        if (fresh_owner) pressed = mc.buttons & ~s_prev_buttons;
+        else {
+            char text[50];
+            snprintf(text, sizeof(text), "Pilot owner %u/%u", msg.sysid, msg.compid);
+            mav_stream::queueStatusText(MAV_SEVERITY_INFO, text);
+        }
+        const manual_axes::Setpoints sp = manual_axes::fromManualControl(
+            mc.x, mc.y, mc.z, mc.r, mc.enabled_extensions, mc.s, mc.t, pilotGain());
+        control.sp_forward  = sp.forward;
+        control.sp_lateral  = sp.lateral;
+        control.sp_throttle = sp.throttle;
+        control.sp_yaw      = sp.yaw;
+        control.sp_pitch    = sp.pitch;
+        control.sp_roll     = sp.roll;
+        control.sp_stamp_ms = s_received_ms;
+        control.pilot_src_sys = msg.sysid;
+        control.pilot_src_comp = msg.compid;
+        control.pilot_source_valid = true;
+        control.pilot_resume_pending = false;
+        s_prev_buttons = mc.buttons;
     }
 
     // Joystick buttons → ArduSub button functions, on the press edge.
-    uint16_t pressed = mc.buttons & ~s_prev_buttons;
     for (int i = 0; i < 16; ++i) {
         if (pressed & (1 << i)) {
             int func = (int)g_params.btn_func[i];
             if (func != JS_NONE) runButtonFunction(func);
         }
     }
-    s_prev_buttons = mc.buttons;
 }
 
 static void onSetMode(const mavlink_message_t& msg) {

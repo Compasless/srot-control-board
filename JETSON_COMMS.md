@@ -38,3 +38,31 @@ frames plus parser failures in centi-percent over each elapsed one-second-or-lon
 reporting window. An idle window returns zero. These fields cover the direct USB
 parser, with CRC/signature failures included. Missing sequence numbers, random
 bytes outside a recognized frame and physical LoRa packet loss are unmeasured.
+
+### Manual-control ownership
+
+MANUAL_CONTROL accepts vehicle target 0/1. The first fresh sender admitted under
+the control mutex owns both axes and button edges until one second after its
+last accepted receive timestamp (MANUAL_FRESH_MS). Other system/component pairs
+are ignored while that source is fresh. A control-lock miss, foreign target,
+stale/future receipt or reordered owner receipt changes no pilot state or button
+history. Explicit command dispatch uses the existing arming and mode admission.
+Safety-monitor disarm and failsafe SURFACE retain their in-loop precedence.
+
+On acquisition, reacquisition after expiry or AUTO pilot handoff, current held
+buttons seed the edge history. Release and press again to invoke a button action.
+Stop the current sender's manual stream and wait one second before transferring
+pilot control. A neutral frame still belongs to its sender and renews ownership.
+Pilot ownership and conflicting-sender warnings appear in STATUSTEXT, with
+conflicting-sender warnings limited to once per second.
+
+PILOT_SRC is a NAMED_VALUE_FLOAT containing system_id * 256 + component_id for
+the fresh accepted sender, with the original pilot receive time in time_boot_ms.
+Aged/unowned input reports NaN. A missed control snapshot suppresses the report.
+It uses the existing named-value stream interval, including parameter downloads,
+and the LoRa control-reply relay. At the default 2 Hz it adds about 60 bytes/s to
+the direct link before radio framing. Its numeric value is an exact uint16.
+A consumer must validate integrality/range, original board timestamp and local
+receive freshness. Relay arrival supplies no new pilot measurement. An absent
+field means ownership reporting is unavailable. The operator display labels it
+as the reported pilot. Existing parameter tuning survives.

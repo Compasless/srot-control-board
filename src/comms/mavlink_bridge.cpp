@@ -58,11 +58,14 @@ static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t 
     if (!s_lora_tap || len > UINT8_MAX) return;
     switch (msg.msgid) {
         case MAVLINK_MSG_ID_NAMED_VALUE_FLOAT: {
-            // Capabilities only. Decode the payload: MAVLink 2 trims trailing zeros.
+            // Control capabilities and pilot ownership. Decode MAVLink 2 truncated payloads.
             mavlink_named_value_float_t named;
             mavlink_msg_named_value_float_decode(&msg, &named);
             static constexpr char move_cap_name[10] = "MOVE_CAP";
             bool capability = memcmp(named.name, move_cap_name, sizeof(named.name)) == 0;
+            static constexpr char pilot_source_name[10] = "PILOT_SRC";
+            capability |= memcmp(named.name, pilot_source_name, sizeof(named.name)) == 0;
+
 #ifdef SROT_DISTANCE_CONTROL
             static constexpr char distance_cap_name[10] = "DIST_CAP";
             capability |= memcmp(named.name, distance_cap_name, sizeof(named.name)) == 0;

@@ -1299,6 +1299,7 @@ void Task_ControlLoop(void* pv) {
                             control.mode = in.depth_ok ? FlightMode::DEPTH_HOLD : FlightMode::STABILIZE;
                             // Only an input received after the handoff can take over.
                             control.sp_stamp_ms = 0;
+                            control.pilot_source_valid = false;
                             control.pilot_resume_after_ms = millis();
                             control.pilot_resume_pending = true;
                             preserve_auto_hold_seq = in.depth_ok ? prev_mv_seq : 0;

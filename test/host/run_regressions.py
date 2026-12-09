@@ -62,6 +62,7 @@ cases = {
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
     'authority_mongla7': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'manual_axes': [],
+    'manual_control': ['comms/mavlink_bridge.cpp'],
 }
 failed = []
 for name, modules in cases.items():
@@ -69,6 +70,14 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
+        if name=='manual_control':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('static uint16_t s_prev_buttons')
+            (Path(d)/'manual_control.inc').write_text(source[start:source.index('static void onSetMode(',start)])
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            snap=source[source.index('struct Snap {'):source.index('// (Thruster stalls')]
+            start=source.index('static void sendNamed(')
+            (Path(d)/'pilot_reporting.inc').write_text(snap+source[start:source.index('static bool trySendStatusText(',start)])
         if name=='status_queue':
             source=(root/'src/comms/mav_stream.cpp').read_text()
             start=source.index('static bool trySendStatusText(')
@@ -300,7 +309,7 @@ for name, modules in cases.items():
         if name=='named_value':
             source=(root/'src/comms/mav_stream.cpp').read_text()
             start=source.index('static void sendNamed(')
-            end=source.index('static bool trySendStatusText(',start)
+            end=source.index('static void sendPilotSource(',start)
             (Path(d)/'send_named.inc').write_text(source[start:end])
         if name=='esc_diagnostics':
             source=(root/'src/comms/mav_stream.cpp').read_text()

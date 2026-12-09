@@ -196,6 +196,9 @@ struct ControlState {
     // translating and yawing on whatever the last packet happened to say.
     // 0 = never received. millis() AT RECEIPT, taken on Core 0.
     uint32_t    sp_stamp_ms = 0;
+    uint8_t     pilot_src_sys = 0, pilot_src_comp = 0;
+    bool        pilot_source_valid = false;
+
     uint32_t    pilot_resume_after_ms = 0;
     bool        pilot_resume_pending = false;
 

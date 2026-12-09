@@ -180,7 +180,7 @@ are not the supported configuration path. See [docs/BLUEOS.md](docs/BLUEOS.md).
 - **Transport:** the high-level compute connects directly to the board over USB
   serial, MAVLink 2 at 115200 baud by default, sysid/compid 1/1. The optional
   `esp32-usb-1m` bench build requires a matching host rate.
-- **Teleoperation:** `MANUAL_CONTROL` supplies pilot axes and buttons.
+- **Teleoperation:** `MANUAL_CONTROL` supplies pilot axes and buttons. A fresh sender owns the stream for one second after its latest accepted receipt. Competing senders are ignored, and held buttons are rebaselined on acquisition. `PILOT_SRC` reports the source identity over USB and LoRa.
 - **Autonomy:** `MAV_CMD_SROT_MOVE` (31000) enters AUTO (23) for on-board primitives
   with progress and terminal results. This is distinct from an ArduSub GUIDED
   position-target interface; horizontal navigation/position hold is not implemented.

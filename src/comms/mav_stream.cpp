@@ -49,6 +49,10 @@ struct Snap {
     bool    acceleration_ok = false;
     float   stunt_prog = 0;
     bool    atune = false;
+    uint8_t pilot_src_sys = 0, pilot_src_comp = 0;
+    uint32_t pilot_stamp_ms = 0;
+    bool pilot_source_valid = false;
+
     int16_t rpm[NUM_THRUSTERS] = {0};   // per-thruster RPM (Pico backend; 0 otherwise)
     float   demand[NUM_THRUSTERS] = {0}; // normalized output requested at the final gate
     uint32_t demand_stamp_ms = 0;
@@ -107,6 +111,11 @@ static void snapshot(Snap& s) {
             s.throttle_pct = fabsf(c.out_throttle) * 100.0f;
             s.stunt_prog = c.stunt_progress;
             s.atune = c.autotune_active;
+            s.pilot_src_sys = c.pilot_src_sys;
+            s.pilot_src_comp = c.pilot_src_comp;
+            s.pilot_stamp_ms = c.sp_stamp_ms;
+            s.pilot_source_valid = c.pilot_source_valid;
+
             s.mv_active = c.mv_active; s.mv_type = c.mv_type; s.mv_state = c.mv_state;
             s.mv_progress = c.mv_progress;
             s.mv_seq = c.mv_seq; s.mv_done_seq = c.mv_done_seq;
@@ -480,6 +489,14 @@ static void sendNamed(uint32_t t, const char* name, float v) {
     mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t, padded, v);
     mav::tx(m);
 }
+
+static void sendPilotSource(const Snap& s, uint32_t now) {
+    if (!s.control_valid) return;
+    const bool fresh = s.pilot_source_valid && now - s.pilot_stamp_ms < MANUAL_FRESH_MS;
+    const float source = fresh ? (float)((uint16_t(s.pilot_src_sys) << 8) | s.pilot_src_comp) : NAN;
+    sendNamed(fresh ? s.pilot_stamp_ms : now, "PILOT_SRC", source);
+}
+
 
 static bool trySendStatusText(uint8_t severity, const char* text) {
     if (!text) return false;
@@ -1301,6 +1318,7 @@ void update(uint32_t now) {
     }
     if (iv_nvf && now - t_nvf >= iv_nvf) {
         t_nvf = now;
+        sendPilotSource(s, now);
         sendNamed(now, "ESC_PRES", (float)s_esc_ever_seen);
         sendNamed(now, "ESC_WARN", s.esc_warning);
         sendNamed(now, "RPM_DIR", s.rpm_direction);
