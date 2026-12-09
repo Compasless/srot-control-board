@@ -139,8 +139,10 @@ AxisTurn::Result AxisTurn::update(rotation::Vector bodyRates, float dt,
     constexpr float angleTolerance = .01745329252f; // one degree
     constexpr float settleRate = .10f;
     constexpr float alignedCosine = .9961946981f; // five degrees
+    constexpr float finalAngleGain = 3.f;
+    constexpr float reverseRateLimit = .35f;
     const float remaining = target_-travelled_;
-    const bool atTarget = remaining <= angleTolerance;
+    const bool atTarget = fabsf(remaining) <= angleTolerance;
     const float alignment = bodyAxis_.dot(axisInBody);
     if (atTarget && alignment >= alignedCosine &&
         bodyRates.norm() <= settleRate && s_shaped_rate.norm() <= settleRate) {
@@ -155,8 +157,8 @@ AxisTurn::Result AxisTurn::update(rotation::Vector bodyRates, float dt,
         closingRate(error.x,g_params.ang_rll_p,MAX_ACRO_RATE),
         closingRate(error.y,g_params.ang_pit_p,MAX_ACRO_RATE),
         closingRate(error.z,g_params.ang_yaw_p,MAX_ACRO_RATE)};
-    const float spin = atTarget ? 0 : copysignf(fminf(fabsf(rate_),
-        sqrtf(2*maxAngularAccel*remaining)),rate_);
+    const float limit = remaining < 0 ? fminf(fabsf(rate_),reverseRateLimit) : fabsf(rate_);
+    const float spin = atTarget ? 0 : copysignf(1.f,rate_)*closingRate(remaining,finalAngleGain,limit);
     loadGains();
     commandRates(align+bodyAxis_*(spin*constrain(alignment,0.f,1.f)),bodyRates,dt,roll,pitch,yaw);
     return Result::RUNNING;

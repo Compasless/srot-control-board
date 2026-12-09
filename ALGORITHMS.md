@@ -140,11 +140,11 @@ world frame at entry. Yaw spins align to local down. A quaternion direction
 error corrects the passive axes through inversion. Signed rotation is
 integrated from successive raw ICM samples projected onto that fixed axis.
 Repeated control ticks on the same sample add no travel, and a gyro gap
-terminates the turn. The demand slows with the remaining angle. Handoff
-requires travel within one degree of the target or beyond it, alignment within
-five degrees, and 150 ms with measured and commanded rates at or below
-0.1 rad/s. PATTERN heading and
-level holds after the turn use the quaternion attitude path.
+terminates the turn. The demand slows with the remaining angle and can
+correct an overshoot at up to 0.35 rad/s. Handoff requires travel within
+one degree of the target, alignment within five degrees, and 150 ms
+with measured and commanded rates at or below 0.1 rad/s. PATTERN heading
+and level holds after the turn use the quaternion attitude path.
 
 Once a loaded spectrum correlates with particular ESC evidence, the local
 control build can specify `SROT_ICM_NOTCH_MOTOR` (1–8) and

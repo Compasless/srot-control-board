@@ -127,5 +127,28 @@ int main() {
     assert(styleSettling >= 30 && movement::outcome() == MoveOutcome::REACHED);
     styleTick(0,0);
     assert(!running && movement::type() == movement::Type::NONE);
+
+    // A lagging plant can still overshoot with a limited rate command.
+    // Exercise the arrival condition with torque driving the simulated rate.
+    g_params.rat_rll_p = .7f;
+    g_params.rat_rll_i = .8f;
+    g_params.rat_rll_imax = .5f;
+    g_params.rat_rll_ff = .25f;
+    for (float timeConstant : {.16f,.25f,.40f}) {
+        stunt::start(StuntAxis::ROLL,360,90);
+        float angle = 0, rate = 0;
+        bool spinning = true;
+        for (int i=0; i<2200 && spinning; ++i) {
+            sample(Quaternion::fromEuler(angle,0,0));
+            spinning = stuntUpdate({rate,0,0});
+            if (spinning) {
+                rate += (3.5f*torque.x-rate)*dt/timeConstant;
+                angle += rate*dt;
+            }
+        }
+        assert(!spinning && stunt::outcome() == MoveOutcome::REACHED);
+        assert(std::fabs(angle-4*quarterTurn) <= quarterTurn/90);
+        assert(std::fabs(rate) <= .10f);
+    }
     puts("ICM turns: shared rate shaping, signed sample travel, axis alignment and settled handoff PASS");
 }
