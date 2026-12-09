@@ -237,6 +237,9 @@
     !defined(SROT_ICM_PITCH_DEG) || !defined(SROT_ICM_YAW_DEG))
 #error "ICM control requires a qualified sensor-to-body mounting rotation"
 #endif
+#if defined(SROT_ICM_OUTPUT_ISOLATED) && !defined(SROT_ICM_CONTROL)
+#error "ICM output-isolated validation requires the ICM control profile"
+#endif
 #if defined(SROT_ICM_NOTCH_MOTOR) || defined(SROT_ICM_NOTCH_ORDER)
 #if !defined(SROT_ICM_CONTROL) || !defined(SROT_ICM_NOTCH_MOTOR) || !defined(SROT_ICM_NOTCH_ORDER) || \
     SROT_ICM_NOTCH_MOTOR < 1 || SROT_ICM_NOTCH_MOTOR > 8 || SROT_ICM_NOTCH_ORDER < 1 || SROT_ICM_NOTCH_ORDER > 5

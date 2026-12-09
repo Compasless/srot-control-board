@@ -87,14 +87,28 @@ during temporary ICM captures. Named telemetry includes
 The driver expects
 device ID 0x42 at address 0x68. GPIO13 belongs to RMT thruster 3 in RMT builds.
 
+To measure the mount with the disarmed logging firmware, run
+`python tools/icm_mount.py capture COM9 icm-poses.json` with pyserial and
+pymavlink available. The six prompts refer to the hull's forward-right-down
+body frame. The tool pairs axes from fresh raw samples and reports fit
+residuals, an acceleration-offset estimate, and the mounting build flags.
+`python tools/icm_mount.py fit icm-poses.json` repeats the fit offline.
+
 For an output-isolated control build, extend `esp32-icm-bench` in a local
 PlatformIO config and inherit its build flags. Add `-DSROT_ICM_CONTROL`
 and `-DSROT_ICM_ROLL_DEG=<measured>`, `-DSROT_ICM_PITCH_DEG=<measured>`,
 `-DSROT_ICM_YAW_DEG=<measured>`. They define the Z-Y-X proper rotation
 from the chip axes to the vehicle's forward-right-down body, in degrees.
-Verify all three positive rotations on the hull before selecting these
-values. Stationary gravity only constrains two mounting degrees of freedom.
+Verify all three positive rotations on the hull after applying the measured
+mount. A single gravity pose constrains only two mounting degrees of freedom.
 `ICM_CTRL=1` indicates usable ICM attitude and rates in this build.
+
+Add `-DSROT_ICM_OUTPUT_ISOLATED` for controller bench validation. The
+firmware refuses arming, asserts Pico e-stop, and sends disabled outputs
+with zero commands. It also skips saving BNO085 calibration. CI builds
+`esp32-icm-control-check` with this gate, illustrative zero mounting angles,
+and the notch code enabled. Bench checks of the installed mount need the
+measured angles.
 
 The ICM-control path uses stationary gyro bias calibration and ICM quaternion
 propagation. The BNO085 seeds attitude and contributes tilt corrections

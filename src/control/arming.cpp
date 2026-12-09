@@ -33,7 +33,10 @@ static const char* modeRefusal(FlightMode m, bool autotune_pending) {
 }
 
 bool canArm(const char** reason) {
-#if defined(SROT_ICM42605) && !defined(SROT_ICM_CONTROL)
+#if defined(SROT_ICM_OUTPUT_ISOLATED)
+    if (reason) *reason = "ICM controller validation is disarmed only";
+    return false;
+#elif defined(SROT_ICM42605) && !defined(SROT_ICM_CONTROL)
     if (reason) *reason = "ICM logging profile is disarmed only";
     return false;
 #endif

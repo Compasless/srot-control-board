@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [esp32doit-devkit-v1, esp32-rmt, esp32-mongla7-fused-distance, esp32-icm-bench, pico]
+        environment: [esp32doit-devkit-v1, esp32-rmt, esp32-mongla7-fused-distance, esp32-icm-bench, esp32-icm-control-check, pico]
     env:
       PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
       FIRMWARE_ENVIRONMENT: ${{ matrix.environment }}
@@ -43,6 +43,7 @@ jobs:
           python3 test/host/run_regressions.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/host-regressions.log"
             python3 test/bar30_poll/run.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/bar30-regressions.log"
           PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_build_manifest.py
+          PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_icm_mount.py
       - name: Run native estimator and allocator regressions
         if: matrix.environment == 'esp32-mongla7-fused-distance'
         run: |
@@ -79,6 +80,7 @@ jobs:
           import sys
           symbols = Path(sys.argv[1]).read_text()
           required = {'pico': ('__pico_build_note', 'BidirDShotX1::'),
+                      'esp32-icm-control-check': ('thruster_link::send(', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch'),
                       'esp32-rmt': ('dshot_out::begin()', 'rmt_write_items')}.get(sys.argv[2], ('thruster_link::send(',))
           missing = [symbol for symbol in required if symbol not in symbols]
           if missing:

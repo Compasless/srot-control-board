@@ -29,8 +29,13 @@ static void invalidateRpmEvidence() {
 }
 
 void begin() {
+#ifdef SROT_ICM_OUTPUT_ISOLATED
+    digitalWrite(PIN_PICO_ESTOP, HIGH);
+    pinMode(PIN_PICO_ESTOP, OUTPUT);
+#else
     pinMode(PIN_PICO_ESTOP, OUTPUT);
     digitalWrite(PIN_PICO_ESTOP, LOW);     // LOW = run permit (HIGH asserts stop)
+#endif
     // At 2 Mbaud a 256 B RX buffer fills in ~1.3 ms, so any brief poll() delay (e.g. a
     // BNO reset spike on Core 1) overflowed it → dropped frames → the Pico "link flap".
     // 1024 B ≈ 5 ms of headroom; larger TX buffer so send() never drops a command.
@@ -41,6 +46,13 @@ void begin() {
 
 void send(const int16_t cmd[NUM_THRUSTERS], bool armed, bool estop, bool rpm_mode,
           bool beep, uint8_t active_mask) {
+#ifdef SROT_ICM_OUTPUT_ISOLATED
+    static constexpr int16_t stopped[NUM_THRUSTERS]{};
+    cmd = stopped;
+    armed = rpm_mode = beep = false;
+    estop = true;
+    active_mask = 0;
+#endif
     digitalWrite(PIN_PICO_ESTOP, estop ? HIGH : LOW);
 
     tl_cmd_t c;

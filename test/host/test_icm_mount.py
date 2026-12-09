@@ -1,0 +1,87 @@
+import math
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from icm_mount import BenchSamples, FIELDS, GRAVITY, POSES, solve
+
+
+def matrix(roll, pitch, yaw):
+    cr, sr = math.cos(roll), math.sin(roll)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    return ((cy*cp, cy*sp*sr-sy*cr, cy*sp*cr+sy*sr),
+            (sy*cp, sy*sp*sr+cy*cr, sy*sp*cr-cy*sr),
+            (-sp, cp*sr, cp*cr))
+
+
+def make_capture(transform, bias=(0, 0, 0)):
+    result = {}
+    chip_axes = tuple(zip(*transform))
+    for pose, body in POSES.items():
+        accel = tuple(GRAVITY*sum(x*y for x, y in zip(axis, body)) + offset
+                      for axis, offset in zip(chip_axes, bias))
+        result[pose] = [[.002, -.007, .011, *accel] for _ in range(10)]
+    return result
+
+
+class MountTest(unittest.TestCase):
+    def assertRotation(self, expected, measured):
+        actual = matrix(*map(math.radians, measured))
+        for a_row, e_row in zip(actual, expected):
+            for a, e in zip(a_row, e_row):
+                self.assertAlmostEqual(a, e, places=6)
+
+    def test_mount_with_offset_and_euler_singularities(self):
+        for angles in ((22, -37, 141), (180, 0, 0), (30, 90, 46), (-20, -90, 81)):
+            with self.subTest(angles=angles):
+                expected = matrix(*map(math.radians, angles))
+                bias = (.21, -.18, .09)
+                measured, errors, offset = solve(make_capture(expected, bias))
+                self.assertRotation(expected, measured)
+                self.assertLess(max(errors.values()), .001)
+                for a, b in zip(offset, bias):
+                    self.assertAlmostEqual(a, b)
+
+    def test_reject_bad_capture(self):
+        expected = matrix(0, 0, 0)
+        poses = make_capture(expected)
+        poses["top_down"], poses["bottom_down"] = poses["bottom_down"], poses["top_down"]
+        with self.assertRaisesRegex(ValueError, "Inconsistent poses"):
+            solve(poses)
+        poses = make_capture(expected)
+        poses["top_down"][0][0] = .4
+        with self.assertRaisesRegex(ValueError, "stationary samples"):
+            solve(poses)
+        poses = make_capture(expected)
+        poses["top_down"][0][3] = 1
+        with self.assertRaisesRegex(ValueError, "direction varied"):
+            solve(poses)
+        poses.pop("left_down")
+        with self.assertRaisesRegex(ValueError, "six labeled"):
+            solve(poses)
+
+    def test_snapshot_pairing_and_repeated_count(self):
+        bench = BenchSamples()
+        sample = (.01, .02, .03, 0, 0, -GRAVITY)
+
+        def group(stamp, count, fresh):
+            out = [bench.add(stamp, key, value)
+                   for key, value in zip(FIELDS, (fresh, count, *sample))]
+            self.assertTrue(all(value is None for value in out[:-1]))
+            return out[-1]
+
+        for key, value in zip(FIELDS[:-1], (1, 4, *sample)):
+            self.assertIsNone(bench.add(100, key, value))
+        self.assertIsNone(bench.add(200, FIELDS[-1], sample[-1]))
+        self.assertEqual(group(300, 5, 1), sample)
+        self.assertIsNone(group(400, 5, 1))
+        self.assertIsNone(group(500, 6, 0))
+        self.assertEqual(group(600, 7, 1), sample)
+        with self.assertRaisesRegex(ValueError, "counter reset"):
+            group(50, 1, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

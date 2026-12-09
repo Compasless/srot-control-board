@@ -251,7 +251,7 @@ void Task_SensorRead(void* pv) {
         reportedHoldover = holdover;
 #endif
 
-#if !defined(SROT_ICM42605) || defined(SROT_ICM_CONTROL)
+#if (!defined(SROT_ICM42605) || defined(SROT_ICM_CONTROL)) && !defined(SROT_ICM_OUTPUT_ISOLATED)
         // Skip automatic calibration saves during temporary ICM captures.
         // Restoring the ESP32 image does not restore the BNO085's own flash.
         // --- Persist the BNO085's OWN calibration once it is worth persisting ---------

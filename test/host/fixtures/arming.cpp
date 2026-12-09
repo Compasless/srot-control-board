@@ -25,13 +25,19 @@ int main() {
     g_state.thrusters.pico_identity.protocol_rev = TL_PROTOCOL_REV;
     g_state.thrusters.esc_present = 0xFF;
     const char* reason = nullptr;
-#if defined(SROT_ICM42605) && !defined(SROT_ICM_CONTROL)
+#if defined(SROT_ICM_OUTPUT_ISOLATED) || (defined(SROT_ICM42605) && !defined(SROT_ICM_CONTROL))
     g_state.sensors.aux_valid = true;
     g_state.sensors.aux_stamp_ms = host_millis;
+#ifdef SROT_ICM_OUTPUT_ISOLATED
+    g_state.sensors.control_gyro_stamp_us = micros();
+    const char* refusal = "ICM controller validation is disarmed only";
+#else
+    const char* refusal = "ICM logging profile is disarmed only";
+#endif
     for (float checks : {0.0f, 1.0f}) {
         g_params.arming_check = checks;
         assert(!arming::canArm(&reason));
-        assert(!strcmp(reason, "ICM logging profile is disarmed only"));
+        assert(!strcmp(reason, refusal));
     }
     return 0;
 #endif
