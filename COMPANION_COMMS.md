@@ -1033,5 +1033,39 @@ builds. Local modified builds can report an identity without a CI manifest.
 
 Hosts must match schema and identity to a trusted manifest and retain its full
 source/profile/artifact evidence. An ID alone supplies no attestation. Unknown
-or unmatched builds remain unverified. Pico identity and its freshness are
-separate pending work in SROT #112 and Mongla #606/#618.
+or unmatched builds remain unverified. Installed-artifact qualification and
+companion verification remain tracked in SROT #112 and Mongla #606/#618.
+
+### Pico build identity, schema 1
+
+Pico builds retain a GNU linker SHA-1 build note in flash. The first 16 bytes
+form its read-only ID, independently of Hengla's ID. Pico sends the additive
+`AA 58` identity frame defined in `shared/thruster_link_proto.h` once per second
+when UART TX capacity is available. Its CRC16, schema, protocol revision, target,
+backend, ID and Pico uptime are independent of existing command/config/RPM frames.
+The legacy frame layouts are preserved. Identity frames cannot refresh RPM
+telemetry liveness. Legacy Pico firmware continues operating with unknown identity.
+
+Hengla accepts a supported, nonzero ID only with fresh telemetry and an identity
+uptime at least as recent as the latest telemetry uptime. It invalidates identity
+on telemetry timeout or a backward Pico uptime, and expires identity after
+2500 ms even if telemetry continues. Natural uptime rollover preserves validity.
+
+Direct USB publishes `PIC_SCHEMA`, `PIC_PROTO`, `PIC_TARGET`, `PIC_BACKND` and
+`PIC_B0` through `PIC_B7` approximately once per second. A complete valid group
+uses the original board receipt time of the identity frame as every message's
+`time_boot_ms`. Each B field is an exact unsigned 16-bit integer carried in a
+float. Reconstruct bytes `2*i`, `2*i+1` as the low then high byte of `PIC_Bi`,
+and encode the resulting 16 bytes as lowercase hexadecimal. Target 2 denotes
+RP2350 and backend 1 denotes PIO DShot. `PIC_PROTO=1` names the current command/
+telemetry compatibility revision. `PIC_SCHEMA=0` clears identity when unknown,
+stale, reset, on the standalone RMT backend or when the snapshot mutex is busy.
+Hosts must require all fields from one receipt timestamp, invalidate on schema 0,
+expire incomplete/absent groups, and match a trusted Pico manifest before
+reporting a verified build. Fragments from separate timestamps cannot be combined.
+
+The Pico CI artifact contains `build-manifest.json` with profile/target/backend,
+protocol revision, source/toolchain evidence, full ELF SHA-256 and final BIN/ELF/
+UF2 hashes. Its `identity_algorithm` is `gnu-linker-sha1-prefix128`. The generator
+extracts the actual linker note and checks that the same note is in the BIN.
+Build identity supports artifact matching and supplies no security attestation.

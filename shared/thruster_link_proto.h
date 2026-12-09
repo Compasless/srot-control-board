@@ -25,6 +25,10 @@
 #define TL_MAGIC_TLM_1     0x56
 #define TL_MAGIC_CFG_0     0xAA
 #define TL_MAGIC_CFG_1     0x57
+#define TL_MAGIC_ID_1      0x58
+#define TL_ID_SCHEMA       1
+#define TL_PROTOCOL_REV    1
+#define TL_ID_TIMEOUT_MS   2500u
 
 // Command flags
 #define TL_FLAG_ARMED      0x01   // thrusters live (else Pico sends DShot 0 = stop)
@@ -62,6 +66,16 @@ typedef struct __attribute__((packed)) {
                                             // jumps backward (definitive "did the Pico reboot?")
     uint16_t crc;                           // CRC16 over all preceding bytes
 } tl_tlm_t;
+
+// Additive identity frame. Command, config and RPM telemetry layouts stay fixed.
+typedef struct __attribute__((packed)) {
+    uint8_t magic0, magic1;
+    uint8_t schema, protocol_rev;
+    uint8_t target, backend;                // target 2 = RP2350, backend 1 = PIO DShot
+    uint8_t build_id[16];                   // first 128 bits of GNU linker SHA-1 build ID
+    uint32_t uptime_ms;
+    uint16_t crc;
+} tl_identity_t;
 
 // --- ESP32 -> Pico : RPM closed-loop config (sent on boot + on change) --------
 // Lets the ESP32 (and MOTOR_TUNE) set the Pico's per-motor RPM control gains without
@@ -103,4 +117,7 @@ static inline uint16_t tl_tlm_crc(const tl_tlm_t* t) {
 }
 static inline uint16_t tl_cfg_crc(const tl_cfg_t* c) {
     return tl_crc16((const uint8_t*)c, sizeof(tl_cfg_t) - sizeof(uint16_t));
+}
+static inline uint16_t tl_identity_crc(const tl_identity_t* t) {
+    return tl_crc16((const uint8_t*)t, sizeof(tl_identity_t) - sizeof(uint16_t));
 }

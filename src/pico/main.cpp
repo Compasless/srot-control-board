@@ -465,6 +465,28 @@ void setup1() {
     Serial1.begin(LINK_BAUD);                       // GP0 = TX, GP1 = RX
 }
 
+extern "C" const uint32_t __pico_build_note[];
+
+static void sendBuildIdentity(uint32_t now) {
+    static uint32_t last_identity_ms = 0;
+    if (now - last_identity_ms < 1000 || Serial1.availableForWrite() < (int)sizeof(tl_identity_t)) return;
+    tl_identity_t identity{};
+    identity.magic0 = TL_MAGIC_TLM_0;
+    identity.magic1 = TL_MAGIC_ID_1;
+    if (__pico_build_note[0] == 4 && __pico_build_note[1] == 20 &&
+        __pico_build_note[2] == 3 && __pico_build_note[3] == 0x00554E47) {
+        identity.schema = TL_ID_SCHEMA;
+        identity.protocol_rev = TL_PROTOCOL_REV;
+        identity.target = 2;
+        identity.backend = 1;
+        memcpy(identity.build_id, __pico_build_note + 4, sizeof(identity.build_id));
+    }
+    identity.uptime_ms = now;
+    identity.crc = tl_identity_crc(&identity);
+    Serial1.write((const uint8_t*)&identity, sizeof(identity));
+    last_identity_ms = now;
+}
+
 void loop1() {
     static const uint16_t BUFCAP = sizeof(tl_cmd_t) > sizeof(tl_cfg_t) ? sizeof(tl_cmd_t)
                                                                        : sizeof(tl_cfg_t);
@@ -537,4 +559,5 @@ void loop1() {
         t.crc = tl_tlm_crc(&t);
         Serial1.write((const uint8_t*)&t, sizeof(t));
     }
+    sendBuildIdentity(now);
 }

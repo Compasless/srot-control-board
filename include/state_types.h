@@ -1,4 +1,5 @@
 #pragma once
+#include "thruster_link_proto.h"
 
 // =============================================================================
 //  SROT — SHARED STATE CONTRACT (state_types.h)
@@ -259,6 +260,8 @@ struct ThrusterState {
     uint8_t  esc_fault = 0;         // bit i = thruster i faulted (present but stalled)
     uint8_t  esc_present = 0;       // bit i = thruster i sending telemetry (connected)
     bool     link_ok = false;       // Pico link alive (fresh telemetry)
+    tl_identity_t pico_identity{};
+    uint32_t pico_identity_stamp_ms = 0, pico_tlm_stamp_ms = 0;
     // Control producer evidence. Written with throttle/norm/armed under this
     // mutex; consumers must not refresh it on reads or telemetry reception.
     bool     output_valid = false;

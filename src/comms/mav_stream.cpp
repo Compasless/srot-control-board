@@ -1001,6 +1001,34 @@ int32_t getMessageInterval(uint32_t msgid) {
 // board powers up, which is the normal case. The INFO line stops after a few repeats so a
 // correctly configured vehicle goes quiet; the WARNING repeats for as long as the failsafe
 // is actually widened, because a widened safety margin should stay noisy.
+static void sendPicoBuildIdentity(uint32_t now) {
+    tl_identity_t identity{};
+    uint32_t stamp_ms = 0;
+    {
+        StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+        if (lk.ok()) {
+            const auto& thr = g_state.thrusters;
+            if (thr.link_ok && thr.pico_tlm_stamp_ms &&
+                now - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS &&
+                thr.pico_identity_stamp_ms && now - thr.pico_identity_stamp_ms < TL_ID_TIMEOUT_MS) {
+                identity = thr.pico_identity;
+                stamp_ms = thr.pico_identity_stamp_ms;
+            }
+        }
+    }
+    if (!stamp_ms) { sendNamed(now, "PIC_SCHEMA", 0); return; }
+    sendNamed(stamp_ms, "PIC_SCHEMA", identity.schema);
+    sendNamed(stamp_ms, "PIC_PROTO", identity.protocol_rev);
+    sendNamed(stamp_ms, "PIC_TARGET", identity.target);
+    sendNamed(stamp_ms, "PIC_BACKND", identity.backend);
+    for (unsigned i = 0; i < 8; ++i) {
+        char name[10]; snprintf(name, sizeof(name), "PIC_B%u", i);
+        const uint16_t word = (uint16_t)identity.build_id[2*i] |
+                              (uint16_t)identity.build_id[2*i+1] << 8;
+        sendNamed(stamp_ms, name, word);
+    }
+}
+
 static void configBanner(uint32_t now) {
     static uint32_t t_last  = 0;
     static uint8_t  info_n  = 0;
@@ -1174,6 +1202,7 @@ void update(uint32_t now) {
         if (now - last_move_cap_ms >= 1000) {
             last_move_cap_ms = now;
             sendMoveCapability(now);
+            sendPicoBuildIdentity(now);
         }
         // Which MANUAL_CONTROL extension axes this board reads (manual_axes.h), once
         // a second. A board that does not send it drops s and t without a word, so a

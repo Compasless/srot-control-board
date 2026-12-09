@@ -176,7 +176,10 @@ void Task_DShot_RMT(void* pv) {
                     }
                     g_state.thrusters.esc_fault = fault;
                     g_state.thrusters.esc_present = present;
+                    g_state.thrusters.pico_tlm_stamp_ms = millis();
                 }
+                thruster_link::buildIdentity(g_state.thrusters.pico_identity,
+                                            g_state.thrusters.pico_identity_stamp_ms);
                 g_state.thrusters.link_ok = thruster_link::linkOk();
             }
         }

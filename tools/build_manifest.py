@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind a clean CI ESP32 build to its checked source and embedded ELF identity."""
+"""Bind clean CI Hengla/Pico artifacts to source and embedded build identity."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,7 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 
 
 def image_identity(image, elf):
@@ -18,6 +19,14 @@ def image_identity(image, elf):
     if embedded != hashlib.sha256(elf).digest():
         raise ValueError('Embedded ELF identity does not match firmware.elf')
     return embedded.hex()
+
+
+def linker_identity(note):
+    if len(note) != 36 or struct.unpack_from('<III', note) != (4, 20, 3) or note[12:16] != b'GNU\0':
+        raise ValueError('Missing GNU SHA-1 build identity')
+    if not any(note[16:]):
+        raise ValueError('Zero GNU build identity')
+    return note[16:].hex()
 
 
 def main():
@@ -42,20 +51,40 @@ def main():
         [sys.executable, '-m', 'platformio', 'project', 'config', '--json-output'], cwd=root))
     settings = dict(dict(config)['env:' + args.profile])
     flags = settings['build_flags']
-    backend = 'rmt' if '-D THRUSTER_BACKEND=THRUSTER_RMT' in flags else 'pico-uart'
+    pico = args.profile == 'pico'
+    backend = 'pio-dshot' if pico else ('rmt' if '-D THRUSTER_BACKEND=THRUSTER_RMT' in flags else 'pico-uart')
     build = root / '.pio' / 'build' / args.profile
-    artifacts = {name: (build / name).read_bytes() for name in ('firmware.elf', 'firmware.bin', 'firmware.map')}
-    elf_sha256 = image_identity(artifacts['firmware.bin'], artifacts['firmware.elf'])
-    header = (root / 'include' / 'config.h').read_text(encoding='utf-8')
-    revision = int(re.search(r'^#define SROT_FW_BEHAVIOUR_REV\s+(\d+)', header, re.M)[1])
-    schema = int(re.search(r'^#define SROT_BUILD_ID_SCHEMA\s+(\d+)', header, re.M)[1])
-    toolchain = json.loads((args.core_dir / 'packages' / 'toolchain-xtensa-esp32' / 'package.json').read_text())
+    names = ('firmware.elf', 'firmware.bin', 'firmware.uf2' if pico else 'firmware.map')
+    artifacts = {name: (build / name).read_bytes() for name in names}
+    toolchain_name = 'toolchain-rp2040-earlephilhower' if pico else 'toolchain-xtensa-esp32'
+    toolchain_dir = args.core_dir / 'packages' / toolchain_name
+    toolchain = json.loads((toolchain_dir / 'package.json').read_text())
+    if pico:
+        objcopy = toolchain_dir / 'bin' / ('arm-none-eabi-objcopy.exe' if sys.platform == 'win32' else 'arm-none-eabi-objcopy')
+        with tempfile.TemporaryDirectory() as temporary:
+            note_path = Path(temporary) / 'build-note.bin'
+            subprocess.run([str(objcopy), '--dump-section', f'.note.gnu.build-id={note_path}',
+                            str(build / 'firmware.elf'), str(Path(temporary) / 'copy.elf')], check=True)
+            note = note_path.read_bytes()
+        full_id = linker_identity(note)
+        if note not in artifacts['firmware.bin']:
+            raise ValueError('Pico build note is missing from firmware.bin')
+        elf_sha256 = hashlib.sha256(artifacts['firmware.elf']).hexdigest()
+        header = (root / 'shared' / 'thruster_link_proto.h').read_text()
+        revision_name, schema_name = 'TL_PROTOCOL_REV', 'TL_ID_SCHEMA'
+    else:
+        full_id = elf_sha256 = image_identity(artifacts['firmware.bin'], artifacts['firmware.elf'])
+        header = (root / 'include' / 'config.h').read_text(encoding='utf-8')
+        revision_name, schema_name = 'SROT_FW_BEHAVIOUR_REV', 'SROT_BUILD_ID_SCHEMA'
+    revision = int(re.search(r'^#define ' + revision_name + r'\s+(\d+)', header, re.M)[1])
+    schema = int(re.search(r'^#define ' + schema_name + r'\s+(\d+)', header, re.M)[1])
     import platformio
     manifest = {
         'manifest_schema': 1,
-        'component': 'hengla',
+        'component': 'pico' if pico else 'hengla',
         'identity_schema': schema,
-        'build_id': elf_sha256[:32],
+        'build_id': full_id[:32],
+        'identity_algorithm': 'gnu-linker-sha1-prefix128' if pico else 'elf-sha256-prefix128',
         'elf_sha256': elf_sha256,
         'compatibility_revision': revision,
         'source': {'commit': commit, 'tree': tree, 'dirty': False, 'patched': False},
@@ -70,7 +99,7 @@ def main():
                       for name, data in artifacts.items()},
     }
     (args.evidence / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
-    print(f"Hengla identity {manifest['build_id']} profile {args.profile}")
+    print(f"{manifest['component']} identity {manifest['build_id']} profile {args.profile}")
 
 
 if __name__ == '__main__':

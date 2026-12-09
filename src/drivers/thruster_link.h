@@ -10,6 +10,7 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "thruster_link_proto.h"
 
 namespace thruster_link {
 
@@ -43,5 +44,6 @@ bool     bytesRecent();
 void     resyncRx();
 uint32_t flapCount();
 uint32_t picoUptime();   // last Pico uptime_ms (detect a Pico reset = value jumps backward)
+bool buildIdentity(tl_identity_t& identity, uint32_t& stamp_ms);
 
 }  // namespace thruster_link

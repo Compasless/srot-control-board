@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
-from build_manifest import image_identity
+from build_manifest import image_identity, linker_identity
 
 
 class BuildManifestTests(unittest.TestCase):
@@ -31,6 +31,14 @@ class BuildManifestTests(unittest.TestCase):
         for image in (b'', bytes(288), self.image(b'one')[:207]):
             with self.assertRaises(ValueError):
                 image_identity(image, b'one')
+
+    def test_pico_build_note(self):
+        identity = hashlib.sha1(b'linked Pico application').digest()
+        note = struct.pack('<III', 4, 20, 3) + b'GNU\0' + identity
+        self.assertEqual(linker_identity(note), identity.hex())
+        for invalid in (b'', note[:35], bytes(36), note[:16] + bytes(20)):
+            with self.assertRaises(ValueError):
+                linker_identity(invalid)
 
 
 if __name__ == '__main__':

@@ -15,6 +15,8 @@ static uint32_t        s_crc_errs     = 0;   // CRC failures (bytes arriving but
 static uint16_t        s_rx_idx       = 0;   // RX framing state (file scope so resyncRx can reset)
 static uint32_t        s_flap_count   = 0;   // link-drop events (diagnostic)
 static uint32_t        s_pico_uptime  = 0;   // last Pico uptime_ms from telemetry
+static tl_identity_t   s_identity{};
+static uint32_t        s_identity_stamp_ms = 0;
 
 void begin() {
     pinMode(PIN_PICO_ESTOP, OUTPUT);
@@ -62,19 +64,38 @@ void sendConfig(float kp, float ki, float ff_a, float idle_rpm, float max_rpm,
 }
 
 bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fault) {
-    static uint8_t  buf[sizeof(tl_tlm_t)];
+    static uint8_t buf[sizeof(tl_tlm_t) > sizeof(tl_identity_t) ? sizeof(tl_tlm_t) : sizeof(tl_identity_t)];
+    static uint16_t expected = 0;
     bool got = false;
     uint8_t rpm_updated = 0;
+    if (!s_last_tlm_ms || millis() - s_last_tlm_ms >= PICO_LINK_TIMEOUT_MS) s_identity_stamp_ms = 0;
 
     while (s_uart.available()) {
         uint8_t b = (uint8_t)s_uart.read();
         s_last_byte_ms = millis();                        // any byte = the Pico is alive
         if (s_rx_idx == 0)      { if (b == TL_MAGIC_TLM_0) buf[s_rx_idx++] = b; }
-        else if (s_rx_idx == 1) { if (b == TL_MAGIC_TLM_1) buf[s_rx_idx++] = b; else s_rx_idx = 0; }
+        else if (s_rx_idx == 1) {
+            if (b == TL_MAGIC_TLM_1 || b == TL_MAGIC_ID_1) {
+                buf[s_rx_idx++] = b;
+                expected = b == TL_MAGIC_TLM_1 ? sizeof(tl_tlm_t) : sizeof(tl_identity_t);
+            } else s_rx_idx = b == TL_MAGIC_TLM_0 ? 1 : 0;
+        }
         else {
             buf[s_rx_idx++] = b;
-            if (s_rx_idx >= sizeof(tl_tlm_t)) {
+            if (s_rx_idx >= expected) {
                 s_rx_idx = 0;
+                if (buf[1] == TL_MAGIC_ID_1) {
+                    tl_identity_t identity;
+                    memcpy(&identity, buf, sizeof(identity));
+                    if (identity.crc != tl_identity_crc(&identity)) { s_crc_errs++; continue; }
+                    bool known = false;
+                    for (uint8_t byte : identity.build_id) known = known || byte != 0;
+                    s_identity = identity;
+                    s_identity_stamp_ms = identity.schema == TL_ID_SCHEMA && known && s_last_tlm_ms &&
+                        millis() - s_last_tlm_ms < PICO_LINK_TIMEOUT_MS &&
+                        (int32_t)(identity.uptime_ms - s_pico_uptime) >= 0 ? millis() : 0;
+                    continue;
+                }
                 tl_tlm_t t;
                 memcpy(&t, buf, sizeof(t));
                 if (t.crc != tl_tlm_crc(&t)) { s_crc_errs++; continue; }   // corrupt -> resync
@@ -83,6 +104,7 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
                     if (t.status[i] & TL_ST_RPM_VALID) rpm_updated |= 1u << i;
                 }
                 fault = t.fault_mask;
+                if ((int32_t)(t.uptime_ms - s_pico_uptime) < 0) s_identity_stamp_ms = 0;
                 s_pico_uptime = t.uptime_ms;
                 s_last_tlm_ms = millis();
                 got = true;
@@ -97,6 +119,14 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
 }
 
 bool linkOk() { return s_last_tlm_ms != 0 && (millis() - s_last_tlm_ms) < PICO_LINK_TIMEOUT_MS; }
+
+bool buildIdentity(tl_identity_t& identity, uint32_t& stamp_ms) {
+    const bool valid = linkOk() && s_identity_stamp_ms &&
+                       millis() - s_identity_stamp_ms < TL_ID_TIMEOUT_MS;
+    identity = valid ? s_identity : tl_identity_t{};
+    stamp_ms = valid ? s_identity_stamp_ms : 0;
+    return valid;
+}
 
 // "SILENT" = no bytes at all (Pico stopped/reset) vs "NOISE" = bytes arriving but CRC-failing.
 bool bytesRecent() { return (millis() - s_last_byte_ms) <= 150; }
