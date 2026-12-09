@@ -531,3 +531,15 @@ accepted before its response can be evaluated. Contention fails the routine with
 an output-state warning. Successful or failed completion waits for override clear
 before publishing its result. Abort publishes independently and retains pending
 output clear. Each runtime calibration state-lock attempt waits at most 2 ms.
+# Pressure sampling cadence
+
+Both pressure profiles advance the existing MS5837 conversion and PROM-recovery
+state machine once per sensor tick. Standard OSR 256 starts a sample every 50 ms
+of wall time. OSR 8192 runs continuously. Conversion waits occur between ticks,
+so IMU polling continues during them. Bus failures retain the 500 ms backoff and
+bounded PROM recovery. Auto-zero rebases the accepted sample after committing
+its reference, with a busy commit deferred to a later sample.
+
+Fake-bus tests check both profiles, conversion deadlines, equivalent compensated
+values, failure recovery, PROM CRC refusal and clock rollover. Actual shared-bus
+latency and IMU cadence require installed-hardware qualification.

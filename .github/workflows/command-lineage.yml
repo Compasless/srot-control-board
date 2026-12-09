@@ -41,6 +41,7 @@ jobs:
         run: |
           set -o pipefail
           python3 test/host/run_regressions.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/host-regressions.log"
+            python3 test/bar30_poll/run.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/bar30-regressions.log"
           PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_build_manifest.py
       - name: Run native estimator and allocator regressions
         if: matrix.environment == 'esp32-mongla7-fused-distance'

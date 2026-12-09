@@ -65,9 +65,11 @@ Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeR
 
 ### Sensing
 
-The optional `esp32-bar30-osr8192` build advances pressure conversion and PROM
-recovery across sensor ticks. Use this profile for the still-pressure and
-output-isolated timing checks. The standard profile retains the OSR 256 path.
+All ESP32 profiles advance pressure conversions and runtime PROM recovery across
+sensor ticks. The standard profile retains OSR 256 at a wall-clock 20 Hz.
+The optional `esp32-bar30-osr8192` profile uses continuous OSR 8192 conversions.
+Neither path waits for conversion completion inside a sensor tick. I2C transaction
+latency and timing alongside the IMU still require installed-hardware checks.
 
 Attitude comes from the **BNO085's onboard sensor fusion** (accel+gyro, **mag never fused**) —
 a ready GAME_ROTATION_VECTOR quaternion at 400 Hz over I2C, read **INT-gated** (only when the

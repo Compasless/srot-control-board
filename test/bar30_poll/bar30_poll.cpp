@@ -7,6 +7,12 @@
 #include <cstring>
 #include <string>
 
+#ifdef SROT_BAR30_OSR8192
+static const uint8_t OSR_BITS = 13;
+#else
+static const uint8_t OSR_BITS = 8;
+#endif
+
 static uint16_t crc4(const uint16_t* p) {   // datasheet CRC-4 over words 0..6, word 7 = 0
     uint16_t n[8]; for (int i = 0; i < 7; ++i) n[i] = p[i]; n[0] &= 0x0FFF; n[7] = 0;
     uint16_t r = 0;
@@ -29,7 +35,7 @@ struct Run { unsigned samples = 0, failed = 0, max_tx = 0, delays = 0; float p =
 
 static Run tick(uint32_t ms) {
     Run r; bar30::Sample s;
-    for (uint32_t end = host_millis + ms; host_millis < end; host_millis += 2) {
+    for (uint32_t elapsed = 0; elapsed < ms; elapsed += 2, host_millis += 2) {
         unsigned tx0 = g_fake.transactions, d0 = host_delay_calls;
         bar30::Poll p = bar30::poll(s, 1013.25f);
         unsigned tx = g_fake.transactions - tx0;
@@ -47,21 +53,31 @@ int main(int argc, char** argv) {
     assert(bar30::begin());
     if (scenario == "steady") {
         Run r = tick(2000);
-        // OSR 8192 for both conversions, at least 20 samples a second, and the IMU's tick
-        // never held: no wait inside poll(), at most a fetch plus a start per call.
-        for (uint8_t osr : g_fake.osr_seen) assert(osr == 5);
+        // Both OSRs leave conversion waits between calls, with at most a fetch and start.
+        for (uint8_t osr : g_fake.osr_seen) assert(osr == OSR_BITS - 8);
         assert(r.samples >= 40);
+        if (OSR_BITS == 8) assert(r.samples == 40);
         assert(r.delays == 0);
         assert(r.max_tx <= 3);
         assert(g_fake.early_adc_reads == 0 && r.failed == 0);
         // The same conversions through the blocking read() give the same numbers: one
         // compensation, D1 and D2 in their places.
-        MS5837 ref(&Wire); assert(ref.begin(MS5837_TYPE_30)); assert(ref.read(13) == 0);
+        MS5837 ref(&Wire); assert(ref.begin(MS5837_TYPE_30)); assert(ref.read(OSR_BITS) == 0);
         assert(std::fabs(ref.getPressure() - r.p) < 1e-3f && std::fabs(ref.getTemperature() - r.t) < 1e-4f);
         // The datasheet worked example for these conversions: 3999.8 mbar, 19.81 C.
         assert(std::fabs(r.p - 3999.8f) < 0.5f && std::fabs(r.t - 19.81f) < 0.02f);
         printf("steady: %u samples in 2 s, max %u transactions per tick, %u waits, p=%.2f mbar t=%.2f C PASS\n",
                r.samples, r.max_tx, r.delays, r.p, r.t);
+    } else if (scenario == "rollover") {
+        tick(200);
+        // Quiesce the pressure schedule before crossing the 32-bit millisecond wrap.
+        g_fake.fail_next = 1;
+        tick(100);
+        host_millis = UINT32_MAX - 100;
+        const Run r = tick(2500);
+        assert(r.samples >= 30 && r.delays == 0 && r.max_tx <= 3);
+        assert(g_fake.early_adc_reads == 0);
+        puts("rollover: sample scheduling recovers across the clock wrap PASS");
     } else if (scenario == "recovery") {
         // Conversion writes fail for long enough to enter the runtime reset
         // path. A readable but corrupted PROM must keep depth unavailable.

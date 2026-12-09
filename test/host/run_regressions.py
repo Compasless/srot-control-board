@@ -23,6 +23,7 @@ root = args.source.resolve()
 cases = {
     'attitude_frame': [],
     'imu_freshness': [],
+    'baro_zero': [],
     'autotune': ['control/attitude_control.cpp','control/depth_control.cpp'],
     'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
@@ -73,6 +74,10 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/(name + (".exe" if sys.platform == "win32" else ""))
+        if name == 'baro_zero':
+            source = (root/'src/tasks/task_sensor_read.cpp').read_text()
+            start = source.index('        if (baro_new) {')
+            (Path(d)/'baro_zero.inc').write_text(source[start:source.index('        // --- Battery / discrete', start)])
         if name=='manual_control':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static uint16_t s_prev_buttons')

@@ -1,7 +1,7 @@
 Bar30 poll: the real src/drivers/bar30.cpp and lib/MS5837 against a fake MS5837-30BA on a
 fake I2C bus, with a simulated clock advanced 2 ms per call, like Task_SensorRead.
 
-steady     OSR 8192 for both conversions; at least 20 samples a second; no wait inside
+steady     OSR 256 at 20 Hz and continuous OSR 8192; no wait inside
            poll(), so the IMU poll on the same tick is never held; no ADC read before the
            datasheet maximum conversion time; the result equals the blocking read() on the
            same conversions.
@@ -9,5 +9,8 @@ bus_error  one failed command gives one FAILED, then no bus traffic for the back
            then samples again.
 recovery   sustained failures trigger a reset. No poll waits or reads the PROM in a
            burst. A corrupt PROM keeps depth unavailable until a later reset succeeds.
+rollover   sample scheduling recovers across the 32-bit millisecond clock wrap.
+
+Both variants run in the command-lineage CI and on native Windows with g++.
 
 python3 test/bar30_poll/run.py

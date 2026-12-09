@@ -108,3 +108,11 @@ Stored parameter values and protocol IDs survive the upgrade. Earlier firmware
 limited raw error-time, giving a ceiling of Ki times IMAX, so existing tunes need
 wet requalification. Bondor labels the corrected units. Mongla commissioning
 must record this firmware change alongside its gain snapshot.
+# Pressure scheduling update
+
+Standard and high-resolution firmware now advance Bar30 conversions and runtime
+PROM recovery across sensor ticks. Standard OSR 256 retains 20 Hz sampling.
+Pressure/depth units and stale-data admission are unchanged. The sensor task
+reuses the accepted sample when auto-zero commits, avoiding a second conversion.
+The original pressure-lockup finding is tracked in control-board issue #60.
+Installed shared-bus timing and paired IMU-gap traces remain acceptance work.

@@ -1,0 +1,52 @@
+#include <cassert>
+#include <cstdio>
+#include "state_types.h"
+#include "comms/mavlink_bridge.h"
+#include "drivers/bar30.h"
+
+SystemState g_state;
+static unsigned announcements = 0;
+static unsigned depth_updates = 0;
+namespace mav_stream {
+void queueStatusText(uint8_t, const char*) { ++announcements; }
+}
+namespace bar30 {
+float depthAt(float surface) {
+    ++depth_updates;
+    return (1000.0f - surface) / 98.0f;
+}
+}
+
+static bar30::Sample sample(bool baro_new = true) {
+    bar30::Sample baro;
+    baro.pressure_mbar = 1000;
+    baro.depth_m = -.135f;
+    float baro_zero = 1013.25f;
+    host_max_lock_wait_ticks = 0;
+#include "baro_zero.inc"
+    assert(host_max_lock_wait_ticks <= pdMS_TO_TICKS(2));
+    return baro;
+}
+
+int main() {
+    g_state.initMutexes();
+    g_state.control.armed = true;
+    sample();
+    assert(g_state.cal.baro_zero_mbar == 0 && announcements == 0);
+    g_state.control.armed = false;
+    g_state.mtx_cal->fail_next = 1;
+    sample();
+    assert(g_state.cal.baro_zero_mbar == 0 && announcements == 0);
+    g_state.mtx_cal->fail_on_take = 2; // allow the absence read, refuse the commit
+    sample();
+    assert(g_state.cal.baro_zero_mbar == 0 && announcements == 0 && depth_updates == 0);
+    sample(false);
+    assert(g_state.cal.baro_zero_mbar == 0 && depth_updates == 0);
+    const auto zeroed = sample();
+    assert(g_state.cal.baro_zero_mbar == 1000 && zeroed.depth_m == 0);
+    assert(announcements == 1 && depth_updates == 1);
+    assert(!g_state.cal.persist_pending);
+    sample();
+    assert(announcements == 1 && depth_updates == 1);
+    puts("baro_zero: armed and busy snapshots defer, accepted zero rebases the same sample without another conversion, once per boot and unsaved");
+}

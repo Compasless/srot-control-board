@@ -24,9 +24,7 @@ static bool s_ok = false;
 // consume that flag never fired.
 static uint8_t  s_fail_n = 0;
 static uint32_t s_last_retry_ms = 0;
-#ifdef SROT_BAR30_OSR8192
 static bool     s_reset_pending = false;
-#endif
 
 // A sensor that has failed this many reads in a row is not a sensor any more.
 static const uint8_t  FAIL_UNHEALTHY = 3;
@@ -116,9 +114,7 @@ bool begin() {
     // is genuinely corrupt or the sensor is absent, all three fail and we report absent —
     // which is the honest answer and the one that keeps DEPTH_HOLD refused.
     s_ok = false;
-#ifdef SROT_BAR30_OSR8192
     s_reset_pending = false;
-#endif
     for (uint8_t attempt = 0; attempt < 3 && !s_ok; ++attempt) {
         if (attempt) delay(20);
         s_ok = tryBegin();
@@ -163,7 +159,6 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible) {
     return true;
 }
 
-#ifdef SROT_BAR30_OSR8192
 // --- The conversion, one step per call -------------------------------------
 //
 // OSR 8192: the MS5837-30BA's finest setting. At OSR 256 the pressure moved in 2.9 mbar
@@ -173,12 +168,19 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible) {
 // which polls the IMU every 2 ms. A higher OSR "made the read fail outright" for that
 // reason. Here the task starts a conversion, keeps polling the IMU, and collects the
 // result on a later tick. A poll fetches one ADC value and may start D2.
-static const uint8_t  OSR_BITS       = 13;    // OSR 8192, both pressure and temperature
+#ifdef SROT_BAR30_OSR8192
+static const uint8_t  OSR_BITS = 13;
+static const uint32_t SAMPLE_PERIOD_MS = 0;  // continuous high-resolution conversions
+#else
+static const uint8_t  OSR_BITS = 8;
+static const uint32_t SAMPLE_PERIOD_MS = 50; // retain standard OSR 256 at 20 Hz
+#endif
 static const uint32_t FAIL_BACKOFF_MS = 500;  // after a failed step, before the next start
 
 enum class Step : uint8_t { IDLE, PRESSURE, TEMPERATURE };
 static Step     s_step = Step::IDLE;
 static uint32_t s_step_ms = 0;      // when the current conversion was commanded
+static uint32_t s_sample_ms = 0;    // pressure conversion start for wall-clock cadence
 static uint32_t s_next_ms = 0;      // earliest start of the next sample
 static uint32_t s_d1 = 0;
 
@@ -219,6 +221,7 @@ Poll poll(Sample& out, float surface_mbar) {
         if ((int32_t)(now - s_next_ms) < 0) return Poll::PENDING;
         if (s_ms.startConversion(false, OSR_BITS) != 0) return failStep(now);
         s_step = Step::PRESSURE; s_step_ms = millis();
+        s_sample_ms = s_step_ms;
         return Poll::PENDING;
     case Step::PRESSURE:
         if (now - s_step_ms < wait) return Poll::PENDING;
@@ -235,7 +238,7 @@ Poll poll(Sample& out, float surface_mbar) {
     const uint32_t d2 = s_ms.fetchConversion();
     if (s_ms.getLastError() != 0) return failStep(now);
     s_step = Step::IDLE;
-    s_next_ms = now;                 // continuous: the next sample starts on the next call
+    s_next_ms = s_sample_ms + SAMPLE_PERIOD_MS;
     s_ms.compute(s_d1, d2);
 
     bool implausible = false;
@@ -245,39 +248,6 @@ Poll poll(Sample& out, float surface_mbar) {
 }
 
 float depthAt(float surface_mbar) { return s_ms.getDepth(surface_mbar); }
-#else
-bool read(Sample& out, float surface_mbar) {
-    const uint32_t now = millis();
-
-    if (!s_ok) {
-        // Bounded recovery attempt for a sensor that failed at boot or dropped off later.
-        if (now - s_last_retry_ms >= RETRY_GAP_MS) {
-            s_last_retry_ms = now;
-            if (tryBegin()) { s_ok = true; s_fail_n = 0; }
-        }
-        if (!s_ok) return false;
-    }
-
-    // read() triggers a conversion + reads pressure/temperature.
-    // Library default OSR (bits=8). A higher OSR was tried on the bench and made the read
-    // FAIL outright -- no SCALED_PRESSURE2 at all -- so it is not the knob it looked like.
-    // The 608 -> 744 mbar excursion that prompted it was the mag-report disable colliding
-    // with a Bar30 conversion on the shared I2C0 bus, not conversion-time margin; that code
-    // is backed out (see task_sensor_read) and pressure is stable at the default again.
-    if (s_ms.read() != 0) {
-        if (s_fail_n < 255) ++s_fail_n;
-        if (s_fail_n >= FAIL_RETRY && now - s_last_retry_ms >= RETRY_GAP_MS) {
-            s_last_retry_ms = now;
-            s_ok = tryBegin();
-            if (s_ok) s_fail_n = 0;
-        }
-        return false;
-    }
-
-    bool implausible = false;
-    return publishSample(out, surface_mbar, implausible);
-}
-#endif
 
 bool healthy() { return s_ok && s_fail_n < FAIL_UNHEALTHY && !s_jitter_bad; }
 
