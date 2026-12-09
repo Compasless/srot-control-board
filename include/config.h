@@ -238,6 +238,9 @@
     !defined(SROT_ICM_PITCH_DEG) || !defined(SROT_ICM_YAW_DEG))
 #error "ICM control requires a qualified sensor-to-body mounting rotation"
 #endif
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM42605)
+#error "SROTICM1 vibration logging needs ICM acquisition"
+#endif
 #if defined(SROT_ICM_OUTPUT_ISOLATED) && !defined(SROT_ICM_CONTROL)
 #error "ICM output-isolated validation requires the ICM control profile"
 #endif

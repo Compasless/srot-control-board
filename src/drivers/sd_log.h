@@ -9,6 +9,7 @@
 
 #include <Arduino.h>
 #include <SPI.h>
+#include <stddef.h>
 
 namespace sd_log {
 
@@ -31,3 +32,32 @@ void flush();
 bool healthy();
 
 }  // namespace sd_log
+
+#ifdef SROT_ICM_VIBRATION_LOG
+namespace icm42605 { struct Sample; }
+struct ThrusterState;
+
+namespace sd_log {
+// 200 Hz ICM samples and 20 Hz ESC evidence, on the same ESP32 clock.
+// This file is separate from the existing flight log and uses little endian.
+struct IcmRecord {
+    enum Kind : uint8_t { GYRO = 1, RPM = 2 };
+    uint64_t stamp_us;
+    uint32_t seq;                 // accepted ICM sample index or Pico link epoch
+    Kind kind;
+    uint8_t valid_mask, drive_mask, armed;
+    union {
+        struct { float gyro[3], accel[3]; } imu;
+        struct { uint16_t magnitude[8]; uint8_t age_ms[8]; } esc;
+    };
+};
+static_assert(sizeof(IcmRecord) == 40, "SROTICM1 record layout changed");
+static_assert(offsetof(IcmRecord, kind) == 12 && offsetof(IcmRecord, imu) == 16,
+              "SROTICM1 field offsets changed");
+
+void queueIcm(const icm42605::Sample& sample, uint32_t sequence);
+IcmRecord rpmSnapshot(const ThrusterState& thrusters);
+bool writeIcmBatch(const IcmRecord& rpm);
+bool icmHealthy();
+} // namespace sd_log
+#endif

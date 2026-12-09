@@ -124,8 +124,19 @@ Add `-DSROT_ICM_OUTPUT_ISOLATED` for controller bench validation. The
 firmware refuses arming, asserts Pico e-stop, and sends disabled outputs
 with zero commands. It also skips saving BNO085 calibration. CI builds
 `esp32-icm-control-check` with this gate, illustrative zero mounting angles,
-and the notch code enabled. Bench checks of the installed mount need the
+the notch code, and `SROT_ICM_VIBRATION_LOG`. Bench checks of the installed mount need the
 measured angles.
+
+With `SROT_ICM_VIBRATION_LOG`, the SD task writes a matching `icmNNN.bin`
+beside `logNNN.bin`. SROTICM1 records contain every queued ICM data-ready
+timestamp, raw chip axes, and the accepted sample index. The same file
+contains per-ESC mechanical RPM evidence with observed age and the driven
+output mask at about 20 Hz. Both use the ESP32 boot clock. The ICM task
+queues without blocking, and the SD task writes bounded batches. Missing
+indices identify capture loss in the middle of a run. Core 0 keeps its
+existing SD/LoRa scheduling and firmware reports logger startup or write
+failure through STATUSTEXT. Measure slot loss and sensor timing with the
+logger enabled during commissioning.
 
 The ICM-control path uses stationary gyro bias calibration and ICM quaternion
 propagation. The BNO085 seeds attitude and contributes tilt corrections

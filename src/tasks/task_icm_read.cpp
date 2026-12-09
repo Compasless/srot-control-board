@@ -2,6 +2,9 @@
 #include "tasks.h"
 #include "state_types.h"
 #include "drivers/icm42605.h"
+#ifdef SROT_ICM_VIBRATION_LOG
+#include "drivers/sd_log.h"
+#endif
 #ifdef SROT_ICM_CONTROL
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_stream.h"
@@ -35,6 +38,9 @@ void Task_IcmRead(void*) {
         if (previousServiceUs && serviceGap > taskMaxUs) taskMaxUs = serviceGap;
         previousServiceUs = serviceUs;
         const bool newSample = icm42605::service(icm);
+#ifdef SROT_ICM_VIBRATION_LOG
+        if (newSample) sd_log::queueIcm(icm, icm42605::received());
+#endif
 #ifdef SROT_ICM_CONTROL
         if (newSample) {
             {
