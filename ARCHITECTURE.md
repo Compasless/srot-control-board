@@ -70,7 +70,10 @@ product-ID exchange releases its partial session. A failed reconnect clears
 attitude and gyro freshness, then retries after one second. Reports are polled
 only after a successful reopen. Each new session gets time to deliver its first
 attitude report. Failed I2C writes return a transport error to SH-2 so its
-backpressure loop can exit.
+backpressure loop can exit. The ESP32 build applies a 150 ms reply deadline
+to SH-2 operations that lack one. Transports can exceed that deadline while
+a bus transaction is in progress. The build pins the SH-2 library version so
+it can apply the deadline to a known source.
 
 The optional `esp32-icm-bench` profile acquires ICM-42605 gyro and acceleration
 at a configured 200 Hz using GPIO13 data-ready timestamps on the 400 kHz sensor

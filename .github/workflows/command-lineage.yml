@@ -71,6 +71,7 @@ jobs:
             nm_tool="$PLATFORMIO_CORE_DIR/packages/toolchain-rp2040-earlephilhower/bin/arm-none-eabi-nm"
           else
             nm_tool="$PLATFORMIO_CORE_DIR/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm"
+            test -s ".pio/build/$FIRMWARE_ENVIRONMENT/bounded-sh2/sh2.c.o"
           fi
           "$nm_tool" -C ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.elf" > "$RUNNER_TEMP/command-evidence/linked-symbols.txt"
           python3 - "$RUNNER_TEMP/command-evidence/linked-symbols.txt" "$FIRMWARE_ENVIRONMENT" <<'PY'
