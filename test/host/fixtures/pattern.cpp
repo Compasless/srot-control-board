@@ -7,7 +7,11 @@
 
 SystemState g_state;
 Params g_params{};
-namespace mav_stream { void sendStatusText(uint8_t, const char*) {} }
+namespace mav_stream {
+void sendStatusText(uint8_t, const char*) {}
+void queueStatusText(uint8_t, const char*) {}
+}
+static uint8_t s_cmd_src_sys = 255, s_cmd_src_comp = 191;
 
 #include "pattern_admission.inc"
 static uint8_t command(uint16_t command, const float p[7]) {
@@ -46,9 +50,9 @@ int main() {
     g_state.mtx_sensors->fail_next = 1;
     assert(command(MAV_CMD_USER_4, p) == MAV_RESULT_TEMPORARILY_REJECTED);
     g_state.control.mode = FlightMode::SURFACE;
-    assert(command(MAV_CMD_USER_1, p) == MAV_RESULT_DENIED);
+    assert(command(MAV_CMD_USER_1, p) == MAV_RESULT_TEMPORARILY_REJECTED);
     g_state.control.mode = FlightMode::MANUAL;
-    assert(command(MAV_CMD_USER_4, p) == MAV_RESULT_ACCEPTED);
+    assert(command(MAV_CMD_USER_4, p) == MAV_RESULT_IN_PROGRESS);
 
     pattern::start(.5f, 1, 0);
     for (int i = 0; i < 700; ++i) assert(tick(i % 2 ? 1.0f : -1.0f, 1, true));

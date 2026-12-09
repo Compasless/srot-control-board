@@ -22,6 +22,7 @@ static void standalone(bool depth_ok) {
         uint32_t manoeuvre_seq = 0;
     } in;
     in.depth_ok = depth_ok;
+    in.manoeuvre_seq = g_state.control.manoeuvre.seq;
     float roll = 1, pitch = 1, yaw = 1, thr = 1, fwd = 1, lat = 1;
     const float dt = .01f;
 #include "stunt_output.inc"
@@ -83,7 +84,12 @@ int main() {
     g_state.mtx_control->fail_next = 1;
     standalone(true);
     assert(g_state.control.mode == FlightMode::STUNT && mav_stream::status.empty());
+    g_state.control.manoeuvre.seq = 42;
+    g_state.control.manoeuvre.pending = true;
     standalone(true);
+    assert(g_state.control.manoeuvre.started);
+    assert(g_state.control.manoeuvre.outcome == MoveOutcome::TIMED_OUT);
+    assert(g_state.control.manoeuvre.reason == ManoeuvreReason::TIMEOUT);
     assert(g_state.control.mode == FlightMode::DEPTH_HOLD && mav_stream::status.size() == 1);
     g_state.control.mode = FlightMode::STUNT;
     standalone(false);
