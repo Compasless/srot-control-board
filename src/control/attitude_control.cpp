@@ -43,11 +43,10 @@ static void loadGains() {
     s_rate_roll.setGains(g_params.rat_rll_p, g_params.rat_rll_i, g_params.rat_rll_d);
     s_rate_pitch.setGains(g_params.rat_pit_p, g_params.rat_pit_i, g_params.rat_pit_d);
     s_rate_yaw.setGains(g_params.rat_yaw_p, g_params.rat_yaw_i, g_params.rat_yaw_d);
-    // Integrator limit from ATC_RAT_*_IMAX (0 → fall back to 0.5 so a zeroed param
-    // doesn't kill the I-term); output clamped to ±1 (normalized torque).
-    s_rate_roll.setLimits(g_params.rat_rll_imax  > 0 ? g_params.rat_rll_imax  : 0.5f, 1.0f);
-    s_rate_pitch.setLimits(g_params.rat_pit_imax > 0 ? g_params.rat_pit_imax : 0.5f, 1.0f);
-    s_rate_yaw.setLimits(g_params.rat_yaw_imax   > 0 ? g_params.rat_yaw_imax   : 0.5f, 1.0f);
+    // IMAX is normalized torque authority. Zero disables the integral contribution.
+    s_rate_roll.setLimits(g_params.rat_rll_imax, 1.0f);
+    s_rate_pitch.setLimits(g_params.rat_pit_imax, 1.0f);
+    s_rate_yaw.setLimits(g_params.rat_yaw_imax, 1.0f);
     // Per-axis derivative and TARGET filtering. The target filter is new: without it a
     // stepped setpoint went straight into the proportional term, so every stick movement
     // and every controller handover arrived as a step the thrusters answered instantly.

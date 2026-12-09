@@ -117,12 +117,24 @@ Outer angle loop: `error × ATC_ANG_*_P → desired rate`. Inner rate loop:
 | `ATC_ANG_PIT_P` **[R]** | 1/s | 4.5 | Pitch angle→rate P. |
 | `ATC_ANG_YAW_P` **[R]** | 1/s | 4.5 | Yaw **heading-hold** P (used when yaw stick centred). |
 | `ATC_RAT_RLL_P/I/D` **[R]** | — | 0.135 / 0.090 / 0.0036 | Roll rate PID (torque ∈ ±1). |
-| `ATC_RAT_RLL_IMAX` **[R]** | — | 0.5 | Roll integrator clamp (anti-windup). |
+| `ATC_RAT_RLL_IMAX` **[R]** | normalized torque | 0.444 | Integral output ceiling. Zero disables integral output. |
 | `ATC_RAT_RLL_FF` **[R]** | — | 0.0 | Roll rate feedforward — crisper small commands. |
 | `ATC_RAT_PIT_P/I/D` **[R]** | — | 0.135 / 0.090 / 0.0036 | Pitch rate PID. |
-| `ATC_RAT_PIT_IMAX` / `_FF` **[R]** | — | 0.5 / 0.0 | Pitch integrator clamp / feedforward. |
+| `ATC_RAT_PIT_IMAX` / `_FF` **[R]** | normalized torque / — | 0.444 / 0.0 | Pitch integral output ceiling / feedforward. |
 | `ATC_RAT_YAW_P/I/D` **[R]** | — | 0.180 / 0.018 / 0.0 | Yaw rate PID (usually higher P, lower I than roll/pitch). |
-| `ATC_RAT_YAW_IMAX` / `_FF` **[R]** | — | 0.5 / 0.0 | Yaw integrator clamp / feedforward. |
+| `ATC_RAT_YAW_IMAX` / `_FF` **[R]** | normalized torque / — | 0.222 / 0.0 | Yaw integral output ceiling / feedforward. |
+
+The integral accumulator stores normalized output effort. Positive Ki changes
+preserve that effort and change its accumulation rate. Setting Ki to zero clears
+it. Tightening IMAX immediately clamps existing effort. Depth uses the same PID
+with a fixed integral output ceiling of 1.0.
+
+Stored gains and IMAX values are retained on upgrade. Earlier firmware limited
+raw error-time, so its effective ceiling was Ki times IMAX. The corrected rate
+ceilings are 0.444 for roll/pitch and 0.222 for yaw at defaults, and the depth
+ceiling rises from 0.1 to 1.0 at default Ki. Requalify existing tunes in water.
+To retain a previously qualified ceiling, explicitly set each rate IMAX to its
+previous Ki times IMAX before upgrade. No defaults-version reset is performed.
 
 ### Model-based control (Phase 2a — all default 0/OFF until pool-tuned; see ALGORITHMS.md §5)
 | Param | Default | What it does |
@@ -189,7 +201,7 @@ tuned, treat "duration × speed" as repeatable only at a **constant** state of c
 | Param | Default | What it does |
 |---|---|---|
 | `DEPTH_P` **[R]** | 3.0 | Depth-error P (drives vertical thrust). |
-| `DEPTH_I` **[R]** | 0.5 | Depth integrator (holds against buoyancy trim). |
+| `DEPTH_I` **[R]** | 0.1 | Depth integral accumulation gain. Integral heave output is limited to ±1. |
 | `DEPTH_D` **[R]** | 0.0 | Depth derivative. |
 
 ### Thrust shaping & pilot feel (precision low-speed control)

@@ -97,9 +97,9 @@ Yaw is handled separately (§3).
 **Inner rate PID** (`pid.h`) — the workhorse. For each axis:
 ```
 err    = desired_rate − ω
-I     += err · dt ;   I = clamp(I, −IMAX, +IMAX)          # ATC_RAT_*_IMAX
+I     += Ki · err · dt ;   I = clamp(I, −IMAX, +IMAX)     # normalized output units
 D      = −(ω − ω_prev) / dt                                # derivative ON MEASUREMENT
-out    = Kp·err + Ki·I + Kd·D + rate_feedforward
+out    = Kp·err + I + Kd·D + rate_feedforward
 τ      = clamp(out, −1, +1)
 ```
 Key choices: **derivative-on-measurement** (not on error) → no "derivative kick" when the
@@ -254,17 +254,18 @@ steady rate-PID integrator. Bleed that steady integrator into a persistent feed-
 so the integrator returns toward zero:
 ```
 if angle-stabilized and TRIM_EN and sticks≈centre:      # "learn" gate
-    requested = clamp(trim + TRIM_LEAK · (Ki · I), ±TRIM_MAX) − trim
+    requested = clamp(trim + TRIM_LEAK · I, ±TRIM_MAX) − trim
     moved = PID.remove_integral_output(requested)  # never past zero; zero Ki moves zero
     trim += moved
     current_PID_output −= moved                   # already computed before transfer
 roll += trim_roll ; pitch += trim_pitch ; throttle += trim_thr
 ```
 Apply this accounting independently to roll/pitch and, in depth modes, heave.
-The stored total `Ki·I + trim` and the current cycle's effort are conserved, including
-partial trim-clamp acceptance. `I` remains a raw error-time accumulator; `trim` is
-in normalized output units. Disabling `TRIM_EN` freezes learning while retaining
-the learned trim until the existing mode/reset boundary, avoiding a disable step.
+The stored total `I + trim` and the current cycle's effort are conserved, including
+partial trim-clamp acceptance. Both terms use normalized output units. The legacy
+`integral()` diagnostic API returns `I/Ki` when Ki is positive. Disabling `TRIM_EN`
+freezes learning while retaining the learned trim until the existing mode/reset
+boundary, avoiding a disable step.
 As the trim grows, the angle error shrinks → `I` unwinds → the trim converges to hold the
 bias with `I ≈ 0`. **Benefit:** full I-term headroom for real disturbances, no slow windup,
 faster recovery, and a drifting trim value is a health signal. **Not a benefit:** it does

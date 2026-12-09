@@ -36,8 +36,15 @@
 
 class PID {
 public:
-    void setGains(float kp, float ki, float kd) { _kp = kp; _ki = ki; _kd = kd; }
-    void setLimits(float imax, float outmax)    { _imax = imax; _outmax = outmax; }
+    void setGains(float kp, float ki, float kd) {
+        _kp = kp; _ki = ki; _kd = kd;
+        if (!(ki > 0.0f)) _integ = 0.0f;
+    }
+    // IMAX bounds the integral contribution in normalized output units.
+    void setLimits(float imax, float outmax) {
+        _imax = max(0.0f, imax); _outmax = outmax;
+        _integ = constrain(_integ, -_imax, _imax);
+    }
     // Per-instance filter cutoffs, Hz. 0 disables that filter.
     //   fltd = DERIVATIVE filter, was the single compile-time PID_D_FILT_HZ for every axis.
     //          ArduSub runs 30 Hz on roll/pitch but only 5 Hz on yaw -- one global value
@@ -109,16 +116,16 @@ public:
         // Predict the output WITHOUT adding to the integrator. If it is already
         // saturated and this error pushes further into the same rail, hold the
         // integrator; otherwise integrate normally.
-        const float out_unsat = _kp * err + _ki * _integ + _kd * _deriv + feedforward;
+        const float out_unsat = _kp * err + _integ + _kd * _deriv + feedforward;
         const bool  push_high = (out_unsat >=  _outmax) && (err > 0.0f);
         const bool  push_low  = (out_unsat <= -_outmax) && (err < 0.0f);
         // Cut by the allocation, and this error would raise the output's magnitude.
         const bool  starved   = (_authority < AUTHORITY_CUT) && (err * out_unsat > 0.0f);
         if (!push_high && !push_low && !starved) {
-            _integ = constrain(_integ + err * dt, -_imax, _imax);
+            _integ = constrain(_integ + _ki * err * dt, -_imax, _imax);
         }
 
-        const float out = _kp * err + _ki * _integ + _kd * _deriv + feedforward;
+        const float out = _kp * err + _integ + _kd * _deriv + feedforward;
         if (!isfinite(out)) { _integ = 0.0f; _deriv = 0.0f; return 0.0f; }
         return constrain(out, -_outmax, _outmax);
     }
@@ -126,14 +133,15 @@ public:
     void reset() { _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0;
                    _authority = 1.0f; }
 
-    // Current integrator state (for CoB auto-trim / diagnostics).
-    float integral() const { return _integ; }
+    // Retain the error*time diagnostic API while storing weighted output effort.
+    float integral() const {
+        const float raw = _ki > 0.0f ? _integ / _ki : 0.0f;
+        return isfinite(raw) ? raw : 0.0f;
+    }
 
-    // Integral contribution in output units. The raw accumulator is error*time;
-    // handing it to an additive output term without Ki changes the total effort.
+    // Integral contribution in normalized output units, preserved across Ki changes.
     float integralOutput() const {
-        const float effort = _ki * _integ;
-        return isfinite(effort) ? effort : 0.0f;
+        return isfinite(_integ) ? _integ : 0.0f;
     }
 
     // Transfer only effort already held by the integrator. Return the signed
@@ -142,11 +150,11 @@ public:
     float bleedIntegralOutput(float amount) {
         if (!isfinite(amount) || !isfinite(_ki) || _ki == 0.0f ||
             !isfinite(_integ)) return 0.0f;
-        const float raw = amount / _ki;
-        if (!isfinite(raw) || raw * _integ <= 0.0f) return 0.0f;
+        if (amount * _integ <= 0.0f) return 0.0f;
         const float before = _integ;
-        bleedIntegral(raw);
-        return _ki * (before - _integ);
+        if (_integ > 0.0f) _integ = max(0.0f, _integ - amount);
+        else _integ = min(0.0f, _integ - amount);
+        return before - _integ;
     }
 
     // Remove `amount` from the integrator, saturating at zero and never changing sign.
@@ -154,9 +162,9 @@ public:
     // trim: it used to only add to the trim while leaving the integrator untouched, so
     // the same charge was transferred over and over and the trim ramped to its clamp.
     void bleedIntegral(float amount) {
-        if (!isfinite(amount) || !isfinite(_integ)) return;
-        if (_integ > 0.0f)      _integ = max(0.0f, _integ - fabsf(amount));
-        else if (_integ < 0.0f) _integ = min(0.0f, _integ + fabsf(amount));
+        const float effort = fabsf(amount) * _ki;
+        if (!isfinite(effort)) return;
+        bleedIntegralOutput(copysignf(effort, _integ));
     }
 
 private:

@@ -37,6 +37,7 @@ cases = {
     'manoeuvre': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
     'rate_feedforward': ['control/attitude_control.cpp'],
+    'pid_limits': ['control/attitude_control.cpp', 'control/depth_control.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],
     'second_board': [],

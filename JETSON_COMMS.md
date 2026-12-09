@@ -2,7 +2,7 @@
 
 See the [companion communications reference](COMPANION_COMMS.md).
 
-Hengla reports behaviour revision 16. The paired Mongla `move_arc` entry point in
+Hengla reports behaviour revision 17. The paired Mongla `move_arc` entry point in
 `mongla_ws` PR #619 requires that revision, including the signed ARC selector fix.
 Its firmware mirror and source pin advance with this integration.
 
@@ -98,3 +98,13 @@ and failed motor-calibration completion clears its override before reporting the
 terminal result. Abort retains the independent output-clear retry. Core-1
 calibration lock attempts use a 2 ms budget. Parameter values and tuning units
 retain their current meanings.
+# PID integral limit units
+
+Behaviour revision 17 identifies the corrected PID integral units.
+Rate `ATC_RAT_*_IMAX` now bounds integral effort in normalized torque units.
+Positive Ki updates preserve existing effort, and zero Ki clears it. Zero IMAX
+disables integral effort. Depth uses a fixed normalized heave ceiling of 1.0.
+Stored parameter values and protocol IDs survive the upgrade. Earlier firmware
+limited raw error-time, giving a ceiling of Ki times IMAX, so existing tunes need
+wet requalification. Bondor labels the corrected units. Mongla commissioning
+must record this firmware change alongside its gain snapshot.

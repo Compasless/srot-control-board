@@ -477,6 +477,13 @@ and fresh Hall power-cut pre-arm refusal. Mongla's native `move_arc` requires a
 reported revision of at least 16. Runtime power-cut restoration safety remains
 tracked in issue #41. Existing tuning and parameter defaults version 4 apply.
 
+Behaviour revision 17 retains that baseline and stores the PID integral in
+normalized output units. `ATC_RAT_*_IMAX` directly limits integral torque, and
+zero disables it. Positive Ki changes preserve held effort. Zero Ki clears it.
+Depth's integral heave ceiling is 1.0. Parameter values survive upgrade, so
+existing tunes need wet requalification after the old Ki-times-IMAX ceiling is
+removed. See PARAMETERS.md for compatibility and retained-ceiling settings.
+
 A tumble / leak / over-angle safety abort disarms and ends the stream.
 
 ```python

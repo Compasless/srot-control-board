@@ -26,6 +26,7 @@ and may not compile against an older API.
 | arming | Actual firmware pre-arm admission. Fresh Hall power cut refuses with invalid voltage, source expiry and unknown states are distinguished, and mutex, bench and mode checks remain exercised. |
 | stunt | Actual spin controller across all axes and both rate signs. Oscillation and wrong-way motion cannot complete a turn, reversals undo progress, and abort/restart clears accumulated rotation. |
 | rate_feedforward | Actual PID and STABILIZE/ACRO entry points. Feedforward saturation, unwind, allocation starvation, zero-FF compatibility and invalid-input state preservation. |
+| pid_limits | Actual PID and rate/depth entry points. Integral ceilings in output units across Ki values, gain changes, tightened/zero limits, effort transfers and zero-Ki clearing. |
 | trim | Actual attitude/depth/feedforward modules: nonunit/zero Ki, signed transfers, clamps and current/next-cycle effort conservation. |
 | dshot | Actual RMT driver: initial and repeated stop frames, valid bit timing/CRC, nonzero-to-stop and restart. |
 | mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |
