@@ -15,7 +15,47 @@ namespace bno085 {
 // No RESET pin wired on our board → construct with PIN_BNO_RESET (-1). There is
 // also no INT pin (PIN_BNO_INT == -1), so begin_I2C() is called without one and
 // data is polled via getSensorEvent().
-static Adafruit_BNO08x s_bno(PIN_BNO_RESET);
+class BnoSession final : public Adafruit_BNO08x {
+public:
+    explicit BnoSession(int8_t resetPin) : Adafruit_BNO08x(resetPin) {}
+
+    bool connect(uint8_t address) {
+        close();
+        return begin_I2C(address, &Wire);
+    }
+
+protected:
+    bool _init(int32_t sensorId) override {
+        // Adafruit can return false after sh2_open allocated the SHTP session.
+        // Its HAL open callback runs only once that allocation exists.
+        transportOpen_ = _HAL.open;
+        _HAL.open = recordOpen;
+        const bool ready = Adafruit_BNO08x::_init(sensorId);
+        _HAL.open = transportOpen_;
+        if (!ready) close();
+        return ready;
+    }
+
+private:
+    static int recordOpen(sh2_Hal_t* hal) {
+        sessionOpen_ = true;
+        return transportOpen_(hal);
+    }
+
+    void close() {
+        if (sessionOpen_) sh2_close();
+        sessionOpen_ = false;
+    }
+
+    // The SH-2 library owns a single global session. Only the sensor task calls it.
+    static int (*transportOpen_)(sh2_Hal_t*);
+    static bool sessionOpen_;
+};
+
+int (*BnoSession::transportOpen_)(sh2_Hal_t*) = nullptr;
+bool BnoSession::sessionOpen_ = false;
+
+static BnoSession s_bno(PIN_BNO_RESET);
 static sh2_SensorValue_t s_val;
 static bool s_ok = false;
 
@@ -28,7 +68,7 @@ static const uint32_t RECOVERY_MS = 150;
 static uint32_t s_recovery_until = 0;
 static uint32_t s_reset_count = 0;
 static uint32_t s_last_attitude_ms = 0;
-static bool     s_attitude_ever = false;
+static uint32_t s_session_start_ms = 0;
 static bool     s_attitude_current = false;
 
 // Report intervals. Attitude + rate run at the sensor's 400 Hz maximum, which the
@@ -113,6 +153,26 @@ static bool enableReportsChecked() {
     return ok;
 }
 
+static bool connect() {
+    return s_bno.connect(I2C_ADDR_BNO085) ||
+           (I2C_ADDR_BNO085 != 0x4B && s_bno.connect(0x4B));
+}
+
+static bool restart(Sample& out) {
+    ++s_reinit_count;
+    out.invalidate();
+    s_attitude_current = false;
+    s_calcfg_ok = false;
+    s_ok = connect();
+    s_last_heal_ms = millis();
+    if (s_ok) {
+        enableReportsChecked();
+        s_session_start_ms = millis();
+        s_recovery_until = s_session_start_ms + RECOVERY_MS;
+    }
+    return s_ok;
+}
+
 // Express the relative game attitude in the same basis as the body gyro.
 static bool decodeAttitude(float qr, float qi, float qj, float qk, Sample& out) {
     const float norm2 = qr * qr + qi * qi + qj * qj + qk * qk;
@@ -146,13 +206,9 @@ bool begin() {
     if (s_int_pin >= 0) pinMode(s_int_pin, INPUT_PULLUP);
 
     // Wire is already begun by main.cpp on the I2C0 pins at I2C0_FREQ.
-    if (!s_bno.begin_I2C(I2C_ADDR_BNO085, &Wire)) {
-        // Fall back to the alternate SH-2 I2C address.
-        if (!s_bno.begin_I2C(0x4B, &Wire)) {
-            s_ok = false;
-            return false;
-        }
-    }
+    s_ok = connect();
+    s_session_start_ms = s_last_heal_ms = millis();
+    if (!s_ok) return false;
     enableReports();
 
     // Ask the part to run dynamic calibration for accel + mag. Without this the DCD never
@@ -169,7 +225,6 @@ bool begin() {
     // on the next boot. That was the actual cause of "the compass calibration will not save".
     s_calcfg_ok = (sh2_setCalConfig(SH2_CAL_ACCEL | SH2_CAL_MAG) == SH2_OK);
 
-    s_ok = true;
     return true;
 }
 
@@ -206,7 +261,11 @@ bool setMagReportEnabled(bool on) {
 }
 
 bool poll(Sample& out) {
-    if (!s_ok) return false;
+    if (!s_ok) {
+        // A failed re-open leaves SH-2 closed. Retry from this state without polling it.
+        if (millis() - s_last_heal_ms >= 1000) restart(out);
+        return false;
+    }
 
     // Retry the calibration-config until the part accepts it. Cheap (a few bytes of SHTP
     // every 2 s, and only until it succeeds) and it is what makes the mag converge at all.
@@ -229,7 +288,8 @@ bool poll(Sample& out) {
         // latch — once consumed there is no second chance from here.)
         enableReportsChecked();
         s_reset_count++;
-        s_recovery_until = millis() + RECOVERY_MS;   // ignore identity garbage
+        s_session_start_ms = millis();
+        s_recovery_until = s_session_start_ms + RECOVERY_MS;   // ignore identity garbage
     }
 
     // --- Self-heal watchdog -------------------------------------------------------
@@ -239,23 +299,16 @@ bool poll(Sample& out) {
     // dead sensor doesn't hammer the I2C bus the rest of the system shares.
     {
         uint32_t now_ms = millis();
-        bool starved = s_attitude_ever && (now_ms - s_last_attitude_ms > 250) &&
-                       (now_ms >= s_recovery_until);
+        const uint32_t lastProgress = s_attitude_current ? s_last_attitude_ms : s_session_start_ms;
+        const uint32_t starvedMs = now_ms - lastProgress;
+        const bool starved = starvedMs > 250 && now_ms >= s_recovery_until;
         if (starved && now_ms - s_last_heal_ms > 200) {
             s_last_heal_ms = now_ms;
-            if (now_ms - s_last_attitude_ms > 2000) {
-                // Reports alone aren't coming back — re-open the session entirely.
-                s_reinit_count++;
-                out.invalidate();
-                s_attitude_current = false;
-                if (s_bno.begin_I2C(I2C_ADDR_BNO085, &Wire) ||
-                    s_bno.begin_I2C(0x4B, &Wire)) {
-                    enableReportsChecked();
-                    s_recovery_until = now_ms + RECOVERY_MS;
-                }
-            } else {
-                enableReportsChecked();
+            if (starvedMs > 2000) {
+                restart(out);
+                return false;
             }
+            enableReportsChecked();
         }
     }
 
@@ -294,7 +347,7 @@ bool poll(Sample& out) {
                 // Accel accuracy is taken from the rotation-vector status now that
                 // the raw ACCELEROMETER report is disabled.
                 out.acc_accuracy = s_val.status & 0x03;
-                s_attitude_ever = s_attitude_current = true;
+                s_attitude_current = true;
                 s_last_attitude_ms = millis();
                 out.attitude_stamp_ms = s_last_attitude_ms;
 #ifdef SROT_ICM_CONTROL

@@ -65,6 +65,12 @@ Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeR
 
 ### Sensing
 
+BNO085 recovery closes the current SH-2 session before reopening it. A failed
+product-ID exchange releases its partial session. A failed reconnect clears
+attitude and gyro freshness, then retries after one second. Reports are polled
+only after a successful reopen. Each new session gets time to deliver its first
+attitude report.
+
 The optional `esp32-icm-bench` profile acquires ICM-42605 gyro and acceleration
 at a configured 200 Hz using GPIO13 data-ready timestamps on the 400 kHz sensor
 bus. Arming is refused in this logging profile. Named telemetry includes

@@ -1,5 +1,21 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — BNO085 reconnect panic
+
+A passive 75-second USB capture on the installed firmware recorded two identical
+Core 1 LoadProhibited panics while disarmed. The fault read address was
+`0x00000424`. The installed image's fault instruction matched the
+`shtp_service` load of `advertPhase` at offset `0x424` from a null session.
+A failed BNO address probe preceded one panic.
+
+The reconnect path opened a new SH-2 session without closing the previous one.
+When opening exhausted the SHTP instance pool, it left the current session
+pointer null and the poller still called SH-2. The BNO driver now releases prior
+and partial sessions, invalidates samples during reconnect, and retries a failed
+open without polling SH-2 in between. The ICM/Bar30 shared-bus timing still needs
+qualification independently of this fix.
+
+
 ---
 
 # Round 6 (2026-08-01) — the contract the companion is built on

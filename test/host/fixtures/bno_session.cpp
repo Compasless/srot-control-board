@@ -1,0 +1,109 @@
+#include <cassert>
+#include <cstdio>
+#include "drivers/bno085.h"
+
+struct sh2_Hal_t {
+    int (*open)(sh2_Hal_t*);
+};
+
+enum class Attempt { Ready, NoAck, NoSlot, ProductIdError };
+static Attempt attempt = Attempt::Ready;
+static bool allocated;
+static unsigned opened, closed, probes, polls, reportWrites;
+static int Wire;
+constexpr int I2C_ADDR_BNO085 = 0x4A;
+constexpr int PIN_BNO_RESET = -1;
+constexpr uint8_t SH2_CAL_ACCEL = 1, SH2_CAL_MAG = 2;
+constexpr int SH2_OK = 0;
+
+static void sh2_close() {
+    assert(allocated);
+    allocated = false;
+    ++closed;
+}
+
+static int sh2_setCalConfig(uint8_t) {
+    assert(allocated);
+    return SH2_OK;
+}
+
+class Adafruit_BNO08x {
+public:
+    explicit Adafruit_BNO08x(int8_t) {}
+    bool begin_I2C(uint8_t, int*) {
+        ++probes;
+        if (attempt == Attempt::NoAck) return false;
+        _HAL.open = [](sh2_Hal_t*) { return 0; };
+        return _init(0);
+    }
+
+    bool wasReset() {
+        assert(allocated);
+        return false;
+    }
+
+protected:
+    virtual bool _init(int32_t) {
+        assert(!allocated);
+        if (attempt == Attempt::NoSlot) return false;
+        allocated = true;
+        ++opened;
+        _HAL.open(&_HAL);
+        return attempt != Attempt::ProductIdError;
+    }
+
+    sh2_Hal_t _HAL{};
+};
+
+namespace bno085 {
+static bool s_ok = false, s_attitude_current = false;
+static bool s_calcfg_ok = false, s_calcfg_became_ok = false;
+static uint32_t s_reinit_count, s_reset_count, s_last_heal_ms, s_recovery_until;
+static uint32_t s_session_start_ms, s_last_attitude_ms;
+static constexpr uint32_t RECOVERY_MS = 150;
+
+static bool enableReportsChecked() {
+    assert(allocated);
+    ++reportWrites;
+    return true;
+}
+
+#include "bno_session.inc"
+#include "bno_poll.inc"
+    assert(allocated);
+    ++polls;
+    return true;
+}
+}
+
+int main() {
+    using namespace bno085;
+    Sample sample;
+    host_millis = 1000;
+    assert(restart(sample) && allocated && reportWrites == 1);
+    s_attitude_current = true;
+    s_last_attitude_ms = host_millis;
+    sample.attitude_stamp_ms = host_millis;
+    host_millis += 2101;
+    attempt = Attempt::ProductIdError;
+    assert(!poll(sample));
+    // One old session and both partial opens are closed exactly once.
+    assert(!allocated && opened == 3 && closed == 3);
+    assert(!sample.attitude_stamp_ms && !s_attitude_current && polls == 0);
+    const auto failedProbes = probes;
+    host_millis += 900;
+    assert(!poll(sample) && probes == failedProbes);
+    host_millis += 100;
+    attempt = Attempt::NoSlot;
+    assert(!poll(sample) && probes == failedProbes + 2 && closed == 3);
+    host_millis += 1000;
+    attempt = Attempt::NoAck;
+    assert(!poll(sample) && !allocated && polls == 0);
+    host_millis += 1000;
+    attempt = Attempt::Ready;
+    assert(!poll(sample) && s_ok && allocated);
+    // A newly opened session has a fresh window to deliver its first valid report.
+    host_millis += 151;
+    assert(poll(sample) && polls == 1 && opened == 4 && closed == 3);
+    puts("BNO recovery: old and partial sessions closed, down polling suppressed, timed re-open PASS");
+}

@@ -16,7 +16,8 @@ struct Event {
     } un;
 };
 static Event s_val;
-static bool s_attitude_ever = false, s_attitude_current = false;
+static bool s_attitude_current = false;
+static uint32_t s_session_start_ms = 0, s_recovery_until = 0;
 static uint32_t s_last_attitude_ms = 0, s_last_event_ms = 0;
 bool attitudeValid() { return s_attitude_current; }
 uint32_t resetCount() { return 0; }

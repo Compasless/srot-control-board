@@ -25,6 +25,7 @@ cases = {
     'icm_driver': [],
     'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
+    'bno_session': [],
     'imu_freshness': [],
     'baro_zero': [],
     'autotune': ['control/attitude_control.cpp','control/depth_control.cpp'],
@@ -234,6 +235,16 @@ for name, modules in cases.items():
             source=(root/'src/drivers/bno085.cpp').read_text()
             start=source.index('static bool decodeAttitude(')
             (Path(d)/'attitude_decode.inc').write_text(source[start:source.index('bool begin()',start)])
+        if name=='bno_session':
+            source=(root/'src/drivers/bno085.cpp').read_text()
+            start=source.index('class BnoSession')
+            end=source.index('static sh2_SensorValue_t', start)
+            helpers=source.index('static bool connect()')
+            helpers_end=source.index('// Express the relative game attitude', helpers)
+            poll=source.index('bool poll(Sample& out)')
+            poll_end=source.index('    bool in_recovery', poll)
+            (Path(d)/'bno_session.inc').write_text(source[start:end]+source[helpers:helpers_end])
+            (Path(d)/'bno_poll.inc').write_text(source[poll:poll_end])
         if name=='imu_freshness':
             source=(root/'src/drivers/bno085.cpp').read_text()
             start=source.index('        switch (s_val.sensorId) {')
