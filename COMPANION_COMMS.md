@@ -45,6 +45,11 @@ opening successfully only confirms OS access. To roll back, use the standard
 
 The companion must send its own `HEARTBEAT` at ≥1 Hz or the AUV trips the GCS failsafe. All commands
 target `target_system = 1`, `target_component = 1` (or `0` = broadcast, also accepted).
+Foreign command and PARAM_SET targets are ignored. SET_MODE checks its target
+system. Immediate COMMAND_ACK replies, including token-less commands, carry the
+requester's system/component in their target fields. Match the command and the
+ACK target against the request source before consuming the result.
+
 
 ```python
 from pymavlink import mavutil

@@ -187,31 +187,39 @@ static void sendAccelPrompt(int pos) {
     mav_stream::sendStatusText(MAV_SEVERITY_INFO, t);
 }
 
-static void ackCommand(uint16_t command, uint8_t result) {
+static void ackCommand(uint16_t command, uint8_t result, uint8_t system, uint8_t component) {
     mavlink_message_t m;
     mavlink_msg_command_ack_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-        command, result, 0, 0, 0, 0);
+        command, result, 0, 0, system, component);
     mav::txReliable(m);   // a dropped ACK makes QGC retry → looks like a hang
 }
 
 // The reply to a request names it. A SROT_MOVE that carried a token is answered
 // to its sender with the token in result_param2, on every path that answers one
 // outside the move tracker: the dispatch result, and a queued request cancelled
-// or expired. Without a token, and for every other command, nothing changes.
+// or expired. Token-less replies also name their requester.
 static void ackRequest(const mavlink_message_t& msg, uint8_t result) {
     uint16_t command = 0;
     float p6 = 0;
     if (msg.msgid == MAVLINK_MSG_ID_COMMAND_LONG) {
+        if ((mavlink_msg_command_long_get_target_system(&msg) != 0 &&
+             mavlink_msg_command_long_get_target_system(&msg) != MAV_SYSTEM_ID) ||
+            (mavlink_msg_command_long_get_target_component(&msg) != 0 &&
+             mavlink_msg_command_long_get_target_component(&msg) != MAV_COMPONENT_ID)) return;
         command = mavlink_msg_command_long_get_command(&msg);
         p6 = mavlink_msg_command_long_get_param6(&msg);
     } else if (msg.msgid == MAVLINK_MSG_ID_COMMAND_INT) {
+        if ((mavlink_msg_command_int_get_target_system(&msg) != 0 &&
+             mavlink_msg_command_int_get_target_system(&msg) != MAV_SYSTEM_ID) ||
+            (mavlink_msg_command_int_get_target_component(&msg) != 0 &&
+             mavlink_msg_command_int_get_target_component(&msg) != MAV_COMPONENT_ID)) return;
         command = mavlink_msg_command_int_get_command(&msg);
         p6 = (float)mavlink_msg_command_int_get_y(&msg);
     } else {
         return;
     }
     const int32_t token = command == MAV_CMD_SROT_MOVE ? srotMoveToken(p6) : 0;
-    if (token == 0) { ackCommand(command, result); return; }
+    if (token == 0) { ackCommand(command, result, msg.sysid, msg.compid); return; }
     if (mav_stream::repeatMoveAck(msg.sysid, msg.compid, token)) return;
     if (result == MAV_RESULT_CANCELLED || result == MAV_RESULT_TEMPORARILY_REJECTED) {
         StateLock lk(g_state.mtx_control, 0);
@@ -903,7 +911,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                 // disarmed in MANUAL at an unknown depth; the operator disarms first.
                 { const uint8_t g = disarmedGate("Reboot");
                   if (g != MAV_RESULT_ACCEPTED) return g; }
-                ackCommand(command, MAV_RESULT_ACCEPTED);      // ack now — restart never returns
+                ackCommand(command, MAV_RESULT_ACCEPTED, s_cmd_src_sys, s_cmd_src_comp);      // ack now — restart never returns
                 mav_stream::sendStatusText(MAV_SEVERITY_INFO, "SROT: rebooting");
                 MAVLINK_SERIAL.flush();
                 vTaskDelay(pdMS_TO_TICKS(200));
@@ -920,7 +928,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 static void onCommandLong(const mavlink_message_t& msg) {
     mavlink_command_long_t c;
     mavlink_msg_command_long_decode(&msg, &c);
-    if (c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) return;
+    if ((c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) ||
+        (c.target_component != 0 && c.target_component != MAV_COMPONENT_ID)) return;
     if (c.command == MAV_CMD_SROT_MOVE &&
         mav_stream::repeatMoveAck(msg.sysid, msg.compid, srotMoveToken(c.param6))) return;
     if (c.confirmation && mav_stream::repeatManoeuvreAck(msg.sysid, msg.compid, c.command, c.param1)) return;
@@ -933,7 +942,8 @@ static void onCommandLong(const mavlink_message_t& msg) {
 static void onCommandInt(const mavlink_message_t& msg) {
     mavlink_command_int_t c;
     mavlink_msg_command_int_decode(&msg, &c);
-    if (c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) return;
+    if ((c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) ||
+        (c.target_component != 0 && c.target_component != MAV_COMPONENT_ID)) return;
     if (c.command == MAV_CMD_SROT_MOVE &&
         mav_stream::repeatMoveAck(msg.sysid, msg.compid, srotMoveToken((float)c.y))) return;
     s_cmd_src_sys = msg.sysid; s_cmd_src_comp = msg.compid;
@@ -946,7 +956,8 @@ static void onCommandInt(const mavlink_message_t& msg) {
 static void onParamSet(const mavlink_message_t& msg) {
     mavlink_param_set_t ps;
     mavlink_msg_param_set_decode(&msg, &ps);
-    if (ps.target_system != 0 && ps.target_system != MAV_SYSTEM_ID) return;
+    if ((ps.target_system != 0 && ps.target_system != MAV_SYSTEM_ID) ||
+        (ps.target_component != 0 && ps.target_component != MAV_COMPONENT_ID)) return;
     char name[17];
     strncpy(name, ps.param_id, 16);
     name[16] = '\0';
@@ -1083,6 +1094,7 @@ static void onManualControl(const mavlink_message_t& msg) {
 static void onSetMode(const mavlink_message_t& msg) {
     mavlink_set_mode_t sm;
     mavlink_msg_set_mode_decode(&msg, &sm);
+    if (sm.target_system != 0 && sm.target_system != MAV_SYSTEM_ID) return;
     setMode((uint8_t)sm.custom_mode);
 }
 

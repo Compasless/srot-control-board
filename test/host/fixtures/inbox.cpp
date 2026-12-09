@@ -106,6 +106,12 @@ int main() {
     mav_commands::handled.clear();
     for (unsigned i=0;i<command_inbox::CAPACITY;++i)
         assert(mav_commands::enqueueLoRa(m,host_millis));
+    // A foreign component's DISARM cannot take the priority slot or cancel intent.
+    mavlink_msg_command_long_pack(255,190,&m,1,250,MAV_CMD_COMPONENT_ARM_DISARM,0,0,0,0,0,0,0,0);
+    assert(!mav_commands::enqueueLoRa(m,host_millis));
+    mavlink_msg_command_int_pack(255,190,&m,1,250,0,MAV_CMD_COMPONENT_ARM_DISARM,
+                                  0,0,0,0,0,0,0,0,0);
+    assert(!mav_commands::enqueueLoRa(m,host_millis));
     mavlink_msg_command_long_pack(255,190,&m,1,1,MAV_CMD_COMPONENT_ARM_DISARM,0,0,0,0,0,0,0,0);
     assert(mav_commands::enqueueLoRa(m,host_millis+1));
     host_millis += 2;

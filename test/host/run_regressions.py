@@ -223,6 +223,10 @@ for name, modules in cases.items():
             (Path(d)/'dispatch_guard.inc').write_text(source[start:end])
             start=source.index('static void onCommandLong(')
             (Path(d)/'command_handlers.inc').write_text(source[start:source.index('static void onParamSet(',start)])
+            start=source.index('static void onParamSet(')
+            (Path(d)/'param_target.inc').write_text(source[start:source.index('    char name[17];',start)])
+            start=source.index('static void onSetMode(')
+            (Path(d)/'mode_handler.inc').write_text(source[start:source.index('static void onTimesync(',start)])
         if name in ('movement', 'movement_distance', 'movement_fused', 'move_token'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],

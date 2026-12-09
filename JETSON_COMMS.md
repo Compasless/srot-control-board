@@ -15,3 +15,11 @@ The paired Hengla and `srot_power_subsystem` ESP-NOW startup sets Arduino's slee
 preference before enabling STA. Receiver startup failures enter the existing retry
 path. Companion power admission still requires fresh telemetry. Existing packet
 fields, voltage units and receiver tuning apply.
+
+COMMAND_LONG, COMMAND_INT and PARAM_SET accept target system 0/1 and component
+0/1. Foreign targets are ignored, including queued command expiry/cancellation
+replies. SET_MODE accepts target system 0/1. Every immediate COMMAND_ACK now
+names the requester's system/component, including token-less commands and reboot.
+Mongla and Bondor consumers must match ACK command and requester identity.
+A foreign component's DISARM cannot evict queued pilot intent. Payload constants,
+parameter values and tuning units retain their current meanings.

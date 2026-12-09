@@ -37,6 +37,13 @@ static uint8_t s_cmd_src_sys=0, s_cmd_src_comp=0;
     }
 }
 #include "command_handlers.inc"
+static unsigned param_writes=0;
+#include "param_target.inc"
+    ++param_writes;
+}
+static unsigned mode_writes=0;
+static bool setMode(uint8_t) { ++mode_writes; return true; }
+#include "mode_handler.inc"
 
 // Everything the board sent, as a LoRa client receives it: one popped entry is
 // one frame, so a token read here arrived with its result or not at all.
@@ -83,10 +90,42 @@ int main() {
     moveLong(42,195,7); drainRadio();
     assert(radio.size()==1 && radio[0].result==MAV_RESULT_TEMPORARILY_REJECTED);
     assert(token(radio[0])==7 && radio[0].target_system==42 && radio[0].target_component==195);
-    // Without a token the reply is byte-for-byte what it was.
+    // A token-less reply also names its requester.
     radio.clear(); moveLong(42,195,0); drainRadio();
     assert(radio.size()==1 && radio[0].result_param2==0);
-    assert(radio[0].target_system==0 && radio[0].target_component==0);
+    assert(radio[0].target_system==42 && radio[0].target_component==195);
+
+    // Foreign system/component requests get no dispatch or expiry/cancel ACK.
+    for (auto target : {std::pair<int,int>{2,1}, {1,250}}) {
+        mavlink_message_t m;
+        const uint32_t seq=g_state.control.mv_seq;
+        mavlink_msg_command_long_pack(42,195,&m,target.first,target.second,
+            MAV_CMD_SROT_MOVE,0,0,2,.3f,0,5,0,0);
+        radio.clear(); onCommandLong(m); ackRequest(m,MAV_RESULT_CANCELLED); drainRadio();
+        assert(radio.empty() && g_state.control.mv_seq==seq);
+        mavlink_msg_command_int_pack(42,195,&m,target.first,target.second,0,
+            MAV_CMD_SROT_MOVE,0,0,0,2,.3f,0,5,0,0);
+        onCommandInt(m); ackRequest(m,MAV_RESULT_TEMPORARILY_REJECTED); drainRadio();
+        assert(radio.empty() && g_state.control.mv_seq==seq);
+        mavlink_msg_param_set_pack(42,195,&m,target.first,target.second,"A",1,MAV_PARAM_TYPE_REAL32);
+        onParamSet(m); assert(param_writes==0);
+    }
+    for (uint8_t component : {uint8_t(0),uint8_t(MAV_COMPONENT_ID)}) {
+        mavlink_message_t m;
+        mavlink_msg_command_long_pack(42,195,&m,0,component,
+            MAV_CMD_COMPONENT_ARM_DISARM,0,0,0,0,0,0,0,0);
+        radio.clear(); onCommandLong(m); drainRadio();
+        assert(radio.size()==1 && radio[0].target_system==42 && radio[0].target_component==195);
+        mavlink_msg_param_set_pack(42,195,&m,0,component,"A",1,MAV_PARAM_TYPE_REAL32);
+        onParamSet(m);
+    }
+    assert(param_writes==2);
+    for (uint8_t system : {uint8_t(2),uint8_t(0),uint8_t(MAV_SYSTEM_ID)}) {
+        mavlink_message_t m;
+        mavlink_msg_set_mode_pack(42,195,&m,system,0,0);
+        onSetMode(m);
+    }
+    assert(mode_writes==2);
 
     // The real entry point refuses a non-finite param6 before the MOVE case, and a
     // value that is not a token is refused by the case. Neither starts a move.
@@ -165,7 +204,7 @@ int main() {
       mavlink_msg_command_long_pack(42, 195, &m, MAV_SYSTEM_ID, MAV_COMPONENT_ID,
           MAV_CMD_COMPONENT_ARM_DISARM, 0, 0, 0, 0, 0, 0, 5, 0);
       radio.clear(); ackRequest(m, MAV_RESULT_CANCELLED); drainRadio();
-      assert(radio.size()==1 && radio[0].result_param2==0 && radio[0].target_system==0); }
+      assert(radio.size()==1 && radio[0].result_param2==0 && radio[0].target_system==42 && radio[0].target_component==195); }
 
     // The capability reaches a radio client; ordinary telemetry still does not.
     radio_named.clear();
@@ -175,5 +214,5 @@ int main() {
     drainRadio();
     assert(radio_named.size()==1 && !strncmp(radio_named[0].name,"MOVE_CAP",10));
     assert(((int)radio_named[0].value & SROT_MOVE_CAP_TOKEN) != 0);
-    puts("move_token: immediate rejection, legacy reply, non-finite and invalid tokens, delayed same-recipient ACK, two recipients, COMMAND_INT, detail byte, LoRa route, capability");
+    puts("move_token: immediate rejection, addressed token-less reply, component/system filters, non-finite and invalid tokens, delayed same-recipient ACK, two recipients, COMMAND_INT, detail byte, LoRa route, capability");
 }

@@ -12,7 +12,7 @@ static bool s_disarm_pending = false;
 
 bool push(const mavlink_message_t& message, uint32_t received_ms, Origin origin) {
     bool accepted = false;
-    const bool disarm = is_lora_disarm(message, MAV_SYSTEM_ID);
+    const bool disarm = is_lora_disarm(message, MAV_SYSTEM_ID, MAV_COMPONENT_ID);
     // Copy a bounded record only. Never dispatch, wait for I/O, or take a state
     // mutex while holding the spinlock. Static storage cannot fail at startup.
     portENTER_CRITICAL(&s_mux);
