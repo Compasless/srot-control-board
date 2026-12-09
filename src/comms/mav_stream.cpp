@@ -12,6 +12,7 @@
 #include "control/depth_control.h"   // preview()/lastError() — depth-loop observability
 #include "control/allocator.h"
 #include "control/mixer.h"           // mix() is pure — preview the depth chain disarmed
+#include "control/frames.h"
 #include "control/yaw_ref.h"         // state() — is the heading absolute or boot-relative?
 #include "control/autotune.h"        // live limit-cycle measurement (AT_*)
 #include "drivers/bar30.h"           // jitterP2P() — why depth withdrew
@@ -58,6 +59,7 @@ struct Snap {
     uint32_t demand_stamp_ms = 0;
     bool    demand_valid = false;
     uint8_t esc_fault = 0;              // bit i = thruster i faulted
+    uint8_t esc_starting = 0;
     float   esc_warning = NAN;         // fresh TL_ST_WARNING mask, NaN when unknown
     float   rpm_direction = NAN, rpm_reversing = NAN;
     uint8_t esc_present = 0;            // bit i = thruster i sending telemetry (connected)
@@ -137,13 +139,18 @@ static void snapshot(Snap& s) {
         // perfectly healthy thruster read 0 in the GCS at random.
         static int16_t  s_rpm_last[NUM_THRUSTERS] = {0};
         static uint8_t  s_fault_last = 0, s_present_last = 0;
+        static uint8_t  s_starting_last = 0;
         static bool     s_link_last = false;
+        static uint32_t s_link_stamp_last = 0;
         static float    s_demand_last[NUM_THRUSTERS] = {0};
         static uint32_t s_demand_stamp_last = 0;
         static bool     s_demand_valid_last = false;
         StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(3));
         if (lk.ok()) {
             const auto& thr = g_state.thrusters;
+            s_starting_last = 0;
+            for (int i = 0; i < NUM_THRUSTERS; ++i)
+                if (thr.esc_status[i] & TL_ST_STARTING) s_starting_last |= 1u << i;
             if (thr.link_ok && thr.pico_tlm_stamp_ms &&
                 millis() - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS) {
                 uint8_t warnings = 0;
@@ -170,15 +177,21 @@ static void snapshot(Snap& s) {
             s_demand_valid_last = g_state.thrusters.output_valid;
             s_fault_last   = g_state.thrusters.esc_fault;
             s_present_last = g_state.thrusters.esc_present;
-            s_link_last    = g_state.thrusters.link_ok;
+            s_link_last = thr.link_ok && thr.pico_identity_stamp_ms &&
+                millis() - thr.pico_identity_stamp_ms < TL_ID_TIMEOUT_MS &&
+                thr.pico_identity.schema == TL_ID_SCHEMA &&
+                thr.pico_identity.protocol_rev == TL_PROTOCOL_REV && !thr.pico_recovery_pending;
+            s_link_stamp_last = g_state.thrusters.pico_tlm_stamp_ms;
         }
         for (int i = 0; i < NUM_THRUSTERS; ++i) s.rpm[i] = s_rpm_last[i];
         for (int i = 0; i < NUM_THRUSTERS; ++i) s.demand[i] = s_demand_last[i];
         s.demand_stamp_ms = s_demand_stamp_last;
         s.demand_valid = s_demand_valid_last;
         s.esc_fault   = s_fault_last;
+        s.esc_starting = s_starting_last;
         s.esc_present = s_present_last;
-        s.thr_link_ok = s_link_last;
+        s.thr_link_ok = s_link_last && s_link_stamp_last &&
+                        millis() - s_link_stamp_last < PICO_LINK_TIMEOUT_MS;
     }
 }
 
@@ -437,9 +450,20 @@ static bool sendSysStatus(const Snap& s) {
                        MAV_SYS_STATUS_SENSOR_ATTITUDE_STABILIZATION |
                        MAV_SYS_STATUS_SENSOR_YAW_POSITION |
                        MAV_SYS_STATUS_SENSOR_Z_ALTITUDE_CONTROL;
+#if THRUSTER_BACKEND == THRUSTER_PICO
+    sensors |= MAV_SYS_STATUS_SENSOR_MOTOR_OUTPUTS;
+#endif
     // Health must reflect reality — this used to report every subsystem healthy
     // unconditionally, so the GCS showed a good AHRS even with the IMU dropped out.
     uint32_t health = sensors;
+#if THRUSTER_BACKEND == THRUSTER_PICO
+    const auto* frame = frames::get(mixer::activeFrameClass());
+    const int count = frame ? frame->n : NUM_THRUSTERS;
+    const uint8_t expected = (uint8_t)((1u << count) - 1u);
+    if (!s.thr_link_ok || ((s.esc_fault | s.esc_starting) & expected) ||
+        (g_params.dshot_bidir >= 0.5f && (s.esc_present & expected) != expected))
+        health &= ~(uint32_t)MAV_SYS_STATUS_SENSOR_MOTOR_OUTPUTS;
+#endif
     if (!s.imu_ok) {
         health &= ~(uint32_t)(MAV_SYS_STATUS_SENSOR_3D_GYRO | MAV_SYS_STATUS_SENSOR_3D_ACCEL |
                               MAV_SYS_STATUS_AHRS |

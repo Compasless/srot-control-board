@@ -163,6 +163,13 @@ arm. A task stall is not a measured physical stop bound. See
 [`OUTPUT_PERMISSION.md`](docs/OUTPUT_PERMISSION.md) for recovery, tests, alternate
 RMT build selection and the independent hardware qualification still required.
 
+Pico protocol 2 adds startup qualification and sequence-correlated SURFACE
+recovery after link loss or reboot while armed. A newly published SURFACE demand,
+fresh compatible link, normal output permission and 400 ms of neutral precede
+propulsion restart. The Pico separately monitors actual output cadence. Arming
+checks compatible identity, link, active-frame ESC presence and startup/fault
+status. Deploy paired Hengla/Pico images. Installed recovery remains unverified.
+
 ### Safety & housekeeping
 Leak, low-battery and GCS-loss failsafes request SURFACE. With `ARMING_CHECK=1`,
 fresh Hall power-cut telemetry refuses arming with `PreArm: thruster power cut`.

@@ -265,6 +265,8 @@ struct ThrusterState {
     bool     link_ok = false;       // Pico link alive (fresh telemetry)
     tl_identity_t pico_identity{};
     uint32_t pico_identity_stamp_ms = 0, pico_tlm_stamp_ms = 0;
+    bool     pico_recovery_pending = false;
+    uint32_t pico_recovery_seq = 0, pico_recovery_ack = 0;
     tl_rpm_evidence_t rpm_evidence{};
     uint64_t rpm_evidence_stamp_us = 0;
     uint16_t rpm_evidence_epoch = 0;

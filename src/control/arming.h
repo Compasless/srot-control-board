@@ -5,6 +5,8 @@
 //
 //  Fresh thruster power-cut state always blocks arming. An unknown state also
 //  blocks normal arming. ARMING_CHECK=0 is the bench override for unknown state.
+//  Pico builds require a live telemetry path even under that override. Normal
+//  bidirectional operation also requires the active frame's expected ESCs.
 // =============================================================================
 
 #include <Arduino.h>
@@ -17,7 +19,7 @@ namespace arming {
 //
 // Refuses (regardless of ARMING_CHECK) while the mode is STUNT, PATTERN, AUTOTUNE,
 // MOTOR_TUNE or MOTOR_DETECT, or an ATUNE/USER_5 autotune is pending: arming there would
-// itself start a scripted manoeuvre. Takes mtx_control and mtx_sensors (not nested).
+// itself start a scripted manoeuvre. Takes state mutexes independently.
 bool canArm(const char** reason = nullptr);
 
 }  // namespace arming

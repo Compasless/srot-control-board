@@ -2,9 +2,9 @@
 
 See the [companion communications reference](COMPANION_COMMS.md).
 
-Hengla reports behaviour revision 18. The paired Mongla `move_arc` entry point in
-`mongla_ws` PR #619 requires that revision, including the signed ARC selector fix.
-Its firmware mirror and source pin advance with this integration.
+Hengla reports behaviour revision 19. Signed ARC support begins at revision 16,
+which remains the minimum for Mongla PR #619's `move_arc` entry point.
+The firmware mirror and source pin advance with this integration.
 
 The paired Mongla battery-health consumer receives `BAT_COMP`, the filtered pack
 fraction used by allocation. Missing or non-finite voltage retains a valid fraction
@@ -129,3 +129,46 @@ and supports the earlier electronics summary for identified legacy firmware.
 The LoRa bridge emits explicit pack IDs before its propulsion summary, with
 unknown sentinels when a pack is unavailable. LoRa packet fields retain their
 existing units and layout. Update the bridge and desktop together.
+
+## Pico recovery in revision 19
+
+Normal arming requires a fresh compatible Pico protocol-2 identity and telemetry.
+The active frame's expected ESCs must be present with bidirectional DShot enabled.
+Known stall and neutral-startup status refuse arming. ARMING_CHECK=0 permits
+missing ESC presence and unknown Hall state for explicit bench work. It retains
+the Pico identity/link, startup, known-stall and known-power-cut checks.
+
+The operator selected SURFACE recovery after a Pico loss or reboot. The output
+task stops the previous command and publishes a recovery sequence. The control
+loop fails active moves, aborts motor routines and selects latched failsafe
+SURFACE after the safety-monitor gate. A matching acknowledgement accompanies a
+newly computed SURFACE output. Fresh compatible identity/link, valid output
+permission and 400 ms of neutral output precede demand resumption. The Pico
+independently enforces its continuous neutral qualification at actual outputs,
+including disarmed time. A Pico output gap of 50 ms restarts qualification and
+requests recovery while armed. Startup status prevents early arming and timed moves.
+
+Kill inhibition and safety disarm retain precedence. Restored Pico communication
+can restart SURFACE propulsion under this policy. It cannot resume the displaced
+AUTO move. Allocation authority is zero while recovery is pending, preventing
+integrator growth against withheld output. SYS_STATUS motor-output health and
+critical notices expose the path state. Deploy the paired Hengla/Pico artifacts
+and update Mongla's protocol mirror. Installed fault/recovery tests remain pending.
+
+## Companion-optional control in revision 19
+
+Bondor alone supports MANUAL, STABILIZE, ACRO, DEPTH_HOLD and motor testing.
+A companion heartbeat observed earlier in the same boot no longer forces these
+modes into SURFACE once that companion disappears. The separate companion-loss
+check applies to AUTO and pilot modes whose last admitted MANUAL_CONTROL owner
+matches FS_GCS_SYSID/FS_GCS_COMPID. Active motor tests and motor calibration do
+not depend on a companion heartbeat. The ordinary five-second GCS-loss check,
+physical kill, battery, leak and safety-monitor checks retain their behavior.
+An arm/disarm transition clears the prior pilot owner and stick demand. A new
+pilot sample establishes ownership. An already latched SURFACE still requires
+disarm before changing modes. Normal Bondor-only use retains the default
+companion identity and requires no persisted wildcard setting.
+
+The observed Bondor session on December 9 logged repeated companion-lost
+SURFACE entries immediately after arming. A separate Thruster 3 stall was also
+visible and remains an installed output/RPM qualification item.

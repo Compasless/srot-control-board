@@ -6,6 +6,8 @@
 #include "state_types.h"
 #include "comms/params.h"
 #include "config.h"          // ESPNOW_STALE_MS — thruster-voltage freshness
+#include "control/frames.h"
+#include "control/mixer.h"
 
 namespace arming {
 
@@ -44,6 +46,39 @@ bool canArm(const char** reason) {
         if (why) { if (reason) *reason = why; return false; }
     }
 
+#if THRUSTER_BACKEND == THRUSTER_PICO
+    uint8_t esc_present = 0, esc_fault = 0, esc_starting = 0;
+    {
+        StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(5));
+        if (!lk.ok()) { if (reason) *reason = "thruster state busy"; return false; }
+        const auto& thrusters = g_state.thrusters;
+        if (!thrusters.link_ok || !thrusters.pico_tlm_stamp_ms ||
+            millis() - thrusters.pico_tlm_stamp_ms >= PICO_LINK_TIMEOUT_MS) {
+            if (reason) *reason = "thruster link down";
+            return false;
+        }
+        if (!thrusters.pico_identity_stamp_ms ||
+            millis() - thrusters.pico_identity_stamp_ms >= TL_ID_TIMEOUT_MS ||
+            thrusters.pico_identity.schema != TL_ID_SCHEMA ||
+            thrusters.pico_identity.protocol_rev != TL_PROTOCOL_REV) {
+            if (reason) *reason = "Pico firmware update needed";
+            return false;
+        }
+        esc_present = thrusters.esc_present;
+        esc_fault = thrusters.esc_fault;
+        for (int i = 0; i < NUM_THRUSTERS; ++i)
+            if (thrusters.esc_status[i] & TL_ST_STARTING) esc_starting |= 1u << i;
+    }
+#endif
+
+#if THRUSTER_BACKEND == THRUSTER_PICO
+    const auto* frame = frames::get(mixer::activeFrameClass());
+    const int count = frame ? frame->n : NUM_THRUSTERS;
+    const uint8_t expected = (uint8_t)((1u << count) - 1u);
+    if (esc_starting & expected) { if (reason) *reason = "ESC neutral startup"; return false; }
+    if (esc_fault & expected) { if (reason) *reason = "thruster stall fault"; return false; }
+#endif
+
     bool imu_ok = false, leak = false, aux_fresh = false, power_cut = false;
     float thr_v = 0.0f;
     {
@@ -68,8 +103,14 @@ bool canArm(const char** reason) {
         if (reason) *reason = "thruster power state unknown";
         return false;
     }
-    // ARMING_CHECK == 0 is the explicit bench override for an unavailable ESP-NOW source.
+    // The bench override permits unknown power and missing ESC presence.
     if (g_params.arming_check < 0.5f) return true;
+#if THRUSTER_BACKEND == THRUSTER_PICO
+    if (g_params.dshot_bidir >= 0.5f && (esc_present & expected) != expected) {
+        if (reason) *reason = "expected ESC absent";
+        return false;
+    }
+#endif
     if (!imu_ok) { if (reason) *reason = "IMU not healthy"; return false; }
 
     // Refuse to arm into an active leak. The leak failsafe would catch it a moment later and
@@ -96,7 +137,8 @@ bool canArm(const char** reason) {
     bool cal_active = false;
     {
         StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(5));
-        if (lk.ok()) cal_active = (g_state.cal.routine != CalRoutine::NONE);
+        if (!lk.ok()) { if (reason) *reason = "calibration state busy"; return false; }
+        cal_active = (g_state.cal.routine != CalRoutine::NONE);
     }
     if (cal_active) { if (reason) *reason = "calibrating"; return false; }
 

@@ -139,7 +139,7 @@ static float       s_md_peak[3] = {0, 0, 0};
 // Set when ANY thruster's detect was inconclusive, so the routine reports FAIL and is
 // therefore never persisted (finish() only flags persist_pending on SUCCESS).
 static bool        s_md_inconclusive = false;
-static bool        s_md_abort_requested = false;
+static bool        s_motor_abort_requested = false;
 static bool        s_clear_override_pending = false;
 static CalFailure  s_sensor_failure = CalFailure::NONE;
 
@@ -153,7 +153,7 @@ static bool beginRoutine(CalRoutine r, uint32_t now) {
         report.start_pending = true;
         report.result = CalResult::NONE;
         report.valid_mask = 0;
-        s_md_abort_requested = false;
+        s_motor_abort_requested = false;
     } else {
         auto& report = g_state.cal.sensor_report;
         if (report.start_pending || report.terminal_pending) return false;
@@ -166,6 +166,7 @@ static bool beginRoutine(CalRoutine r, uint32_t now) {
     const auto* frame = frames::get(mixer::activeFrameClass());
     s_motor_count = frame ? frame->n : NUM_THRUSTERS;
     s_active = r; s_start = now; s_count = 0;
+    s_motor_abort_requested = false;
     s_sensor_failure = CalFailure::NONE;
     s_ax = s_ay = s_az = 0;
     for (int i = 0; i < 3; ++i) { s_min[i] = 1e9f; s_max[i] = -1e9f; }
@@ -212,7 +213,7 @@ static void finish(CalResult result, Apply apply) {
                 report.result = result;
                 report.terminal_pending = true;
                 for (int i=0; i<NUM_THRUSTERS; ++i) report.motor_dir[i] = g_state.cal.motor_dir[i];
-                s_md_abort_requested = false;
+                s_motor_abort_requested = false;
             } else {
                 auto& report = g_state.cal.sensor_report;
                 report.result = result;
@@ -247,6 +248,7 @@ static void failSensorCalibration(CalFailure reason) {
 static bool driveTestMotor(int8_t motor, float thr, uint32_t dur_ms) {
     StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
     if (!lk.ok()) return false;
+    if (g_state.thrusters.pico_recovery_pending) return false;
     g_state.thrusters.test_override = true;
     g_state.thrusters.test_motor = motor;
     g_state.thrusters.test_throttle = thr;
@@ -268,7 +270,7 @@ static void clearCancelledOverride() {
 
 static void failOutputCalibration() {
     s_clear_override_pending = true;
-    mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "Calibration failed: output state busy");
+    mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "Calibration failed: output unavailable");
     failSensorCalibration(CalFailure::OUTPUT_BUSY);
 }
 
@@ -277,7 +279,7 @@ void cancelMotorDetect() {
     // succeed while this separate thruster lock is busy on the mode edge.
     s_clear_override_pending = true;
     if (s_active == CalRoutine::MOTOR_DETECT) {
-        s_md_abort_requested = true;
+        s_motor_abort_requested = true;
         finish(CalResult::ABORT);
     } else {
         StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
@@ -286,6 +288,18 @@ void cancelMotorDetect() {
     }
     // Separate scope/lock from calibration state; never hold two state mutexes.
     clearCancelledOverride();
+}
+
+void cancelMotorTests() {
+    if (s_active == CalRoutine::MOTOR_TEST) {
+        s_motor_abort_requested = true;
+        s_sensor_failure = CalFailure::CANCELLED;
+        finish(CalResult::ABORT);
+    }
+    cancelMotorDetect();
+    StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
+    if (lk.ok() && g_state.cal.routine == CalRoutine::MOTOR_TEST)
+        g_state.cal.routine = CalRoutine::NONE;
 }
 
 void update(float roll, float pitch, float yaw,
@@ -307,9 +321,9 @@ void update(float roll, float pitch, float yaw,
         step = g_state.cal.step;
     }
 
-    if (s_active == CalRoutine::MOTOR_DETECT &&
-        (s_md_abort_requested || req != CalRoutine::MOTOR_DETECT)) {
-        cancelMotorDetect();
+    if ((s_active == CalRoutine::MOTOR_DETECT || s_active == CalRoutine::MOTOR_TEST) &&
+        (s_motor_abort_requested || req != s_active)) {
+        cancelMotorTests();
         return;
     }
     if (s_active != CalRoutine::NONE && req != s_active) {

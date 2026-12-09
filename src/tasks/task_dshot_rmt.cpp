@@ -25,6 +25,8 @@ static constexpr TickType_t AUTHORITY_LOCK_WAIT_TICKS = 2;
   #include "comms/ui_log.h"
   #include "comms/params.h"          // g_params.rpm_* for the config push
   #include "control/thrust_trim.h"   // slow RPM-based thrust normalisation
+  #include "control/thruster_recovery.h"
+  #include "control/mixer.h"
   #include "comms/mav_stream.h"      // queueStatusText — stall reports
   #include "comms/mavlink_bridge.h"  // MAV_SEVERITY_*
 #else
@@ -59,9 +61,14 @@ void Task_DShot_RMT(void* pv) {
     bool prev_link = false;   // Pico link edge, for the gap-reason diagnostic
     uint32_t last_cycle_ms = 0;   // to catch a flight-core (Core 1) stall of THIS task
     uint32_t last_stall_ms = 0;   // when this task last stalled (to attribute a flap)
-    uint32_t prev_uptime   = 0;   // last Pico uptime (detect a Pico reboot = jumps backward)
+    uint32_t previous_reset_seq = 0;
     uint32_t reboot_cnt    = 0;
     uint32_t cfg_last_ms   = 0;   // periodic RPM-config push (survives a Pico reset)
+#if THRUSTER_BACKEND == THRUSTER_PICO
+    ThrusterRecovery recovery;
+    uint32_t recovery_ack = 0;
+    bool pico_starting = true;
+#endif
 
     for (;;) {
         if (++stk_cnt >= TASK_DSHOT_HZ) { stk_cnt = 0; g_stack_hw[5] = uxTaskGetStackHighWaterMark(nullptr); }
@@ -84,6 +91,9 @@ void Task_DShot_RMT(void* pv) {
                 testing = g_state.thrusters.test_override;
                 output_valid = g_state.thrusters.output_valid;
                 output_stamp_ms = g_state.thrusters.output_stamp_ms;
+#if THRUSTER_BACKEND == THRUSTER_PICO
+                recovery_ack = g_state.thrusters.pico_recovery_ack;
+#endif
             }
         }
 
@@ -122,47 +132,37 @@ void Task_DShot_RMT(void* pv) {
         if (beep_frames > 0 && !armed) { beep = true; beep_frames--; }
         else if (armed) beep_frames = 0;
 
-        // Closed-loop RPM unless disabled or a motor test is running (test = raw DShot for
-        // predictable bench behaviour).
-        //
-        // Gated on the RUNTIME param, not the compile-time THR_RPM_CLOSED_LOOP. The cfg
-        // frame below already pushes g_params.rpm_loop to the Pico as its loop enable, so
-        // using a different switch here meant RPM_LOOP=1 told the Pico to close the loop
-        // while this side kept sending raw DShot frames tagged raw — one feature with two
-        // disagreeing switches, and the runtime one silently did nothing. Open vs closed
-        // loop is the operator's call, so it lives in the param.
-        bool rpm_mode = (g_params.rpm_loop >= 0.5f) && !testing && !g_mtune_active;
-        int16_t tgt[NUM_THRUSTERS] = {0};   // target rpm (rpm_mode) — kept for the stall message
-        if (rpm_mode) {   // always send (cached command on a lock miss) — never starve the link
-            // Scale by the RPM_MAX *param*, not the THR_MAX_RPM #define: the Pico
-            // normalises its loop error by the same value (g_rpm_max, pushed in the cfg
-            // frame), so two sources of truth could silently disagree. Using the param
-            // also lets it be matched to the thruster/battery from Bondor without a
-            // rebuild (a T200 tops out ~3600 rpm at 16 V, not the old 4000).
-            float rpm_full = g_params.rpm_max > 1.0f ? g_params.rpm_max : (float)THR_MAX_RPM;
-            for (int i = 0; i < NUM_THRUSTERS; ++i) {
-                float r = nrm[i] * rpm_full;
-                tgt[i] = (int16_t)constrain(r, -32000.0f, 32000.0f);
-            }
-            thruster_link::send(tgt, armed, output_fault, true, beep);
-        } else {
-            thruster_link::send(out, armed, output_fault, false, beep);
-        }
         // Drain the Pico's telemetry reply and publish RPM/status back to state.
         int16_t rpm[NUM_THRUSTERS];
         uint8_t st[NUM_THRUSTERS];
         uint8_t fault = 0;
         bool fresh = thruster_link::poll(rpm, st, fault);
+        if (fresh) {
+            pico_starting = false;
+            for (int i = 0; i < NUM_THRUSTERS; ++i)
+                pico_starting = pico_starting || (st[i] & TL_ST_STARTING);
+        }
         // Pico-reset detector: its uptime jumping backward = it rebooted. Catches a reset even
         // when the Pico recovers fast enough that the link never drops. Definitive answer.
+        bool pico_reboot = false;
         if (fresh) {
-            uint32_t up = thruster_link::picoUptime();
-            if (prev_uptime > 3000 && up + 500 < prev_uptime) {
-                char b[32]; snprintf(b, sizeof(b), "PICO REBOOT#%lu", (unsigned long)++reboot_cnt);
+            const uint32_t reset_seq = thruster_link::picoResetSequence();
+            pico_reboot = reset_seq != previous_reset_seq;
+            if (pico_reboot) {
+                reboot_cnt = reset_seq;
+                char b[32]; snprintf(b, sizeof(b), "PICO REBOOT#%lu", (unsigned long)reboot_cnt);
                 ui_log::set(b);
+                mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL, b);
             }
-            prev_uptime = up;
+            previous_reset_seq = reset_seq;
         }
+        tl_identity_t identity{};
+        uint32_t identity_stamp = 0;
+        const bool qualified_link = thruster_link::linkOk() &&
+            thruster_link::buildIdentity(identity, identity_stamp) &&
+            identity.protocol_rev == TL_PROTOCOL_REV;
+        const auto recovery_output = recovery.update(demand_armed, armed, qualified_link,
+            pico_reboot, recovery_ack, millis(), !pico_starting);
         {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
             if (lk.ok()) {
@@ -187,7 +187,42 @@ void Task_DShot_RMT(void* pv) {
                                           g_state.thrusters.rpm_evidence_stamp_us,
                                           g_state.thrusters.rpm_evidence_epoch);
                 g_state.thrusters.link_ok = thruster_link::linkOk();
+                g_state.thrusters.pico_recovery_pending = recovery.pending();
+                g_state.thrusters.pico_recovery_seq = recovery.sequence();
             }
+        }
+        bool pico_armed = armed;
+        if (recovery_output != ThrusterRecovery::Output::DEMAND) {
+            pico_armed = armed && recovery_output == ThrusterRecovery::Output::NEUTRAL;
+            const int16_t neutral = pico_armed ? mixer::dutyToDshot(0.0f) : DSHOT_DISARMED;
+            for (int i = 0; i < NUM_THRUSTERS; ++i) { out[i] = neutral; nrm[i] = 0.0f; }
+            testing = false;
+        }
+        // Closed-loop RPM unless disabled or a motor test is running (test = raw DShot for
+        // predictable bench behaviour).
+        //
+        // Gated on the RUNTIME param, not the compile-time THR_RPM_CLOSED_LOOP. The cfg
+        // frame below already pushes g_params.rpm_loop to the Pico as its loop enable, so
+        // using a different switch here meant RPM_LOOP=1 told the Pico to close the loop
+        // while this side kept sending raw DShot frames tagged raw — one feature with two
+        // disagreeing switches, and the runtime one silently did nothing. Open vs closed
+        // loop is the operator's call, so it lives in the param.
+        bool rpm_mode = recovery_output == ThrusterRecovery::Output::DEMAND && (g_params.rpm_loop >= 0.5f) && !testing && !g_mtune_active;
+        int16_t tgt[NUM_THRUSTERS] = {0};   // target rpm (rpm_mode) — kept for the stall message
+        if (rpm_mode) {   // always send (cached command on a lock miss) — never starve the link
+            // Scale by the RPM_MAX *param*, not the THR_MAX_RPM #define: the Pico
+            // normalises its loop error by the same value (g_rpm_max, pushed in the cfg
+            // frame), so two sources of truth could silently disagree. Using the param
+            // also lets it be matched to the thruster/battery from Bondor without a
+            // rebuild (a T200 tops out ~3600 rpm at 16 V, not the old 4000).
+            float rpm_full = g_params.rpm_max > 1.0f ? g_params.rpm_max : (float)THR_MAX_RPM;
+            for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                float r = nrm[i] * rpm_full;
+                tgt[i] = (int16_t)constrain(r, -32000.0f, 32000.0f);
+            }
+            thruster_link::send(tgt, pico_armed, output_fault, true, beep);
+        } else {
+            thruster_link::send(out, pico_armed, output_fault, false, beep);
         }
         // Announce a stalled thruster HERE rather than in mav_stream: this is the only
         // place the commanded value and the measured rpm are in scope on the same cycle,
@@ -270,6 +305,7 @@ void Task_DShot_RMT(void* pv) {
                             : thruster_link::bytesRecent() ? "LINK-NOISE" : "PICO-SILENT";
             char b[32]; snprintf(b, sizeof(b), "Flap#%lu %s", (unsigned long)thruster_link::flapCount(), why);
             ui_log::set(b);
+            mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL, b);
         }
         prev_link = link_now;
 #else

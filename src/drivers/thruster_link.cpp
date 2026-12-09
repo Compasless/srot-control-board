@@ -16,6 +16,7 @@ static uint32_t        s_crc_errs     = 0;   // CRC failures (bytes arriving but
 static uint16_t        s_rx_idx       = 0;   // RX framing state (file scope so resyncRx can reset)
 static uint32_t        s_flap_count   = 0;   // link-drop events (diagnostic)
 static uint32_t        s_pico_uptime  = 0;   // last Pico uptime_ms from telemetry
+static uint32_t        s_pico_reset_seq = 0;
 static tl_identity_t   s_identity{};
 static uint32_t        s_identity_stamp_ms = 0;
 static tl_rpm_evidence_t s_rpm_evidence{};
@@ -137,7 +138,8 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
                     if (t.status[i] & TL_ST_RPM_VALID) rpm_updated |= 1u << i;
                 }
                 fault = t.fault_mask;
-                if ((int32_t)(t.uptime_ms - s_pico_uptime) < 0) {
+                if (s_last_tlm_ms && (int32_t)(t.uptime_ms - s_pico_uptime) < 0) {
+                    if (++s_pico_reset_seq == 0) ++s_pico_reset_seq;
                     s_identity_stamp_ms = 0;
                     invalidateRpmEvidence();
                     s_rpm_evidence.boot_us = 0;
@@ -184,5 +186,6 @@ void resyncRx() { while (s_uart.available()) s_uart.read(); s_rx_idx = 0; invali
 
 uint32_t flapCount() { return ++s_flap_count; }   // call once per drop; returns new count
 uint32_t picoUptime() { return s_pico_uptime; }   // last Pico uptime_ms reported
+uint32_t picoResetSequence() { return s_pico_reset_seq; }
 
 }  // namespace thruster_link

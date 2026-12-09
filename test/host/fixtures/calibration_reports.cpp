@@ -295,5 +295,23 @@ int main() {
     assert(g_state.cal.sensor_report.result==CalResult::FAIL);
     assert(g_state.cal.sensor_report.reason==CalFailure::OUTPUT_BUSY);
     assert(!g_state.thrusters.test_override && !g_state.cal.persist_pending);
+    updateCalReports(host_millis);
+    g_state.cal.routine = CalRoutine::MOTOR_TEST;
+    step();
+    assert(g_state.thrusters.test_override);
+    g_state.mtx_cal->fail_next = 1;
+    calibration::cancelMotorTests();
+    assert(!g_state.thrusters.test_override);
+    step();
+    assert(g_state.cal.routine == CalRoutine::NONE);
+    assert(g_state.cal.sensor_report.result == CalResult::ABORT);
+    assert(g_state.cal.sensor_report.reason == CalFailure::CANCELLED);
+    assert(!g_state.cal.persist_pending);
+    updateCalReports(host_millis);
+    g_state.thrusters.pico_recovery_pending = true;
+    g_state.cal.routine = CalRoutine::MOTOR_TEST;
+    step();
+    assert(g_state.cal.sensor_report.result == CalResult::FAIL);
+    assert(!g_state.thrusters.test_override && !g_state.cal.persist_pending);
     puts("motor detect: sticky start/ABORT, TX backpressure, success/partial FAIL, mask and uint32 wrap");
 }

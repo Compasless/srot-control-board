@@ -10,6 +10,7 @@ SystemState g_state;
 static int64_t esp_timer_get_time() { return (int64_t)host_millis*1000; }
 namespace thruster_link {
 static uint32_t s_last_byte_ms=0, s_last_tlm_ms=0, s_crc_errs=0, s_pico_uptime=0;
+static uint32_t s_pico_reset_seq = 0;
 static uint8_t s_rx_idx=0;
 static tl_identity_t s_identity{};
 static uint32_t s_identity_stamp_ms = 0;
@@ -249,5 +250,15 @@ int main() {
     next.schema = 99; next.boot_us += 1000;
     push_evidence(next);
     assert(!thruster_link::rpmEvidence(evidence,receipt,epoch));
-    puts("RPM freshness: burst updates, held data, unknown-direction learning gates and CRC rejection PASS");
+    held.uptime_ms = 100;
+    receive(held); assert(thruster_link::poll(rpm, st, fault));
+    const uint32_t reset_before = thruster_link::s_pico_reset_seq;
+    held.uptime_ms = 99; // a reboot within the first second is still a reboot
+    receive(held); assert(thruster_link::poll(rpm, st, fault));
+    assert(thruster_link::s_pico_reset_seq == reset_before + 1);
+    thruster_link::s_pico_uptime = UINT32_MAX - 10;
+    held.uptime_ms = 10;
+    receive(held); assert(thruster_link::poll(rpm, st, fault));
+    assert(thruster_link::s_pico_reset_seq == reset_before + 1);
+    puts("RPM freshness: burst updates, held data, direction gates, CRC refusal, early reboot and uptime rollover PASS");
 }

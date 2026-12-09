@@ -5,8 +5,11 @@
 #include "state_types.h"
 #include "comms/params.h"
 #include "comms/mavlink_bridge.h"
+#include "control/frames.h"
 SystemState g_state;
 Params g_params{};
+static int active_frame = frames::CLASS_LEGACY_VECTORED8;
+namespace mixer { int activeFrameClass() { return active_frame; } }
 static std::vector<mavlink_message_t> sent;
 static bool accept_tx = true;
 static constexpr uint32_t ESP_APP_DESC_MAGIC_WORD = 0xABCD5432;
@@ -65,6 +68,44 @@ int main() {
     mavlink_sys_status_t link_health;
     mavlink_msg_sys_status_decode(&sent.back(), &link_health);
     assert(link_health.drop_rate_comm==1250 && link_health.errors_comm==7);
+    const uint32_t motors = MAV_SYS_STATUS_SENSOR_MOTOR_OUTPUTS;
+    assert((link_health.onboard_control_sensors_present & motors) != 0);
+    assert((link_health.onboard_control_sensors_health & motors) == 0);
+    g_state.thrusters.link_ok = true;
+    g_state.thrusters.pico_tlm_stamp_ms = host_millis;
+    g_state.thrusters.pico_identity_stamp_ms = host_millis;
+    g_state.thrusters.pico_identity.schema = TL_ID_SCHEMA;
+    g_state.thrusters.pico_identity.protocol_rev = TL_PROTOCOL_REV;
+    g_state.thrusters.esc_present = 0x7F;
+    active_frame = frames::CLASS_MONGLA7;
+    g_params.dshot_bidir = 1;
+    auto motor_health = [&]() {
+        assert(command(MAVLINK_MSG_ID_SYS_STATUS) == MAV_RESULT_ACCEPTED);
+        mavlink_msg_sys_status_decode(&sent.back(), &link_health);
+        return (link_health.onboard_control_sensors_health & motors) != 0;
+    };
+    assert(motor_health());
+    g_state.thrusters.esc_status[0] = TL_ST_STARTING;
+    assert(!motor_health());
+    g_state.thrusters.esc_status[0] = 0;
+    assert(motor_health());
+    g_state.thrusters.esc_present = 0x3F;
+    assert(!motor_health());
+    g_state.thrusters.esc_present = 0x7F;
+    g_state.thrusters.esc_fault = 0x80;
+    assert(motor_health());
+    g_state.thrusters.esc_fault = 1;
+    assert(!motor_health());
+    g_state.thrusters.esc_fault = 0;
+    g_state.thrusters.pico_tlm_stamp_ms = host_millis - PICO_LINK_TIMEOUT_MS;
+    assert(!motor_health());
+    g_state.mtx_thrusters->fail_next = 1;
+    assert(!motor_health());
+    g_state.thrusters.pico_tlm_stamp_ms = host_millis;
+    assert(motor_health());
+    g_state.thrusters.esc_present = 0;
+    g_params.dshot_bidir = 0;
+    assert(motor_health());
     g_state.sensors.pm1_present = g_state.sensors.pm2_present = true;
     g_state.sensors.pm1_voltage = 12;
     g_state.sensors.pm2_voltage = 16;

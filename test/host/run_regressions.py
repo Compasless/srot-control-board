@@ -33,7 +33,11 @@ cases = {
     'rpm_direction': [],
     'velocity_receiver': [],
     'pico_usb': [],
+    'pico_health': [],
+    'companion_link': [],
+    'thruster_recovery': ['control/mixer.cpp', 'control/thrust_trim.cpp'],
     'arming': ['control/arming.cpp'],
+    'arming_rmt': ['control/arming.cpp'],
     'stunt': ['control/stunt.cpp', 'control/attitude_control.cpp'],
     'manoeuvre': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
@@ -78,6 +82,37 @@ for name, modules in cases.items():
             source = (root/'src/tasks/task_sensor_read.cpp').read_text()
             start = source.index('        if (baro_new) {')
             (Path(d)/'baro_zero.inc').write_text(source[start:source.index('        // --- Battery / discrete', start)])
+        if name == 'companion_link':
+            source = (root/'src/comms/mav_commands.cpp').read_text()
+            start = source.index('static std::atomic<uint32_t> s_gcs_last_ms')
+            (Path(d)/'companion_link.inc').write_text(source[start:source.index('static uint32_t s_received_ms', start)])
+        if name == 'pico_health':
+            source = (root/'src/tasks/task_dshot_rmt.cpp').read_text()
+            start = source.index('        bool pico_reboot = false;')
+            (Path(d)/'pico_reset_notice.inc').write_text(source[start:source.index('        tl_identity_t identity', start)])
+            start = source.index('        bool link_now = thruster_link::linkOk();')
+            end = source.index('        prev_link = link_now;', start) + len('        prev_link = link_now;')
+            (Path(d)/'pico_link_notice.inc').write_text(source[start:end])
+        if name == 'thruster_recovery':
+            source = (root/'src/pico/main.cpp').read_text()
+            start = source.index('    static ThrusterStartupNeutral startup_neutral;')
+            (Path(d)/'pico_startup.inc').write_text(source[start:source.index('    int16_t rpm[TL_NUM_THRUSTERS];', start)])
+            start = source.index('    // ---- decide the raw DShot 3D value per channel')
+            (Path(d)/'pico_startup_outputs.inc').write_text(source[start:source.index('    // ---- output + telemetry', start)])
+            source = (root/'src/tasks/task_dshot_rmt.cpp').read_text()
+            start = source.index('        bool pico_armed = armed;')
+            (Path(d)/'recovery_neutral.inc').write_text(source[start:source.index('        // Closed-loop RPM', start)])
+            source = (root/'src/tasks/task_control_loop.cpp').read_text()
+            (Path(d)/'recovery_input.inc').write_text(source[source.index('struct LoopIn {'):source.index('static void readInputs')])
+            start = source.index('#if THRUSTER_BACKEND == THRUSTER_PICO\n        if (in.armed && in.pico_recovery_pending)')
+            assert start > source.index('bool safe = safety_monitor::ok(')
+            (Path(d)/'recovery_surface.inc').write_text(source[start:source.index('#endif', start)])
+            # Complete the preprocessor guard inside the extracted production block.
+            with (Path(d)/'recovery_surface.inc').open('a') as stream:
+                stream.write('#endif\n')
+            start = source.index('                g_state.thrusters.pico_recovery_ack =')
+            end = source.index(';', start) + 1
+            (Path(d)/'recovery_publish_ack.inc').write_text(source[start:end])
         if name=='manual_control':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static uint16_t s_prev_buttons')
@@ -342,6 +377,9 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
+        if name == 'arming_rmt':
+            cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
+            cmd.insert(1, '-DTHRUSTER_BACKEND=0')
         if name in ('imu_freshness', 'message_requests_fused'):
             cmd.insert(1, '-DSROT_FUSED_DISTANCE=1')
         if name == 'message_requests_fused':

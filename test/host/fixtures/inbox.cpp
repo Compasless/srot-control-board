@@ -140,7 +140,19 @@ int main() {
     g_state.mtx_control->fail_next = 1;
     assert(mav_commands::dispatchArmingCommand(false) == MAV_RESULT_TEMPORARILY_REJECTED);
     assert(g_state.control.armed && mav_stream::heartbeats == 0);
+    g_state.control.pilot_source_valid = true;
+    g_state.control.sp_stamp_ms = host_millis;
+    g_state.control.sp_forward = .4f;
     assert(mav_commands::dispatchArmingCommand(false) == MAV_RESULT_ACCEPTED);
-    assert(!g_state.control.armed && mav_stream::heartbeats == 1);
+    assert(!g_state.control.pilot_source_valid && !g_state.control.sp_stamp_ms &&
+           g_state.control.sp_forward == 0);
+    g_state.control.pilot_source_valid = true;
+    g_state.control.sp_stamp_ms = host_millis;
+    g_state.control.sp_throttle = .4f;
+    assert(mav_commands::dispatchArmingCommand(true) == MAV_RESULT_ACCEPTED);
+    assert(!g_state.control.pilot_source_valid && !g_state.control.sp_stamp_ms &&
+           g_state.control.sp_throttle == 0);
+    assert(mav_commands::dispatchArmingCommand(false) == MAV_RESULT_ACCEPTED);
+    assert(!g_state.control.armed && mav_stream::heartbeats == 3);
     puts("inbox: bounded drain, freshness, DISARM priority and truthful lock-miss result");
 }

@@ -28,6 +28,7 @@
 #include "pico/mutex.h"
 #include "pico/time.h"
 #include "thruster_link_proto.h"
+#include "thruster_startup.h"
 #include "rpm_config_validation.h"
 
 // ---- board config (edit to match your wiring / motors) ----------------------
@@ -302,7 +303,6 @@ void loop() {
     bool estop    = (digitalRead(PIN_ESTOP) == HIGH) || (flags & TL_FLAG_ESTOP);
     bool armed    = (flags & TL_FLAG_ARMED) && link_ok && !estop;
     bool rpm_mode = (flags & TL_FLAG_MODE_RPM);
-
     // Latch a beacon-beep request (rising edge, disarmed only) into a short window.
     bool beep_flag = (flags & TL_FLAG_BEEP);
     if (beep_flag && !s_beep_prev && !armed) s_beep_end_ms = now + 140;
@@ -312,6 +312,19 @@ void loop() {
     // Apply a DSHOT_BIDIR mode switch only while DISARMED (recreates the PIO drivers —
     // never mid-flight). The user picks the mode in Bondor; it arrives via the cfg frame.
     if (!armed && (bool)s_desired_bidir != s_bidir) initDrivers((bool)s_desired_bidir);
+
+    static ThrusterStartupNeutral startup_neutral;
+    static bool previously_armed = false, output_seen = false;
+    static uint32_t last_output_ms = 0;
+    const uint32_t neutral_now = millis();
+    if ((previously_armed && !armed) ||
+        (output_seen && neutral_now - last_output_ms >= TL_OUTPUT_GAP_MS))
+        startup_neutral.ready(false, neutral_now);
+    const bool startup_ready = startup_neutral.ready(!beeping, neutral_now);
+    const bool starting = armed && !startup_ready;
+    previously_armed = armed;
+    last_output_ms = neutral_now;
+    output_seen = true;
 
     int16_t rpm[TL_NUM_THRUSTERS];
     uint8_t status[TL_NUM_THRUSTERS];
@@ -330,6 +343,8 @@ void loop() {
         int     dir;
         if (!armed) {                                   // disarm/link-loss/estop -> stop
             rawval = 0; dir = 0; s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
+        } else if (starting) {
+            rawval = 1048; dir = 0; s_integ[i] = s_prev_lvl[i] = 0; s_rpm_new[i] = false;
         } else if (rpm_mode) {                          // Stage 2: FF + PI + dynamic idle + slew
             int16_t target = cmd[i];                    // signed target RPM
             bool centred = (fabsf((float)target) < g_rpm_min_target);
@@ -457,6 +472,10 @@ void loop() {
             if (s_esc4[g]) s_esc4[g]->sendRaw12Bit(raw12);
         }
         for (int i = 0; i < TL_NUM_THRUSTERS; i++) { rpm[i] = 0; status[i] = TL_ST_DIR_TRACKED; s_nospin_ms[i] = 0; }
+    }
+
+    if (!startup_ready) {
+        for (int i = 0; i < TL_NUM_THRUSTERS; ++i) status[i] |= TL_ST_STARTING;
     }
 
     // Publish telemetry for core1 to send.

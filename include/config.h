@@ -874,7 +874,10 @@
 // Positive Ki changes retain effort. Existing tuning requires wet requalification.
 // Rev 18 identifies the propulsion pack in SYS_STATUS and battery functions.
 // Both Bar30 profiles now advance conversions/recovery across sensor ticks.
-#define SROT_FW_BEHAVIOUR_REV   18
+// Rev 19 qualifies the Pico path at arm time and recovers Pico faults through
+// acknowledged SURFACE demand and neutral output. Requires paired Pico protocol 2.
+// Companion loss applies to AUTO/companion-owned sticks. Bondor manual is independent.
+#define SROT_FW_BEHAVIOUR_REV   19
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

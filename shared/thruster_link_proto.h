@@ -29,7 +29,9 @@
 #define TL_MAGIC_RPM_1     0x59
 #define TL_RPM_SCHEMA      1
 #define TL_ID_SCHEMA       1
-#define TL_PROTOCOL_REV    1
+#define TL_PROTOCOL_REV    2
+#define TL_NEUTRAL_START_MS 400u // Continuous neutral, including disarmed output.
+#define TL_OUTPUT_GAP_MS     50u // An interrupted Pico output cadence restarts qualification.
 #define TL_ID_TIMEOUT_MS   2500u
 
 // Command flags
@@ -46,6 +48,7 @@
 #define TL_ST_DIR_KNOWN    0x04   // direction inferred from low-speed receipt + applied command
 #define TL_ST_REVERSING    0x08   // command direction changed; awaiting low-speed evidence
 #define TL_ST_DIR_TRACKED  0x10   // sender implements explicit direction validity
+#define TL_ST_STARTING     0x20   // protocol 2: continuous neutral interval still pending
 #define TL_ST_WARNING      0x40
 #define TL_ST_ALERT        0x80
 

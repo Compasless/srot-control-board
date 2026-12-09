@@ -24,7 +24,10 @@ and may not compile against an older API.
 | rpm_freshness | Actual UART poll and RPM publication blocks. Fresh eRPM flags survive a burst of telemetry, held values retain their sample stamp, and corrupt frames provide no sample. |
 | velocity_receiver | Actual MAVLink camera receiver and publication blocks. Busy locks retain accepted samples, publication retries between reports, bursts coalesce to the latest sample and delayed publication preserves capture-time expiry. |
 | pico_usb | Actual Pico diagnostic block. A full transmit FIFO causes no write, available capacity bounds every chunk, short writes retry and the complete eight-motor line survives backpressure. |
-| arming | Actual firmware pre-arm admission. Fresh Hall power cut refuses with invalid voltage, source expiry and unknown states are distinguished, and mutex, bench and mode checks remain exercised. |
+| companion_link | Actual heartbeat tracking, named identity/wildcards, disabled tracking, seen/lost, delayed receive ordering and clock wrap. |
+| pico_health | Actual reboot and link-loss diagnostics reach queued critical notices with classified causes. |
+| thruster_recovery | Actual SURFACE handoff and Pico output selection. Sequence correlation, lock retry, permission/identity gaps, abort, disarm, neutral readiness, raw/RPM paths and clock wrap. |
+| arming / arming_rmt | Actual firmware pre-arm admission. Fresh Hall power cut refuses with invalid voltage, source expiry and unknown states are distinguished, and mutex, bench and mode checks remain exercised. |
 | stunt | Actual spin controller across all axes and both rate signs. Oscillation and wrong-way motion cannot complete a turn, reversals undo progress, and abort/restart clears accumulated rotation. |
 | rate_feedforward | Actual PID and STABILIZE/ACRO entry points. Feedforward saturation, unwind, allocation starvation, zero-FF compatibility and invalid-input state preservation. |
 | pid_limits | Actual PID and rate/depth entry points. Integral ceilings in output units across Ki values, gain changes, tightened/zero limits, effort transfers and zero-Ki clearing. |

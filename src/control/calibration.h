@@ -35,6 +35,8 @@ bool saveToNVS();
 // Control-loop owner only. Stops a running detect and publishes ABORT; a lock
 // miss is retried by update(), so a one-cycle mode/disarm edge cannot lose it.
 void cancelMotorDetect();
+// Failsafe owner cancels either direction detection or the simple motor sequence.
+void cancelMotorTests();
 
 // Advance the active routine one control step. Reads the freshly published
 // sensor sample (passed in to avoid re-locking). `now` = millis().

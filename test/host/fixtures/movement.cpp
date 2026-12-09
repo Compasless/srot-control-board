@@ -363,5 +363,18 @@ int main() {
         assert(command(params) == MAV_RESULT_IN_PROGRESS);
         assert(control.mv_seq == previous_seq + 1);
     }
+    // A new move displaced before start must not inherit an earlier success.
+    sent.clear();
+    s.mv_seq = 500;
+    s.mv_running_seq = 0;
+    s.mv_displaced_seq = 0;
+    s.mv_done_seq = 28;
+    s.mv_done_outcome = MoveOutcome::REACHED;
+    s.mv_retired_seq = 0;
+    s.mode = (uint8_t)FlightMode::SURFACE;
+    updateMove(s, 10000);
+    sent.clear();
+    updateMove(s, 10501);
+    assert(ack().result == MAV_RESULT_FAILED && ack().result_param2 == SROT_MOVE_DETAIL_NOT_STARTED);
     puts("movement: command bounds, heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries, signed ARC and full relative turns");
 }

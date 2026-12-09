@@ -32,8 +32,9 @@ static void gains() {
 // The flight loop's mix, as task_control_loop.cpp writes it (extracted by the
 // harness): mix, then the delivered fraction back to both controllers.
 static mixer::Authority flightMix(float roll, float pitch, float yaw,
-                                  float thr, float fwd, float lat) {
+                                  float thr, float fwd, float lat, bool recovering = false) {
     float norm[NUM_THRUSTERS];
+    struct { bool pico_recovery_pending; } in {recovering};
 #include "flight_mix.inc"
     for (int m = 0; m < NUM_THRUSTERS; ++m) assert(fabsf(norm[m]) <= 1.0f + 1e-6f);
     return delivered;
@@ -254,6 +255,14 @@ int main() {
         mixer::setBatteryVoltage(13.2f, DT, true);
         assert(mixer::batteryScale() == 0.0f);
     }
+
+    gains();
+    for (int i = 0; i < 1000; ++i) {
+        const float demand = attitude::rateAxis(2, .2f, 0, DT);
+        const auto cut = flightMix(0, 0, demand, 0, 0, 0, true);
+        assert(cut.roll == 0 && cut.pitch == 0 && cut.yaw == 0 && cut.heave == 0);
+    }
+    assert(attitude::rateIntegralOutput(2) < .001f);
 
     printf("authority: unaware integrator %.3f, told %.5f; unwinds while cut; untouched inside limits\n",
            unaware, aware);

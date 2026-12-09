@@ -491,6 +491,17 @@ BATTERY_STATUS IDs when displaying separate packs. The paired ground bridge
 reports both IDs before its propulsion summary and sends unknown pack sentinels
 when unavailable. Its LoRa packet units and layout retain their definitions.
 
+Behaviour revision 19 requires a fresh Pico protocol-2 identity and telemetry
+before arming. Bidirectional operation requires the active frame's ESC mask.
+Known stalls and neutral startup refuse arming. A Pico loss/reboot fails the
+active move and latches SURFACE, as selected by the operator. Recovery waits for
+a sequence-matched newly computed SURFACE demand and a fresh compatible link,
+then holds neutral for 400 ms. The Pico independently qualifies continuous
+neutral at its actual output, including disarmed time. Kill inhibition and
+safety-monitor disarm retain precedence. Protocol-2 TL_ST_STARTING is 0x20.
+Command, telemetry and config packet layouts are unchanged. Deploy the matched
+Hengla/Pico build pair and mirror this baseline in Mongla before wet acceptance.
+
 A tumble / leak / over-angle safety abort disarms and ends the stream.
 
 ```python
@@ -1318,3 +1329,12 @@ and failed motor-calibration completion clears its override before reporting the
 terminal result. Abort retains the independent output-clear retry. Core-1
 calibration lock attempts use a 2 ms budget. Parameter values and tuning units
 retain their current meanings.
+
+### Revision 19 companion-optional manual operation
+
+Bondor-only MANUAL, STABILIZE, ACRO, DEPTH_HOLD and motor tests work with the
+normal companion identity configured. The named companion-loss failsafe applies
+to AUTO and companion-owned pilot control. Arm/disarm transitions clear the old
+pilot owner and stick demand. GCS-loss, physical kill and other safety checks
+remain active. A latched SURFACE requires disarm before mode changes. See
+[JETSON_COMMS.md](JETSON_COMMS.md#companion-optional-control-in-revision-19).

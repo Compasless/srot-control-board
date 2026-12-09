@@ -415,7 +415,8 @@ disarmed only) chirps the ESCs on startup/connect.
 
 Each cycle, unless already surfacing:
 ```
-fs = (LEAK_EN & leak) | (FS_BAT_ENABLE & PM1 < FS_BAT_VOLTAGE) | (FS_GCS_ENABLE & GCS lost)
+fs = enabled leak | sustained low fresh propulsion battery | enabled GCS loss
+   | enabled companion loss during AUTO or companion-owned pilot control
 if fs & armed:  mode ← SURFACE                 # controlled ascent to 0 m
 ```
 **Arming:** `arming::canArm()` enforces pre-arm prerequisites (unless `ARMING_CHECK=0`). A
@@ -425,6 +426,21 @@ controllers, and latches the final output gate until a disarmed state is observe
 operator deliberately re-arms. This inhibit does not change the board's armed authority. **Motor
 test** requires a ≥2 Hz keep-alive and auto-disarms on a >500 ms gap. When disarmed, every
 thruster gets DShot 0 (stopped).
+
+Revision 19 permits Bondor-only manual modes and motor testing after an earlier
+companion session. Arm/disarm clears pilot ownership and old stick demands.
+Pico protocol 2 requires fresh compatible identity and telemetry before arming.
+Normal bidirectional operation requires every active-frame ESC, with no known
+stall or pending neutral startup. The explicit bench override permits absent ESCs.
+
+Pico loss, reboot or interrupted output cadence while armed selects latched
+SURFACE after the safety-monitor gate. Old moves fail and motor routines abort.
+The output task waits for a matching newly computed SURFACE acknowledgement,
+fresh compatible link, normal output permission and 400 ms of neutral output.
+Pico independently qualifies its actual output cadence, including disarmed time.
+A 50 ms interruption restarts that qualification. Recovery neutral bypasses
+MOT_SPIN_ARM. Kill inhibition and safety disarm take precedence. Paired Hengla
+and Pico images are required. Physical recovery testing remains pending.
 
 ---
 

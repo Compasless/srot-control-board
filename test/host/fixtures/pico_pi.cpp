@@ -33,6 +33,7 @@ static uint8_t packet(BidirDshotTelemetryType type, int16_t measurement) {
 }
 
 static float output(int16_t target, bool armed=true, bool rpm_mode=true, bool beeping=false) {
+    const bool starting = false;
     int16_t cmd[8] = {target};
 #include "pico_pi_output.inc"
     assert(rv[0] >= -1 && rv[0] <= 2047);

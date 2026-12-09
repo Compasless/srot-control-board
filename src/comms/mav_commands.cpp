@@ -116,7 +116,7 @@ bool gcsLinkOk() {
 // True when a NAMED companion has been seen and has now gone quiet. False both when no
 // companion is configured and when one is configured but has never appeared.
 bool companionLost() {
-    if (!s_companion_seen.load()) return false;                // never seen => cannot be lost
+    if (!companionConfigured() || !s_companion_seen.load()) return false;
     return linkAgeMs(s_companion_last_ms) >= (int32_t)GCS_FAILSAFE_MS;
 }
 
@@ -129,9 +129,10 @@ bool companionSeen() { return s_companion_seen.load(); }
 // Does this heartbeat come from the configured companion? A field set to 0 is a WILDCARD, so
 // 0/0 restores the old "any non-self heartbeat" behaviour exactly — the escape hatch for an
 // operator whose companion is still on the old 255/190.
-static bool matchesCompanion(uint8_t sysid, uint8_t compid) {
+bool companionSource(uint8_t sysid, uint8_t compid) {
     const int want_s = (int)g_params.fs_gcs_sysid, want_c = (int)g_params.fs_gcs_compid;
-    return (want_s == 0 || sysid == want_s) && (want_c == 0 || compid == want_c);
+    return companionConfigured() && (want_s == 0 || sysid == want_s) &&
+           (want_c == 0 || compid == want_c);
 }
 
 static uint32_t s_received_ms = 0;
@@ -421,6 +422,12 @@ static void runButtonFunction(int func) {
 static bool setArmed(bool armed) {
     StateLock lk(g_state.mtx_control);
     if (!lk.ok() || (armed && g_state.control.failsafe_surface)) return false;
+    if (g_state.control.armed != armed) {
+        g_state.control.pilot_source_valid = false;
+        g_state.control.sp_stamp_ms = 0;
+        g_state.control.sp_roll = g_state.control.sp_pitch = g_state.control.sp_yaw = 0;
+        g_state.control.sp_throttle = g_state.control.sp_forward = g_state.control.sp_lateral = 0;
+    }
     g_state.control.armed = armed;
     if (!armed) g_state.control.mv_retired_seq = g_state.control.mv_seq;
     if (!armed) g_state.control.manoeuvre.finish(MoveOutcome::CANCELLED, ManoeuvreReason::DISARM);
@@ -1166,7 +1173,7 @@ void handle(const mavlink_message_t& msg, uint32_t received_ms) {
             if (msg.compid != MAV_COMPONENT_ID || msg.sysid != MAV_SYSTEM_ID) {
                 stampLink(s_gcs_last_ms, s_gcs_seen, received_ms);
                 // ...and separately, is this the companion the failsafe is scoped to?
-                if (companionConfigured() && matchesCompanion(msg.sysid, msg.compid))
+                if (companionSource(msg.sysid, msg.compid))
                     stampLink(s_companion_last_ms, s_companion_seen, received_ms);
             }
             break;

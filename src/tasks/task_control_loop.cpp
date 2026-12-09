@@ -49,6 +49,7 @@ struct LoopIn {
     float      sp_roll, sp_pitch, sp_yaw, sp_throttle, sp_forward, sp_lateral;
     // sensors
     float      roll, pitch, yaw, gx, gy, gz, depth;
+    bool       companion_pilot; // Last admitted pilot source matches the configured companion.
     bool       depth_ok;     // Bar30 present AND reporting recently — see readInputs()
     uint32_t   depth_stamp_ms; // age cached depth even on a later sensor-lock miss
     bool       imu_ok;       // fused attitude fresh (drives the in-flight health warning)
@@ -80,6 +81,8 @@ struct LoopIn {
     // per-thruster RPM (Pico telemetry) — used by MOTOR_TUNE + the safety monitor
     int16_t    rpm[NUM_THRUSTERS];
     uint32_t   rpm_stamp_ms[NUM_THRUSTERS];
+    bool       pico_recovery_pending;
+    uint32_t   pico_recovery_seq;
     // AUTO-mode move command (from Task_MAVLink)
     uint8_t    mv_type; float mv_primary, mv_speed, mv_aux; uint8_t mv_submode; float mv_timeout;
     uint32_t   mv_seq, mv_retired_seq;
@@ -99,6 +102,8 @@ static void readInputs(LoopIn& in) {
         if (lk.ok()) {
             const ControlState& c = g_state.control;
             in.armed = c.armed;  in.mode = c.mode;
+            in.companion_pilot = c.pilot_source_valid &&
+                mav_commands::companionSource(c.pilot_src_sys, c.pilot_src_comp);
             in.sp_roll = c.sp_roll; in.sp_pitch = c.sp_pitch; in.sp_yaw = c.sp_yaw;
             in.sp_throttle = c.sp_throttle; in.sp_forward = c.sp_forward; in.sp_lateral = c.sp_lateral;
             in.manoeuvre_seq = c.manoeuvre.seq;
@@ -183,6 +188,8 @@ static void readInputs(LoopIn& in) {
             in.test_motor    = g_state.thrusters.test_motor;
             in.test_throttle = g_state.thrusters.test_throttle;
             in.test_expire   = g_state.thrusters.test_expire_ms;
+            in.pico_recovery_pending = g_state.thrusters.pico_recovery_pending;
+            in.pico_recovery_seq = g_state.thrusters.pico_recovery_seq;
             for (int i = 0; i < NUM_THRUSTERS; ++i) {
                 in.rpm[i] = g_state.thrusters.rpm[i];
                 in.rpm_stamp_ms[i] = g_state.thrusters.rpm_stamp_ms[i];
@@ -339,6 +346,7 @@ void Task_ControlLoop(void* pv) {
     bool prev_autotune = false;
     bool prev_mtune = false;
     bool s_fs_surface = false;
+    uint32_t pico_recovery_seen = 0, pico_recovery_ack = 0;
     uint32_t preserve_auto_hold_seq = 0;
     uint32_t prev_manoeuvre_seq = 0;
     uint32_t prev_mv_seq = 0;        // AUTO move-command edge
@@ -373,10 +381,8 @@ void Task_ControlLoop(void* pv) {
         }
 
         if (kill_inhibit && !was_kill_inhibited) {
-            if (movement::type() != movement::Type::NONE ||
-                (in.mv_seq != prev_mv_seq && in.mv_seq != in.mv_retired_seq)) {
+            if (movement::type() != movement::Type::NONE) {
                 movement::cancel(in.depth, in.depth_ok, MoveOutcome::FAILED);
-                if (in.mv_seq != in.mv_retired_seq) prev_mv_seq = in.mv_seq;
             }
             autotune::abort(); motor_tune::abort();
             stunt::abort(); pattern::abort();
@@ -424,8 +430,9 @@ void Task_ControlLoop(void* pv) {
                 if (s_fs_surface) {
                     control.mode = FlightMode::SURFACE;
                     control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::FAILSAFE);
+                    if (in.pico_recovery_pending) pico_recovery_ack = in.pico_recovery_seq;
                 }
-                else in.armed = false;
+                else { in.armed = false; pico_recovery_ack = 0; }
             }
             if (s_fs_surface) in.mode = FlightMode::SURFACE;
         }
@@ -435,6 +442,7 @@ void Task_ControlLoop(void* pv) {
 
         // Advance any active calibration routine (it may drive motors via the
         // test-override hook, honoured below).
+        if (in.armed && in.pico_recovery_pending) calibration::cancelMotorTests();
         calibration::update(in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz,
                             in.grav_x, in.grav_y, in.grav_z, in.mx, in.my, in.mz,
                             in.pressure, millis(), in.imu_ok,
@@ -837,6 +845,38 @@ void Task_ControlLoop(void* pv) {
             }
         }
 
+#if THRUSTER_BACKEND == THRUSTER_PICO
+        if (in.armed && in.pico_recovery_pending) {
+            s_fs_surface = true;
+            if (pico_recovery_seen != in.pico_recovery_seq) {
+                pico_recovery_seen = in.pico_recovery_seq;
+                if (movement::type() != movement::Type::NONE) {
+                    movement::cancel(in.depth, in.depth_ok, MoveOutcome::FAILED);
+                }
+                autotune::abort(); motor_tune::abort(); stunt::abort(); pattern::abort();
+                mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL,
+                    "Failsafe: Pico recovery - SURFACE after neutral");
+            }
+            calibration::cancelMotorTests();
+            in.test_override = false;
+            at_active = mt_active = g_mtune_active = false;
+            prev_autotune = prev_mtune = false;
+            in.mode = FlightMode::SURFACE;
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            if (lk.ok()) {
+                auto& control = g_state.control;
+                s_fs_surface = control.armed;
+                control.failsafe_surface = s_fs_surface;
+                if (s_fs_surface) {
+                    control.mode = FlightMode::SURFACE;
+                    control.autotune_active = false;
+                    control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::FAILSAFE);
+                    pico_recovery_ack = in.pico_recovery_seq;
+                } else { in.armed = false; pico_recovery_ack = 0; }
+            }
+        }
+#endif
+
         // Feed the thruster-pack voltage to the mixer's open-loop thrust linearisation.
         // 0 volts (no fresh ESP-NOW source) leaves the output uncompensated when
         // disarmed; armed, the mixer keeps the value it had.
@@ -903,13 +943,14 @@ void Task_ControlLoop(void* pv) {
             if (g_params.fs_gcs_enable  > 0 && in.armed && !mav_commands::gcsLinkOk()) {
                 fs = true; fs_why = "GCS link lost"; fs_is_bat = false;
             }
-            // ...and separately: the COMPANION went away, even though some other station
-            // (Bondor, the LoRa bridge) is still talking. That case used to hold the failsafe
-            // open indefinitely — a dead Jetson at depth with Bondor connected would
-            // station-keep instead of surfacing. `companionLost()` is false until the
-            // companion has actually been heard once, so a bench session with no Jetson
-            // attached is unaffected and cannot be surfaced by this branch.
-            if (g_params.fs_gcs_enable > 0 && in.armed && mav_commands::companionLost()) {
+            // A prior companion session must not take over Bondor-only MANUAL or
+            // calibration. AUTO and companion-owned sticks still depend on its heartbeat.
+            const bool companion_pilot_mode = in.companion_pilot && !in.test_override &&
+                (in.mode == FlightMode::MANUAL || in.mode == FlightMode::STABILIZE ||
+                 in.mode == FlightMode::ACRO || in.mode == FlightMode::DEPTH_HOLD);
+            if (g_params.fs_gcs_enable > 0 && in.armed &&
+                (in.mode == FlightMode::AUTO || companion_pilot_mode) &&
+                mav_commands::companionLost()) {
                 fs = true; fs_why = "companion lost"; fs_is_bat = false;
             }
             // Edge-trigger latch: this branch re-runs every loop while the fault holds,
@@ -1218,6 +1259,9 @@ void Task_ControlLoop(void* pv) {
             // tick, so an integrator cannot wind against a cut it cannot see (pid.h).
             mixer::Authority delivered;
             mixer::mix(roll, pitch, yaw, thr, fwd, lat, norm, &delivered);
+            if (in.pico_recovery_pending) {
+                delivered.roll = delivered.pitch = delivered.yaw = delivered.heave = 0.0f;
+            }
             attitude::setAuthority(delivered.roll, delivered.pitch, delivered.yaw);
             depth::setAuthority(delivered.heave);
             mixer::noteFlightAuthority(delivered);
@@ -1259,6 +1303,8 @@ void Task_ControlLoop(void* pv) {
                 }
                 g_state.thrusters.armed = armed;
                 g_state.thrusters.kill_inhibit = kill_inhibit;
+                g_state.thrusters.pico_recovery_ack = armed && s_fs_surface &&
+                    in.mode == FlightMode::SURFACE && !test_active ? pico_recovery_ack : 0;
                 g_state.thrusters.output_stamp_ms = millis();
                 ++g_state.thrusters.output_seq;
                 // No first snapshot, or invalid calibration, cannot authorize
