@@ -166,7 +166,7 @@ for name, modules in cases.items():
         if name in ('movement', 'movement_distance', 'move_token'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],
-                    source[source.index('static bool sendHeartbeat('):source.index('static void sendAttitude(')],
+                    source[source.index('static bool sendHeartbeat('):source.index('static bool sendAttitude(')],
                     source[source.index('void sendHeartbeatNow('):source.index('void sendBootIdentity(')],
                     source[source.index('static bool sendMoveAck('):source.index('// --- runtime stream rates')]]
             (Path(d)/'move_reporting.inc').write_text('\n'.join(chunks))
