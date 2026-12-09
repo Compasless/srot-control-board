@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [esp32doit-devkit-v1, esp32-rmt]
+        environment: [esp32doit-devkit-v1, esp32-rmt, esp32-mongla7-fused-distance]
     env:
       PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
       FIRMWARE_ENVIRONMENT: ${{ matrix.environment }}
@@ -40,6 +40,11 @@ jobs:
         run: |
           set -o pipefail
           python3 test/host/run_regressions.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/host-regressions.log"
+      - name: Run native estimator and allocator regressions
+        if: matrix.environment == 'esp32-mongla7-fused-distance'
+        run: |
+          set -o pipefail
+          bash tools/run_native_tests.sh 2>&1 | tee "$RUNNER_TEMP/command-evidence/native-regressions.log"
       - name: Install the explicit build tool version
         run: |
           set -o pipefail
