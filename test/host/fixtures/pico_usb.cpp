@@ -20,6 +20,7 @@ struct UsbBoundary {
 #define Serial pico_usb
 static uint16_t s_tc_erpm[TL_NUM_THRUSTERS], s_tc_edt[TL_NUM_THRUSTERS],
                 s_tc_crc[TL_NUM_THRUSTERS], s_tc_none[TL_NUM_THRUSTERS];
+static uint32_t s_config_rejected = UINT32_MAX;
 static void tick(uint32_t now) {
     bool link_ok = true, armed = false, s_bidir = true, rpm_mode = false;
     int g_rpm_loop = 1;
@@ -45,6 +46,7 @@ int main() {
         tick(2500);
     }
     assert(pico_usb.bytes.find("link=1 armed=0 bidir=1") == 0);
+    assert(pico_usb.bytes.find("cfg_bad=4294967295") != std::string::npos);
     assert(pico_usb.bytes.find("M8[cmd=-32768 out=-32768 rpm=-32768 pres=1 e=65535") != std::string::npos);
     assert(pico_usb.bytes.back() == '\n');
     const auto completed = pico_usb.bytes;
