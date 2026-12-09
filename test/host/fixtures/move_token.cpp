@@ -110,14 +110,12 @@ int main() {
         mavlink_msg_param_set_pack(42,195,&m,target.first,target.second,"A",1,MAV_PARAM_TYPE_REAL32);
         onParamSet(m); assert(param_writes==0);
     }
+    // Reuse the buffer after PARAM_SET to exercise MAVLink 2 trailing-zero truncation.
     for (uint8_t component : {uint8_t(0),uint8_t(MAV_COMPONENT_ID)}) {
         mavlink_message_t m;
         mavlink_msg_command_long_pack(42,195,&m,0,component,
             MAV_CMD_COMPONENT_ARM_DISARM,0,0,0,0,0,0,0,0);
         radio.clear(); onCommandLong(m); drainRadio();
-        if (radio.size()!=1 || radio[0].target_system!=42 || radio[0].target_component!=195)
-            fprintf(stderr,"broadcast component=%u replies=%zu target=%u/%u\n",component,radio.size(),
-                    radio.empty()?0:radio[0].target_system,radio.empty()?0:radio[0].target_component);
         assert(radio.size()==1 && radio[0].target_system==42 && radio[0].target_component==195);
         mavlink_msg_param_set_pack(42,195,&m,0,component,"A",1,MAV_PARAM_TYPE_REAL32);
         onParamSet(m);

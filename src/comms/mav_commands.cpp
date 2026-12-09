@@ -202,19 +202,19 @@ static void ackRequest(const mavlink_message_t& msg, uint8_t result) {
     uint16_t command = 0;
     float p6 = 0;
     if (msg.msgid == MAVLINK_MSG_ID_COMMAND_LONG) {
-        if ((mavlink_msg_command_long_get_target_system(&msg) != 0 &&
-             mavlink_msg_command_long_get_target_system(&msg) != MAV_SYSTEM_ID) ||
-            (mavlink_msg_command_long_get_target_component(&msg) != 0 &&
-             mavlink_msg_command_long_get_target_component(&msg) != MAV_COMPONENT_ID)) return;
-        command = mavlink_msg_command_long_get_command(&msg);
-        p6 = mavlink_msg_command_long_get_param6(&msg);
+        mavlink_command_long_t c;
+        mavlink_msg_command_long_decode(&msg, &c);
+        if ((c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) ||
+            (c.target_component != 0 && c.target_component != MAV_COMPONENT_ID)) return;
+        command = c.command;
+        p6 = c.param6;
     } else if (msg.msgid == MAVLINK_MSG_ID_COMMAND_INT) {
-        if ((mavlink_msg_command_int_get_target_system(&msg) != 0 &&
-             mavlink_msg_command_int_get_target_system(&msg) != MAV_SYSTEM_ID) ||
-            (mavlink_msg_command_int_get_target_component(&msg) != 0 &&
-             mavlink_msg_command_int_get_target_component(&msg) != MAV_COMPONENT_ID)) return;
-        command = mavlink_msg_command_int_get_command(&msg);
-        p6 = (float)mavlink_msg_command_int_get_y(&msg);
+        mavlink_command_int_t c;
+        mavlink_msg_command_int_decode(&msg, &c);
+        if ((c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) ||
+            (c.target_component != 0 && c.target_component != MAV_COMPONENT_ID)) return;
+        command = c.command;
+        p6 = (float)c.y;
     } else {
         return;
     }
