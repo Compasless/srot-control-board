@@ -81,7 +81,8 @@ jobs:
           import sys
           symbols = Path(sys.argv[1]).read_text()
           required = {'pico': ('__pico_build_note', 'BidirDShotX1::'),
-                      'esp32-icm-control-check': ('thruster_link::send(', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch'),
+                      'esp32-icm-bench': ('thruster_link::send(', 'Task_IcmRead(void*)'),
+                      'esp32-icm-control-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch'),
                       'esp32-rmt': ('dshot_out::begin()', 'rmt_write_items')}.get(sys.argv[2], ('thruster_link::send(',))
           missing = [symbol for symbol in required if symbol not in symbols]
           if missing:

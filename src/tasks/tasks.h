@@ -19,6 +19,9 @@ void Task_LoRa_SD(void* pv);      // Core 0 — LoRa mission RX + SD logging ini
 void Task_UI_Status(void* pv);    // Core 0 — OLED, WS2812B, PCA9685 aux
 void Task_Buzzer(void* pv);       // Core 0 — buzzer melodies/alerts @ 200 Hz
 void Task_SensorRead(void* pv);   // Core 1 — BNO085 + Bar30 sampling
+#ifdef SROT_ICM42605
+void Task_IcmRead(void* pv);      // Core 1 — ICM acquisition and control estimate
+#endif
 void Task_ControlLoop(void* pv);  // Core 1 — PID cascade, mixer, stunt/cal SM
 void Task_DShot_RMT(void* pv);    // Core 1 — 8-channel DShot150 output
 

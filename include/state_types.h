@@ -21,6 +21,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "config.h"
+#ifdef SROT_ICM_CONTROL
+#include "control/rotation.h"
+#endif
 #ifdef SROT_DISTANCE_CONTROL
 #include "comms/vision_speed_bench.h"
 #endif
@@ -152,6 +155,11 @@ struct SensorState {
     uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
 #endif
 #ifdef SROT_ICM_CONTROL
+    struct IcmTiltReference {
+        rotation::Quaternion attitude;
+        float level_roll = 0, level_pitch = 0, yaw_offset = 0;
+        uint32_t stamp_us = 0; // zero withdraws the BNO reference
+    } icm_reference;
     Vec3f bno_gyro, bno_angles, bno_linear;
     uint32_t bno_gyro_stamp_ms = 0, bno_attitude_stamp_ms = 0, bno_linear_stamp_ms = 0;
     uint32_t control_gyro_stamp_us = 0;

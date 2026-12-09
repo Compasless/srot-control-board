@@ -12,7 +12,7 @@ struct Sample {
     uint32_t late_gaps = 0;      // intervals that can exhaust controller freshness
 };
 
-// Call only from the navigation I2C bus owner. The last sample is retained on a miss.
+// Call only from the ICM task. The last sample is retained on a miss.
 bool service(Sample& sample);
 uint32_t missed();
 uint32_t ioErrors();

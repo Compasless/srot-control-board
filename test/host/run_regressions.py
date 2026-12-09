@@ -26,6 +26,7 @@ cases = {
                   'control/stunt.cpp', 'control/pattern.cpp', 'control/movement.cpp'],
     'icm_output_isolated': [],
     'icm_driver': [],
+    'icm_worker': [],
     'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
     'bno_session': [],
@@ -259,12 +260,20 @@ for name, modules in cases.items():
             (Path(d)/'imu_events.inc').write_text(source[start:source.index('\n    }\n    return updated;',start)])
             start=source.index('        out.invalidate();',source.index('if (s_bno.wasReset())'))
             (Path(d)/'imu_reset.inc').write_text(source[start:source.index('        // The part needs',start)])
-            source=(root/'src/tasks/task_sensor_read.cpp').read_text()
-            start=source.index('            if (imu_new) {',source.index('// --- Publish under'))
-            (Path(d)/'imu_publish.inc').write_text(source[start:source.index('            if (baro_new)',start)])
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('        in.imu_ok = in.imu_ok && in.imu_attitude_stamp_ms')
             (Path(d)/'imu_control_gate.inc').write_text(source[start:source.index('        const int kill_state',start)])
+        if name in ('imu_freshness', 'icm_worker'):
+            source=(root/'src/tasks/task_sensor_read.cpp').read_text()
+            start=source.index('            if (imu_new) {',source.index('// --- Publish under'))
+            (Path(d)/'imu_publish.inc').write_text(source[start:source.index('            if (baro_new)',start)])
+        if name=='icm_worker':
+            start=source.index('        // Publish the reference before any synchronous calibration save.')
+            (Path(d)/'icm_reference.inc').write_text(source[start:source.index('#endif',start)])
+            source=(root/'src/tasks/task_icm_read.cpp').read_text()
+            start=source.index('                const uint32_t nowUs = micros();')
+            end=source.index('            }\n        }\n        const TickType_t now',start)
+            (Path(d)/'icm_worker_publish.inc').write_text(source[start:end])
         if name in ('calibration_reports', 'calibration_reports_mongla7'):
             commands=(root/'src/comms/mav_commands.cpp').read_text()
             base=commands.index('static uint8_t disarmedGate(')
@@ -424,7 +433,7 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
-        if name in ('icm_control', 'icm_turns', 'icm_output_isolated', 'arming_icm_control', 'arming_icm_isolated'):
+        if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated', 'arming_icm_control', 'arming_icm_isolated'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name in ('icm_output_isolated', 'arming_icm_isolated'):

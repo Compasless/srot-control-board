@@ -14,7 +14,8 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 
 | Task | Core | Prio | Rate | Job |
 |---|---|---|---|---|
-| `Task_SensorRead` | 1 | 6 | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
+| `Task_SensorRead` | 1 | 6 (4 with ICM) | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
+| `Task_IcmRead` (ICM profiles) | 1 | 6 | 1 kHz service, 200 Hz acquisition | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
 | `Task_ControlLoop` | 1 | 5 | 500 Hz | modes → cascade PID → mixer → `ThrusterState` |
 | `Task_DShot_RMT` | 1 | 5 | 500 Hz | thruster output (RMT DShot, or Pico link) |
 | `Task_MAVLink` | 0 | 2 | 100 Hz | MAVLink RX/TX, params, deferred flash |
@@ -22,7 +23,7 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 | `Task_Buzzer` | 0 | 1 | 200 Hz | buzzer melodies/alerts (uniform timing); self-detects events, gated by `BUZZ_MASK` |
 | `Task_LoRa_SD` | 0 | 1 | 8 Hz LoRa slots, 20 Hz maintenance | LoRa mission RX and GCS link, SD log, ESP-NOW |
 
-Loop period = **2 ms (500 Hz)** — the fastest whole-ms rate on the 1 kHz FreeRTOS tick.
+Control and DShot run every **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
 
 ### Shared-state contract
 - Take one mutex, copy fast, release. **Never nest locks; never hold a lock across I/O**
@@ -77,14 +78,18 @@ it can apply the deadline to a known source.
 
 The optional `esp32-icm-bench` profile acquires ICM-42605 gyro and acceleration
 at a configured 200 Hz using GPIO13 data-ready timestamps on the 400 kHz sensor
-bus. This logging profile refuses arming. BNO085 dynamic calibration still
+bus. A dedicated 1 ms worker can service the ICM between BNO085 and Bar30
+transactions. ESP-IDF serializes each transfer on I²C0. The slow task
+publishes the BNO tilt quaternion with its original host receipt timestamp
+for the ICM control estimate. A stalled I²C transfer can still delay
+both tasks. This logging profile refuses arming. BNO085 dynamic calibration still
 runs in memory, and the automatic save to the BNO085's own flash is disabled
 during temporary ICM captures. Named telemetry includes
-`ICM_OK`, `ICM_N`, `ICM_MISS`, `ICM_IO` (I2C read errors),
+`ICM_OK`, `ICM_N`, `ICM_MISS`, `ICM_IO` (ICM I2C transfer errors),
 `ICM_AGE` (maximum sample age at sensor-state publication, ms),
 `ICM_GAP` (longest interval between accepted data-ready edges, ms),
 `ICM_LATE` (accepted intervals of 20 ms or more),
-`ICM_TASK` (maximum interval between sensor-task passes, ms),
+`ICM_TASK` (maximum interval between ICM worker passes, ms),
 `ICM_BNO` and `ICM_BARO` (maximum poll durations, ms), and the six raw axes.
 The driver expects
 device ID 0x42 at address 0x68. GPIO13 belongs to RMT thruster 3 in RMT builds.

@@ -164,6 +164,12 @@ void setup() {
                             TASK_BUZZER_PRIO,    nullptr, TASK_BUZZER_CORE);
 
     // Core 1 — deterministic real-time flight loop
+#ifdef SROT_ICM42605
+    if (xTaskCreatePinnedToCore(Task_IcmRead, "IcmRead", TASK_ICM_STACK, nullptr,
+                                TASK_ICM_PRIO, nullptr, TASK_SENSOR_CORE) != pdPASS) {
+        mav_stream::queueStatusText(MAV_SEVERITY_ERROR, "ICM sampling task unavailable");
+    }
+#endif
     xTaskCreatePinnedToCore(Task_SensorRead,  "SensorRead",  TASK_SENSOR_STACK,  nullptr,
                             TASK_SENSOR_PRIO,  nullptr, TASK_SENSOR_CORE);
     xTaskCreatePinnedToCore(Task_ControlLoop, "ControlLoop", TASK_CONTROL_STACK, nullptr,

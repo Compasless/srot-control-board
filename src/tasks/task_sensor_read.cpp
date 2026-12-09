@@ -1,6 +1,6 @@
 // =============================================================================
-//  Task_SensorRead (Core 1) — IMUs and Bar30 depth on Bus0
-//  P1: real driver reads → SensorState. Real-time; never blocks long.
+//  Task_SensorRead (Core 1) — BNO085 and Bar30 depth on Bus0
+//  ICM profiles sample their primary gyro in Task_IcmRead.
 //
 //  BNO085 polled every cycle (500 Hz task, INT-gated). Bar30 is slow
 //  (~a few ms/conversion) so conversions advance across ticks at ~20 Hz.
@@ -18,12 +18,7 @@
 #include "drivers/bar30.h"
 #include "drivers/analog_mon.h"
 #ifdef SROT_ICM42605
-#include "drivers/icm42605.h"
 #include <Wire.h>
-#endif
-#ifdef SROT_ICM_CONTROL
-#include "control/inertial_attitude.h"
-#include "control/mixer.h"
 #endif
 
 extern volatile uint32_t g_stack_hw[6];   // [1] = this task's stack high-water
@@ -42,26 +37,13 @@ void Task_SensorRead(void* pv) {
 #ifdef SROT_ICM42605
     // Request short transactions. The legacy IDF driver's bus recovery can exceed this.
     Wire.setTimeOut(4);
-    uint32_t bnoMaxUs = 0, baroMaxUs = 0, taskMaxUs = 0, previousServiceUs = 0;
+    uint32_t bnoMaxUs = 0, baroMaxUs = 0;
+    last = xTaskGetTickCount();
 #endif
 
     bno085::Sample imu;
     bar30::Sample  baro;
     analog_mon::Sample an;
-#ifdef SROT_ICM42605
-    icm42605::Sample icm;
-#endif
-#ifdef SROT_ICM_CONTROL
-    constexpr float radians = .01745329252f;
-    static_assert(SROT_ICM_ROLL_DEG >= -180 && SROT_ICM_ROLL_DEG <= 180 &&
-                  SROT_ICM_PITCH_DEG >= -180 && SROT_ICM_PITCH_DEG <= 180 &&
-                  SROT_ICM_YAW_DEG >= -180 && SROT_ICM_YAW_DEG <= 180, "ICM mounting rotation out of range");
-    const auto mount = rotation::Quaternion::fromEuler(
-        radians*SROT_ICM_ROLL_DEG, radians*SROT_ICM_PITCH_DEG, radians*SROT_ICM_YAW_DEG);
-    static inertial::Attitude inertialAttitude;
-    float previousLevelRoll = 0, previousLevelPitch = 0, previousYawOffset = 0;
-    bool reportedHoldover = false;
-#endif
 
     const uint8_t ANLG_DIV = TASK_SENSOR_HZ / 10;
     uint8_t anlg_cnt = 0;
@@ -81,17 +63,7 @@ void Task_SensorRead(void* pv) {
             }
         }
 
-        // --- IMU every cycle ---
-#ifdef SROT_ICM42605
-        const uint32_t serviceUs = micros();
-        const uint32_t serviceGap = serviceUs-previousServiceUs;
-        if (previousServiceUs && serviceGap > taskMaxUs) taskMaxUs = serviceGap;
-        previousServiceUs = serviceUs;
-        const bool icm_new = icm42605::service(icm);
-#ifndef SROT_ICM_CONTROL
-        (void)icm_new;
-#endif
-#endif
+        // --- BNO every cycle ---
 #ifdef SROT_ICM42605
         const uint32_t bnoStart = micros();
 #endif
@@ -202,53 +174,19 @@ void Task_SensorRead(void* pv) {
         }
         const float yaw_abs_off = yaw_ref::offset();   // 0 unless an alignment locked
 #ifdef SROT_ICM_CONTROL
-        if (icm_new) {
-            bool disarmed = false;
-            {
-                StateLock lock(g_state.mtx_control, 0);
-                disarmed = lock.ok() && !g_state.control.armed;
+        // Publish the reference before any synchronous calibration save.
+        {
+            StateLock lock(g_state.mtx_sensors, 0);
+            if (lock.ok()) {
+                auto& reference = g_state.sensors.icm_reference;
+                reference.attitude = {imu.qw, {imu.qx, imu.qy, imu.qz}};
+                reference.level_roll = level_r;
+                reference.level_pitch = level_p;
+                reference.yaw_offset = yaw_abs_off;
+                reference.stamp_us = bno085::attitudeValid() && imu.acc_accuracy
+                    ? imu.attitude_receipt_us : 0;
             }
-            bool propulsionQuiet = disarmed;
-            if (!disarmed) {
-                StateLock lock(g_state.mtx_thrusters, 0);
-                if (lock.ok()) {
-                    const auto& thrusters = g_state.thrusters;
-                    const int16_t neutral = mixer::dutyToDshot(0.0f);
-                    propulsionQuiet = thrusters.output_valid && thrusters.output_stamp_ms &&
-                        millis()-thrusters.output_stamp_ms < CTRL_OUTPUT_MAX_AGE_MS &&
-                        !thrusters.test_override;
-                    for (int16_t demand : thrusters.throttle) {
-                        propulsionQuiet = propulsionQuiet &&
-                            (demand == DSHOT_DISARMED || demand == neutral);
-                    }
-                }
-            }
-            if (disarmed && (level_r != previousLevelRoll || level_p != previousLevelPitch ||
-                             yaw_abs_off != previousYawOffset)) {
-                inertialAttitude.invalidate();
-                previousLevelRoll = level_r;
-                previousLevelPitch = level_p;
-                previousYawOffset = yaw_abs_off;
-            }
-            const rotation::Quaternion bnoAttitude{imu.qw, {imu.qx, imu.qy, imu.qz}};
-            const auto trim = rotation::Quaternion::fromEuler(previousLevelRoll, previousLevelPitch, 0);
-            const auto yawReference = rotation::Quaternion::fromVector({0,0,previousYawOffset});
-            const auto reference = (yawReference*bnoAttitude*trim.inverse()).normalized();
-            const uint32_t refStamp = bno085::attitudeValid() && imu.acc_accuracy
-                ? imu.attitude_receipt_us : 0;
-            inertialAttitude.advance(icm.stamp_us, mount.rotate(icm.gyro),
-                                     mount.rotate(icm.accel), refStamp, reference,
-                                     disarmed, propulsionQuiet);
         }
-        const uint32_t estimateNow = micros();
-        const bool holdover = inertialAttitude.fresh(estimateNow) &&
-                              !inertialAttitude.referenceFresh(estimateNow);
-        if (holdover && !reportedHoldover) {
-            mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "BNO tilt stale - ICM attitude holdover");
-        } else if (reportedHoldover && inertialAttitude.referenceFresh(estimateNow)) {
-            mav_stream::queueStatusText(MAV_SEVERITY_INFO, "BNO tilt reference restored");
-        }
-        reportedHoldover = holdover;
 #endif
 
 #if (!defined(SROT_ICM42605) || defined(SROT_ICM_CONTROL)) && !defined(SROT_ICM_OUTPUT_ISOLATED)
@@ -325,6 +263,7 @@ void Task_SensorRead(void* pv) {
         if (lk.ok()) {
             SensorState& s = g_state.sensors;
             if (imu_new) {
+#ifndef SROT_ICM_CONTROL
                 s.quat_w = imu.qw; s.quat_x = imu.qx; s.quat_y = imu.qy; s.quat_z = imu.qz;
                 // Apply AHRS mounting trim to roll/pitch. Mag/accel are published
                 // raw; their calibration is applied by the consumers that use them.
@@ -339,8 +278,9 @@ void Task_SensorRead(void* pv) {
                     s.yaw = y;
                 }
                 s.lin_accel  = { imu.lin_x, imu.lin_y, imu.lin_z };
-                s.gravity    = { imu.grav_x, imu.grav_y, imu.grav_z };
                 s.gyro       = { gx, gy, gz };
+#endif
+                s.gravity    = { imu.grav_x, imu.grav_y, imu.grav_z };
                 s.mag        = { imu.mag_x, imu.mag_y, imu.mag_z };
                 s.cal_accel  = imu.acc_accuracy;
                 s.cal_gyro   = imu.gyro_accuracy;
@@ -349,30 +289,20 @@ void Task_SensorRead(void* pv) {
             // Freshness-based validity (false during a BNO reset-recovery window);
             // roll/pitch/yaw above hold their last-good value across a reset.
             // Publish invalidation even when a reset produced no accepted report.
+#ifndef SROT_ICM_CONTROL
             s.imu_stamp_ms = imu.attitude_stamp_ms;
             s.imu_attitude_stamp_ms = imu.attitude_stamp_ms;
             s.imu_gyro_stamp_ms = imu.gyro_stamp_ms;
-            s.imu_gravity_stamp_ms = imu.gravity_stamp_ms;
             s.imu_linear_stamp_ms = imu.linear_stamp_ms;
-            s.imu_mag_stamp_ms = imu.mag_stamp_ms;
             s.imu_generation = imu.generation;
             s.imu_valid = bno085::attitudeValid();
+            if (s.imu_valid) s.imu_ever_valid = true;
+#endif
+            s.imu_gravity_stamp_ms = imu.gravity_stamp_ms;
+            s.imu_mag_stamp_ms = imu.mag_stamp_ms;
 #ifdef SROT_ICM42605
-            s.icm_gyro = {icm.gyro.x, icm.gyro.y, icm.gyro.z};
-            s.icm_accel = {icm.accel.x, icm.accel.y, icm.accel.z};
-            s.icm_stamp_us = icm.stamp_us;
-            s.icm_missed = icm42605::missed();
-            s.icm_received = icm42605::received();
-            s.icm_io_errors = icm42605::ioErrors();
-            s.icm_max_gap_us = icm.max_gap_us;
-            s.icm_late_gaps = icm.late_gaps;
             s.icm_bno_max_us = bnoMaxUs;
             s.icm_baro_max_us = baroMaxUs;
-            s.icm_task_max_us = taskMaxUs;
-            if (icm.stamp_us) {
-                const uint32_t age = micros()-icm.stamp_us;
-                if (age > s.icm_max_age_us) s.icm_max_age_us = age;
-            }
 #endif
 #ifdef SROT_ICM_CONTROL
             s.bno_gyro = {gx, gy, gz};
@@ -381,29 +311,8 @@ void Task_SensorRead(void* pv) {
             s.bno_linear_stamp_ms = imu.linear_stamp_ms;
             s.bno_gyro_stamp_ms = imu.gyro_stamp_ms;
             s.bno_attitude_stamp_ms = imu.attitude_stamp_ms;
-            s.bno_valid = s.imu_valid;
-            const uint32_t now_us = micros();
-            const uint32_t sampleAge = now_us-inertialAttitude.stamp();
-            const bool usable = inertialAttitude.fresh(now_us);
-            const uint32_t stamp = usable ? millis()-sampleAge/1000 : 0;
-            s.imu_stamp_ms = s.imu_attitude_stamp_ms = s.imu_gyro_stamp_ms = stamp;
-            s.icm_holdover = usable && !inertialAttitude.referenceFresh(now_us);
-            s.imu_linear_stamp_ms = s.icm_holdover ? 0 : stamp;
-            s.imu_generation = inertialAttitude.generation();
-            s.imu_valid = usable;
-            s.control_gyro_stamp_us = usable ? inertialAttitude.stamp() : 0;
-            if (usable) {
-                const auto q = inertialAttitude.attitude();
-                const auto angles = q.euler();
-                const auto rate = inertialAttitude.rate();
-                const auto linear = inertialAttitude.linear();
-                s.quat_w = q.w; s.quat_x = q.v.x; s.quat_y = q.v.y; s.quat_z = q.v.z;
-                s.roll = angles.x; s.pitch = angles.y; s.yaw = angles.z;
-                s.gyro = {rate.x, rate.y, rate.z};
-                s.lin_accel = {linear.x, linear.y, linear.z};
-            }
+            s.bno_valid = bno085::attitudeValid();
 #endif
-            if (s.imu_valid) s.imu_ever_valid = true;
             s.bno_reset_count = bno085::resetCount();
             if (baro_new) {
                 s.depth_m       = baro.depth_m;
@@ -447,6 +356,10 @@ void Task_SensorRead(void* pv) {
         // Report stack headroom ~1 Hz (diagnostic for overflow reboots).
         if (++stk_cnt >= TASK_SENSOR_HZ) { stk_cnt = 0; g_stack_hw[1] = uxTaskGetStackHighWaterMark(nullptr); }
 
+#ifdef SROT_ICM42605
+        const TickType_t now = xTaskGetTickCount();
+        if (now-last >= period) last = now;
+#endif
         vTaskDelayUntil(&last, period);
     }
 }

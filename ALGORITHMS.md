@@ -89,7 +89,11 @@ adds the mag to the fusion.
 The ICM driver reads six axes in one burst against the latest data-ready
 edge. It rejects a read if a new edge arrives during the transaction and
 counts edges skipped before the next accepted sample. A stopped stream
-triggers sensor reinitialization. The shared sensor task owns the bus.
+triggers sensor reinitialization. The ICM has a dedicated 1 ms service task
+and can acquire samples between individual BNO085 and Bar30 transactions.
+ESP-IDF serializes transfers on the shared I²C port. The slower BNO task
+publishes its reference with the original receipt timestamp before any
+synchronous calibration save.
 On the commissioning board, direct reads delivered more fresh samples
 than the FIFO reader under mixed sensor traffic.
 The ESP-IDF 4.4.7 I2C driver can wait one second for a lost completion

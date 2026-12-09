@@ -408,7 +408,13 @@
 
 // --- Core 1 tasks ---
 #define TASK_SENSOR_CORE        CORE_FLIGHT
+#ifdef SROT_ICM42605
+#define TASK_SENSOR_PRIO        4           // BNO transactions yield to ICM, control and DShot
+#define TASK_ICM_PRIO           6
+#define TASK_ICM_STACK          4096
+#else
 #define TASK_SENSOR_PRIO        6           // above control/dshot so a transient overrun can't pile up
+#endif
 #define TASK_SENSOR_STACK       8192        // deep Adafruit/sh2 stack + VLA I2C buffer
 // 500 Hz task (2 ms, tick-exact) polling the BNO's 400 Hz rotation/gyro reports —
 // oversamples cleanly with INT-gating so no read is wasted. 400 Hz isn't a whole-ms

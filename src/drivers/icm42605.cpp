@@ -2,7 +2,7 @@
 
 #ifdef SROT_ICM42605
 #include <Arduino.h>
-#include <Wire.h>
+#include <driver/i2c.h>
 #include "config.h"
 
 namespace icm42605 {
@@ -10,6 +10,7 @@ namespace {
 constexpr uint8_t address = 0x68;
 constexpr uint8_t identity = 0x42;
 constexpr uint8_t odr200Hz = 0x07;
+constexpr TickType_t transactionWait = pdMS_TO_TICKS(4);
 volatile uint32_t edge_us;
 volatile uint32_t edges;
 uint32_t consumed, missed_edges, received_samples, io_errors;
@@ -20,21 +21,20 @@ void IRAM_ATTR dataReady() {
 }
 
 bool read(uint8_t reg, uint8_t* data, uint8_t size) {
-    Wire.beginTransmission(address);
-    Wire.write(reg);
-    if (Wire.endTransmission(false) || Wire.requestFrom(address, size) != size) {
-        ++io_errors;
-        return false;
-    }
-    for (uint8_t i = 0; i < size; ++i) data[i] = Wire.read();
-    return true;
+    // Arduino Wire owns BNO/Bar30 buffers. The ESP-IDF port mutex serializes
+    // this independent command buffer with those devices' transactions.
+    if (i2c_master_write_read_device(I2C_NUM_0, address, &reg, 1, data, size,
+                                     transactionWait) == ESP_OK) return true;
+    ++io_errors;
+    return false;
 }
 
 bool write(uint8_t reg, uint8_t value) {
-    Wire.beginTransmission(address);
-    Wire.write(reg);
-    Wire.write(value);
-    return Wire.endTransmission() == 0;
+    const uint8_t data[] = {reg, value};
+    if (i2c_master_write_to_device(I2C_NUM_0, address, data, sizeof(data),
+                                   transactionWait) == ESP_OK) return true;
+    ++io_errors;
+    return false;
 }
 
 uint16_t word(const uint8_t* data) {
@@ -80,7 +80,7 @@ bool service(Sample& sample) {
         uint8_t id;
         if (read(0x75, &id, 1) && id == identity && write(0x11, 1)) {
             stage = Stage::Configure;
-            due = now + 10;
+            due = millis() + 10;
         } else due = now + 100;
     } else if (stage == Stage::Configure) {
         uint8_t config;
@@ -90,7 +90,7 @@ bool service(Sample& sample) {
             write(0x50, 0x20 | odr200Hz) && // ±8 g
             write(0x4e, 0x0f)) {
             stage = Stage::EnableInterrupt;
-            due = now + 50;
+            due = millis() + 50;
         } else {
             stage = Stage::Probe;
             due = now + 100;
