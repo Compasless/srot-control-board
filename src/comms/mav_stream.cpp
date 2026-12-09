@@ -164,9 +164,10 @@ static void snapshot(Snap& s) {
                     if (thr.esc_status[i] & TL_ST_REVERSING) reversing |= 1u << i;
                 }
                 s.esc_warning = warnings;
-                if (tracked == (uint8_t)((1u << NUM_THRUSTERS) - 1u)) {
-                    s.rpm_direction = known;
-                    s.rpm_reversing = reversing;
+                const uint8_t active = mixer::activeOutputMask();
+                if ((tracked & active) == active) {
+                    s.rpm_direction = known & active;
+                    s.rpm_reversing = reversing & active;
                 }
             }
             for (int i = 0; i < NUM_THRUSTERS; ++i) {
@@ -269,11 +270,13 @@ static void reportEscNotDetected(const Snap& s, uint32_t now) {
 // fields in ESC_TELEMETRY (unlike ESC_STATUS, where we were sending float zeros), so a
 // consumer should treat 0 as "not instrumented", not "measured zero".
 static void sendEscStatus(const Snap& s, uint32_t t) {
+    const uint8_t active = mixer::activeOutputMask();
     for (int base = 0; base < NUM_THRUSTERS; base += 4) {
-        const uint8_t bank = (uint8_t)(0x0Fu << base);
+        const uint8_t bank = active & (uint8_t)(0x0Fu << base);
+        if (!bank) continue;
         if (!isfinite(s.rpm_direction) || ((uint8_t)s.rpm_direction & bank) != bank) continue;
         int32_t rpm[4]; float volt[4] = {0}, curr[4] = {0};
-        for (int i = 0; i < 4; ++i) rpm[i] = (base + i < NUM_THRUSTERS) ? s.rpm[base + i] : 0;
+        for (int i = 0; i < 4; ++i) rpm[i] = (active & (1u << (base + i))) ? s.rpm[base + i] : 0;
         mavlink_message_t m;
         mavlink_msg_esc_status_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
             (uint8_t)base, (uint64_t)t * 1000ULL, rpm, volt, curr);

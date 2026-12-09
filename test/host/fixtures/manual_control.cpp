@@ -6,7 +6,10 @@
 #include "comms/params.h"
 #include "comms/mavlink_bridge.h"
 #include "comms/manual_axes.h"
-namespace mixer { int activeFrameClass() { return 0; } }
+namespace mixer {
+int activeFrameClass() { return 0; }
+uint8_t activeOutputMask() { return 0xff; }
+}
 SystemState g_state;
 Params g_params{};
 volatile uint32_t g_stack_hw[6]{};

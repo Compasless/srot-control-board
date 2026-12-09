@@ -28,6 +28,9 @@ byte follows the eight int16 setpoints, making the command 23 bytes. The Pico
 enforces disabled outputs before raw output, RPM idle, startup and beacons.
 Identity protocol compatibility continues to gate arming. Update both images.
 Config and telemetry layouts retain their existing definitions.
+Signed RPM bank admission requires fresh direction evidence for active outputs.
+Inactive slots are zeroed and excluded from direction-tracking admission, so
+disabled M8 cannot suppress the remaining motors' signed telemetry.
 
 Bondor displays roles from `FRAME_ACT`. The LoRa MAVLink relay forwards active
 frame metadata through its bulk queue at most every five seconds, immediately

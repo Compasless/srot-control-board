@@ -9,7 +9,13 @@
 SystemState g_state;
 Params g_params{};
 static int active_frame = frames::CLASS_LEGACY_VECTORED8;
-namespace mixer { int activeFrameClass() { return active_frame; } }
+namespace mixer {
+int activeFrameClass() { return active_frame; }
+uint8_t activeOutputMask() {
+    const auto* frame = frames::get(active_frame);
+    return frame ? (uint8_t)((1u << frame->n) - 1u) : 0xff;
+}
+}
 static std::vector<mavlink_message_t> sent;
 static bool accept_tx = true;
 static constexpr uint32_t ESP_APP_DESC_MAGIC_WORD = 0xABCD5432;
@@ -327,5 +333,46 @@ int main() {
         handle(request);
         assert(sent.empty());
     }
-    puts("one-shot supported IDs, refusal, health/TX admission and targeted boot-ns TIMESYNC PASS");
+    // Disabled channels supply no direction status. They cannot suppress active RPM banks.
+    for (int frame : {0, 1, 3, 4}) {
+        active_frame = frame;
+        host_millis = 5000;
+        const uint8_t active = mixer::activeOutputMask();
+        auto& thr = g_state.thrusters;
+        thr.link_ok = true;
+        thr.pico_tlm_stamp_ms = thr.pico_identity_stamp_ms = host_millis;
+        thr.pico_identity.schema = TL_ID_SCHEMA;
+        thr.pico_identity.protocol_rev = TL_PROTOCOL_REV;
+        for (int i = 0; i < NUM_THRUSTERS; ++i) {
+            thr.esc_status[i] = active & (1u << i) ? TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN | TL_ST_RPM_VALID : 0;
+            thr.rpm_stamp_ms[i] = host_millis;
+            thr.rpm[i] = (i % 2 ? -100 : 100) * (i + 1);
+        }
+        mav_stream::Snap snap;
+        mav_stream::snapshot(snap);
+        assert(snap.rpm_direction == active && snap.rpm_reversing == 0);
+        sent.clear();
+        mav_stream::sendEscStatus(snap, host_millis);
+        unsigned banks = 0;
+        for (const auto& message : sent) {
+            if (message.msgid != MAVLINK_MSG_ID_ESC_STATUS) continue;
+            ++banks;
+            mavlink_esc_status_t esc;
+            mavlink_msg_esc_status_decode(&message, &esc);
+            for (int i = 0; i < 4; ++i) {
+                const int motor = esc.index + i;
+                assert(esc.rpm[i] == (active & (1u << motor) ? thr.rpm[motor] : 0));
+            }
+        }
+        assert(banks == 2);
+        thr.rpm_stamp_ms[4] = host_millis - 50;
+        snap = {};
+        mav_stream::snapshot(snap);
+        sent.clear();
+        mav_stream::sendEscStatus(snap, host_millis);
+        banks = 0;
+        for (const auto& message : sent) if (message.msgid == MAVLINK_MSG_ID_ESC_STATUS) ++banks;
+        assert(banks == 1); // A stale active motor still withdraws its signed bank.
+    }
+    puts("one-shot messages, health/TX admission, TIMESYNC and active-frame signed RPM banks PASS");
 }
