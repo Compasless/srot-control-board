@@ -44,6 +44,7 @@ struct Snap {
     float   kill_fault = NAN;  // 1 explicit encoder fault, 0 absent, NaN link unknown
     uint8_t mag_acc = 0;        // BNO085 magnetic accuracy 0..3 (published as MAGACC)
     bool    imu_ok = false, depth_ok = false;   // real sensor health for SYS_STATUS
+    bool    acceleration_ok = false;
     float   stunt_prog = 0;
     bool    atune = false;
     int16_t rpm[NUM_THRUSTERS] = {0};   // per-thruster RPM (Pico backend; 0 otherwise)
@@ -82,6 +83,12 @@ static void snapshot(Snap& s) {
             s.kill_fault = x.aux_valid ? (x.kill_encoder_fault ? 1.0f : 0.0f) : NAN;
             s.mag_acc = x.cal_mag;
             s.imu_ok = x.imuFresh(millis());
+            s.acceleration_ok = x.imu_gravity_stamp_ms &&
+                                millis() - x.imu_gravity_stamp_ms < IMU_STALE_MS;
+#ifdef SROT_FUSED_DISTANCE
+            s.acceleration_ok = s.acceleration_ok && x.imu_linear_stamp_ms &&
+                                millis() - x.imu_linear_stamp_ms < IMU_STALE_MS;
+#endif
             s.depth_ok = x.baro_valid && (x.baro_stamp_ms != 0) &&
                          (millis() - x.baro_stamp_ms < DEPTH_STALE_MS);
         }
@@ -278,7 +285,7 @@ static bool sendAttitude(const Snap& s, uint32_t t) {
 }
 
 static bool sendScaledImu(const Snap& s, uint32_t t) {
-    if (!s.sensors_valid || !s.imu_ok) return false;
+    if (!s.sensors_valid || !s.imu_ok || !s.acceleration_ok) return false;
     // Validate before float-to-integer conversion, including overflow of finite inputs.
     const float scaled[] = {
         (s.lx + s.grx) / 9.80665f * 1000.0f,

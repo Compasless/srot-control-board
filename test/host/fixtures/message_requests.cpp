@@ -42,6 +42,7 @@ int main() {
     host_millis = 1000;
     g_state.sensors.imu_valid = true;
     g_state.sensors.imu_attitude_stamp_ms = g_state.sensors.imu_gyro_stamp_ms = host_millis;
+    g_state.sensors.imu_gravity_stamp_ms = g_state.sensors.imu_linear_stamp_ms = host_millis;
     g_state.sensors.baro_valid = true;
     g_state.sensors.baro_stamp_ms = 1000;
     g_state.sensors.depth_m = 2;
@@ -58,6 +59,20 @@ int main() {
     assert(command(MAVLINK_MSG_ID_GPS_RAW_INT) == MAV_RESULT_UNSUPPORTED);
     assert(sent.empty());
     assert(command(MAVLINK_MSG_ID_STATUSTEXT) == MAV_RESULT_ACCEPTED && boot_requests == 1);
+    sent.clear();
+    g_state.sensors.imu_gravity_stamp_ms = host_millis - IMU_STALE_MS;
+    assert(command(MAVLINK_MSG_ID_SCALED_IMU2) == MAV_RESULT_TEMPORARILY_REJECTED);
+    assert(sent.empty());
+    assert(command(MAVLINK_MSG_ID_ATTITUDE) == MAV_RESULT_ACCEPTED);
+    g_state.sensors.imu_gravity_stamp_ms = host_millis;
+#ifdef SROT_FUSED_DISTANCE
+    sent.clear();
+    g_state.sensors.imu_linear_stamp_ms = 0;
+    assert(command(MAVLINK_MSG_ID_SCALED_IMU2) == MAV_RESULT_TEMPORARILY_REJECTED);
+    assert(sent.empty());
+    g_state.sensors.imu_linear_stamp_ms = host_millis;
+#endif
+    sent.clear();
     accept_tx = false;
     assert(command(MAVLINK_MSG_ID_HEARTBEAT) == MAV_RESULT_TEMPORARILY_REJECTED);
     accept_tx = true;
@@ -81,6 +96,8 @@ int main() {
     snap.imu_ok = true;
     assert(mav_stream::sendAttitude(snap, 1)); // a valid level zero remains valid
     snap.grz = 9.80665f;
+    assert(!mav_stream::sendScaledImu(snap, 1));
+    snap.acceleration_ok = true;
     assert(mav_stream::sendScaledImu(snap, 1));
     mavlink_scaled_imu2_t imu;
     mavlink_msg_scaled_imu2_decode(&sent.back(), &imu);

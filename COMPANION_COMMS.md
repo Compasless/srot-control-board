@@ -994,6 +994,9 @@ control, USB health/telemetry and LoRa attitude validity require both reports fr
 The control loop rechecks its copied timestamps when the sensor mutex is unavailable.
 Existing IMU-loss output/failsafe policy handles expiry. Invalid vectors and reports
 during reset recovery cannot refresh family timestamps. Other family timestamps are
-retained for the coordinated provenance contract. Gravity/acceleration consumers and
+retained for the coordinated provenance contract. SCALED_IMU2 additionally requires
+a gravity receipt within 500 ms, and fused-distance builds require a linear-acceleration
+receipt within the same budget. A stopped acceleration family suppresses SCALED_IMU2
+while fresh attitude and gyro can continue supplying ATTITUDE. Other consumers and
 on-wire per-family metadata still require the remaining Mongla #502 integration.
 Existing ATTITUDE/SCALED_IMU2 stream-time wire fields and parameter tuning survive.

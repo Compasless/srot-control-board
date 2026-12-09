@@ -50,6 +50,7 @@ cases = {
     'flare_order': [],
     'named_value': [],
     'message_requests': [],
+    'message_requests_fused': [],
     'esc_diagnostics': [],
     'pico_stall': [],
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
@@ -74,7 +75,7 @@ for name, modules in cases.items():
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('            if (armed && am >= 0 && am < NUM_THRUSTERS)')
             (Path(d)/'motor_tune_output.inc').write_text(source[start:source.index('\n',start)])
-        if name=='message_requests':
+        if name in ('message_requests', 'message_requests_fused'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             snap=source[source.index('struct Snap {'):source.index('// (Thruster stalls')]
             senders=source[source.index('static bool sendHeartbeat('):source.index('static void sendNamed(')]
@@ -269,8 +270,10 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
-        if name == 'imu_freshness':
+        if name in ('imu_freshness', 'message_requests_fused'):
             cmd.insert(1, '-DSROT_FUSED_DISTANCE=1')
+        if name == 'message_requests_fused':
+            cmd[-1] = str(HERE/'fixtures'/'message_requests.cpp')
         if name in ('motor_tune', 'motor_tune_mongla7'):
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
         if name == 'authority_mongla7':
