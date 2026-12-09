@@ -43,6 +43,7 @@
 #define HENGLA_MAV_VENDOR_ID      0x5352      // 'SR' — the SROT board
 #define HENGLA_MAV_PRODUCT_ID     0x4847      // 'HG' — Hengla firmware
 #define HENGLA_MAV_CUSTOM_VER     "HENGLA"    // ASCII → flight_custom_version[8] (max 8)
+#define SROT_BUILD_ID_SCHEMA      1
 
 // packed 32-bit software version for AUTOPILOT_VERSION.flight_sw_version
 #define HENGLA_FW_VERSION_PACKED  ( (uint32_t)HENGLA_FW_VERSION_MAJOR << 24 | \

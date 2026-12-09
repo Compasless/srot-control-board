@@ -19,6 +19,7 @@
 #include "config.h"
 #include "move_token.h"
 #include "state_types.h"
+#include <esp_ota_ops.h>
 
 // Diagnostics globals (defined in main.cpp).
 extern volatile uint32_t g_stack_hw[6];
@@ -646,7 +647,17 @@ bool sendAutopilotVersion() {
     uint8_t custom[8] = {0};
     { const char* n = HENGLA_MAV_CUSTOM_VER;
       for (int i = 0; i < 8 && n[i]; ++i) custom[i] = (uint8_t)n[i]; }
-    uint8_t zeros[8]   = {0};
+    uint8_t build_id[16] = {0};
+    uint32_t identity_schema = 0;
+    const auto* app = esp_ota_get_app_description();
+    if (app && app->magic_word == ESP_APP_DESC_MAGIC_WORD) {
+        bool known = false;
+        for (uint8_t byte : app->app_elf_sha256) known = known || byte != 0;
+        if (known) {
+            memcpy(build_id, app->app_elf_sha256, sizeof(build_id));
+            identity_schema = SROT_BUILD_ID_SCHEMA;
+        }
+    }
     uint64_t caps = MAV_PROTOCOL_CAPABILITY_MAVLINK2 |
                     MAV_PROTOCOL_CAPABILITY_PARAM_FLOAT |
                     MAV_PROTOCOL_CAPABILITY_COMMAND_INT |
@@ -668,8 +679,8 @@ bool sendAutopilotVersion() {
     // correct to treat 0 as rev 1 and fail closed. Never send 0 from a build that has a
     // meaningful revision.
     mavlink_msg_autopilot_version_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-        caps, HENGLA_FW_VERSION_PACKED, SROT_FW_BEHAVIOUR_REV, 0, 0,
-        custom, zeros, zeros, HENGLA_MAV_VENDOR_ID, HENGLA_MAV_PRODUCT_ID, 0, nullptr);
+        caps, HENGLA_FW_VERSION_PACKED, SROT_FW_BEHAVIOUR_REV, identity_schema, 0,
+        custom, build_id, build_id + 8, HENGLA_MAV_VENDOR_ID, HENGLA_MAV_PRODUCT_ID, 0, nullptr);
     return mav::tx(m);
 }
 

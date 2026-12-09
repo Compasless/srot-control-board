@@ -9,6 +9,11 @@ SystemState g_state;
 Params g_params{};
 static std::vector<mavlink_message_t> sent;
 static bool accept_tx = true;
+static constexpr uint32_t ESP_APP_DESC_MAGIC_WORD = 0xABCD5432;
+static struct { uint32_t magic_word; uint8_t app_elf_sha256[32]; } app_description {
+    ESP_APP_DESC_MAGIC_WORD, {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16}
+};
+static const auto* esp_ota_get_app_description() { return &app_description; }
 namespace mav {
 bool tx(const mavlink_message_t& msg) {
     if (!accept_tx) return false;
@@ -54,6 +59,27 @@ int main() {
         assert(command((float)id) == MAV_RESULT_ACCEPTED);
         assert(sent.size() == 1 && sent[0].msgid == id);
     }
+    sent.clear();
+    assert(command(MAVLINK_MSG_ID_AUTOPILOT_VERSION) == MAV_RESULT_ACCEPTED);
+    mavlink_autopilot_version_t version;
+    mavlink_msg_autopilot_version_decode(&sent.back(), &version);
+    assert(version.os_sw_version == SROT_BUILD_ID_SCHEMA);
+    assert(version.middleware_sw_version == SROT_FW_BEHAVIOUR_REV);
+    assert(!memcmp(version.flight_custom_version, "HENGLA\0\0", 8));
+    assert(!memcmp(version.middleware_custom_version, app_description.app_elf_sha256, 8));
+    assert(!memcmp(version.os_custom_version, app_description.app_elf_sha256 + 8, 8));
+    app_description.magic_word = 0;
+    assert(command(MAVLINK_MSG_ID_AUTOPILOT_VERSION) == MAV_RESULT_ACCEPTED);
+    mavlink_msg_autopilot_version_decode(&sent.back(), &version);
+    assert(version.os_sw_version == 0);
+    const uint8_t unknown[8] = {};
+    assert(!memcmp(version.middleware_custom_version, unknown, 8));
+    assert(!memcmp(version.os_custom_version, unknown, 8));
+    app_description.magic_word = ESP_APP_DESC_MAGIC_WORD;
+    memset(app_description.app_elf_sha256, 0, sizeof(app_description.app_elf_sha256));
+    assert(command(MAVLINK_MSG_ID_AUTOPILOT_VERSION) == MAV_RESULT_ACCEPTED);
+    mavlink_msg_autopilot_version_decode(&sent.back(), &version);
+    assert(version.os_sw_version == 0);
     sent.clear();
     for (float id : {-1.f, -2.f, .5f, 16777216.f}) assert(command(id) == MAV_RESULT_DENIED);
     assert(command(MAVLINK_MSG_ID_GPS_RAW_INT) == MAV_RESULT_UNSUPPORTED);

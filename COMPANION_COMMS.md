@@ -1010,3 +1010,28 @@ axis finish with `FAIL range`, preserving the previous calibration. These checks
 do not establish mounting orientation or physical sensor accuracy.
 Motor detection fails and clears its output override if attitude/gyro freshness
 is lost or gyro components are non-finite. Output-clear mutex misses are retried.
+
+### Hengla build identity, schema 1
+
+`AUTOPILOT_VERSION.os_sw_version = 1` identifies the build-identity schema.
+Concatenate `middleware_custom_version[8]` followed by `os_custom_version[8]`
+as raw bytes, then encode lowercase hexadecimal to obtain the 128-bit `build_id`.
+This is the first 16 bytes of the ESP application descriptor's ELF SHA-256.
+`flight_custom_version` remains the HENGLA product tag and
+`middleware_sw_version` remains the compatibility revision. A missing/invalid
+descriptor or zero ELF hash yields schema 0 and zero identity bytes. Legacy
+schema 0 is identity unknown. Query with REQUEST_MESSAGE AUTOPILOT_VERSION or
+REQUEST_AUTOPILOT_CAPABILITIES while disarmed.
+
+Each clean-source ESP32 CI artifact contains `build-manifest.json`, pairing the
+ID with the complete ELF SHA-256, source commit/tree, clean/patched status,
+profile, target, output backend, resolved build flags/packages, and final ELF,
+BIN and MAP hashes. The manifest generator verifies that the binary's embedded
+ELF hash matches the retained ELF and that source records remain clean and
+unchanged across the build. Manifest publication is restricted to clean CI
+builds. Local modified builds can report an identity without a CI manifest.
+
+Hosts must match schema and identity to a trusted manifest and retain its full
+source/profile/artifact evidence. An ID alone supplies no attestation. Unknown
+or unmatched builds remain unverified. Pico identity and its freshness are
+separate pending work in SROT #112 and Mongla #606/#618.

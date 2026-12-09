@@ -34,12 +34,14 @@ jobs:
           git rev-parse HEAD > "$RUNNER_TEMP/command-evidence/source-commit.txt"
           git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/command-evidence/source-tree.txt"
           git show -s --format=fuller HEAD > "$RUNNER_TEMP/command-evidence/source.txt"
+          test -z "$(git status --porcelain --untracked-files=all)"
           g++ --version > "$RUNNER_TEMP/command-evidence/native-compiler.txt"
           python3 --version > "$RUNNER_TEMP/command-evidence/python-version.txt"
       - name: Run actual-source behavioral regressions
         run: |
           set -o pipefail
           python3 test/host/run_regressions.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/host-regressions.log"
+          PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_build_manifest.py
       - name: Run native estimator and allocator regressions
         if: matrix.environment == 'esp32-mongla7-fused-distance'
         run: |
@@ -56,6 +58,7 @@ jobs:
           "$RUNNER_TEMP/pio-venv/bin/python" -m platformio run -e "$FIRMWARE_ENVIRONMENT" -j 2 2>&1 | tee "$RUNNER_TEMP/command-evidence/compiler.log"
           "$RUNNER_TEMP/pio-venv/bin/python" -m platformio pkg list -e "$FIRMWARE_ENVIRONMENT" > "$RUNNER_TEMP/command-evidence/resolved-packages.txt"
           sha256sum ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.elf" ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.bin" ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.map" > "$RUNNER_TEMP/command-evidence/image-sha256.txt"
+          PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/pio-venv/bin/python" tools/build_manifest.py --profile "$FIRMWARE_ENVIRONMENT" --evidence "$RUNNER_TEMP/command-evidence" --core-dir "$PLATFORMIO_CORE_DIR"
       - name: Verify the selected backend was linked
         run: |
           "$PLATFORMIO_CORE_DIR/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm" -C ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.elf" > "$RUNNER_TEMP/command-evidence/linked-symbols.txt"
