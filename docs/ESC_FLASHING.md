@@ -2,19 +2,20 @@
 
 ## Why you need this
 SROT runs the thrusters in **bidirectional DShot** so the Pico reads each ESC's **RPM** back. That
-RPM is what makes the board:
-- **detect the ESC** (an ESC with no telemetry shows "not detected"),
-- run the **closed-loop RPM controller** (voltage-independent thrust), and
-- give **constant-distance timed moves** (the whole AUTO/move design).
+RPM supports ESC health detection and the optional RPM controller. Measured-distance
+moves require independent camera velocity and a qualified distance firmware profile;
+RPM feedback alone does not measure vehicle displacement.
 
 Stock **BLHeli_S** firmware does **not** support bidirectional DShot — so out of the box the board
 says "no ESC" even though the motor beeps and spins. **Bluejay** is a drop-in successor to BLHeli_S
 that **adds bidirectional DShot + RPM telemetry** to the same ESC hardware. Flash Bluejay once and the
 ESC works fully on this board.
 
-> **Safety on this board:** until an ESC reports telemetry, the Pico automatically drives that motor
-> **open-loop** (feedforward only, no integrator) so it can never run away. So it's safe to arm/test
-> with stock ESCs — you just won't get RPM/closed-loop until Bluejay is flashed.
+> **Controller mode:** with `RPM_LOOP=0` (the Hengla default), the Pico sends the
+> ESP32's raw DShot demand, with or without telemetry. In optional `RPM_LOOP=1`,
+> missing telemetry stops integrator updates, while feedforward, the P term and
+> the held integrator still contribute to output. Telemetry loss does not select
+> a different controller mode. Qualify that mode and its telemetry before use.
 
 ## What you need
 - A spare **ESP32 DevKit V1** as the flashing interface — it bit-bangs a single-pin half-duplex
@@ -118,18 +119,21 @@ flash for every v0.21.0 `_H_` build. BB21 fully supports **bidirectional DShot /
 ## Step 4 — Back on the SROT board
 - **Wiring:** ESC 1–8 signal → Pico **GP6…GP13** (`DSHOT_PIN[]`, `src/pico/main.cpp`), common
   ground. DShot300. Props **off** for the first power-up.
-- **Params (Bondor):** `RPM_LOOP = 1` (closed loop) and `DSHOT_BIDIR = 1` (bidir + RPM). Both
-  already default to 1 — but if you set `DSHOT_BIDIR = 0` earlier to bench-run stock ESCs, set it
-  back. `DSHOT_BIDIR` is applied only while **disarmed** (it rebuilds the PIO drivers).
+- **Params (Bondor):** retain `RPM_LOOP=0` (raw DShot, the default) and
+  `DSHOT_BIDIR=1` (telemetry, the default). The optional `RPM_LOOP=1` controller
+  requires measured tuning and reliable telemetry; the previous hull oscillated
+  with it enabled. `DSHOT_BIDIR` applies only while **disarmed** because it
+  rebuilds the PIO drivers. Read back the installed values after an update.
 - **⚠️ Check the motor pole count.** `THR_POLE_PAIRS = 7` is **hardcoded** in `src/pico/main.cpp`
   (assumes a 14-pole motor) and mechanical RPM is `eRPM / THR_POLE_PAIRS`. A different pole count
   makes every RPM reading wrong by a fixed ratio — and since the closed loop *targets* RPM, it will
   hold the wrong speed. Count the magnets inside the bell = poles; pole pairs = poles / 2. Changing
   it needs a Pico reflash, not a param.
-- **Scaling:** `RPM_MAX` (default 4000) and `RPM_FF_A` (default 0.00025 ≈ 1/`RPM_MAX`) should match
+- **Scaling:** `RPM_MAX` (default 3600) and `RPM_FF_A` (default 0.000278 ≈ 1/`RPM_MAX`) should match
   the thruster's real top RPM — keep `RPM_FF_A ≈ 1/RPM_MAX` when you change one.
-- Power up. In Bondor the thruster should show **detected**, `ESC_STATUS` RPM appears, and the RPM
-  closed loop engages (Motor-Tune / constant-distance moves work).
+- Power up while disarmed and verify **detected** with fresh `ESC_STATUS` telemetry
+  in Bondor. Detection establishes the telemetry path; controller and measured-move
+  qualification require their own checks.
 - Note RPM telemetry is **magnitude only**; the sign is taken from the commanded direction
   (`signedRpm()`), so a motor spun backwards by hand still reads positive.
 
