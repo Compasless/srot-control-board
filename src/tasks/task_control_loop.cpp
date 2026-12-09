@@ -63,6 +63,7 @@ struct LoopIn {
     float      pm1;          // SBC / electronics battery (local ADC)
     float      thr_volts;    // THRUSTER battery (2nd board via ESP-NOW); 0 = none/stale
     // stunt / pattern / autotune
+    uint32_t   manoeuvre_seq;
     StuntAxis  stunt_axis;
     float      stunt_target_deg;
     float      pattern_headroom;
@@ -98,6 +99,7 @@ static void readInputs(LoopIn& in) {
             in.armed = c.armed;  in.mode = c.mode;
             in.sp_roll = c.sp_roll; in.sp_pitch = c.sp_pitch; in.sp_yaw = c.sp_yaw;
             in.sp_throttle = c.sp_throttle; in.sp_forward = c.sp_forward; in.sp_lateral = c.sp_lateral;
+            in.manoeuvre_seq = c.manoeuvre.seq;
             in.stunt_axis = c.stunt_axis;
             in.stunt_target_deg = c.stunt_target_deg;
             in.pattern_headroom = c.pattern_return_depth;
@@ -332,6 +334,7 @@ void Task_ControlLoop(void* pv) {
     bool prev_mtune = false;
     bool s_fs_surface = false;
     uint32_t preserve_auto_hold_seq = 0;
+    uint32_t prev_manoeuvre_seq = 0;
     uint32_t prev_mv_seq = 0;        // AUTO move-command edge
     bool kill_inhibit = false;
     bool kill_inhibit_published = false;
@@ -354,6 +357,8 @@ void Task_ControlLoop(void* pv) {
             StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
             if (lk.ok()) {
                 g_state.control.kill_inhibit = kill_inhibit;
+                if (kill_inhibit)
+                    g_state.control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::POWER);
                 kill_inhibit_published = kill_inhibit;
             }
         }
@@ -406,7 +411,10 @@ void Task_ControlLoop(void* pv) {
                 auto& control = g_state.control;
                 s_fs_surface = control.armed;
                 control.failsafe_surface = s_fs_surface;
-                if (s_fs_surface) control.mode = FlightMode::SURFACE;
+                if (s_fs_surface) {
+                    control.mode = FlightMode::SURFACE;
+                    control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::FAILSAFE);
+                }
                 else in.armed = false;
             }
             if (s_fs_surface) in.mode = FlightMode::SURFACE;
@@ -481,6 +489,7 @@ void Task_ControlLoop(void* pv) {
             {   // A stale stick from before the disarm must not become thrust on re-arm.
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
                 if (lk.ok()) {
+                    g_state.control.manoeuvre.finish(MoveOutcome::CANCELLED, ManoeuvreReason::DISARM);
                     g_state.control.sp_forward = 0; g_state.control.sp_lateral  = 0;
                     g_state.control.sp_throttle = 0; g_state.control.sp_yaw     = 0;
                     g_state.control.sp_roll = 0;     g_state.control.sp_pitch   = 0;
@@ -526,7 +535,10 @@ void Task_ControlLoop(void* pv) {
             }
             in.mode = FlightMode::STABILIZE;
             StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
-            if (lk.ok()) g_state.control.mode = FlightMode::STABILIZE;
+            if (lk.ok()) {
+                g_state.control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::SENSOR);
+                g_state.control.mode = FlightMode::STABILIZE;
+            }
         }
 
         // MOTOR_DETECT finished (the routine cleared itself) -> return to MANUAL so the
@@ -574,7 +586,10 @@ void Task_ControlLoop(void* pv) {
         }
 
         // On mode entry, reset controllers and arm the stunt/pattern SMs.
-        if (in.mode != prev_mode) {
+        const bool new_manoeuvre = in.manoeuvre_seq != prev_manoeuvre_seq &&
+            (in.mode == FlightMode::STUNT || in.mode == FlightMode::PATTERN);
+        if (in.mode != prev_mode || new_manoeuvre) {
+            prev_manoeuvre_seq = in.manoeuvre_seq;
             const bool auto_to_depth_hold = preserve_auto_hold_seq != 0 &&
                 preserve_auto_hold_seq == in.mv_seq && in.armed &&
                 prev_mode == FlightMode::AUTO && in.mode == FlightMode::DEPTH_HOLD;
@@ -787,7 +802,11 @@ void Task_ControlLoop(void* pv) {
                 char b[64]; snprintf(b, sizeof(b), "Disarmed: %s", why ? why : "safety abort");
                 mav_stream::queueStatusText(MAV_SEVERITY_ERROR, b);   // -> GCS log + OLED
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
-                if (lk.ok()) { g_state.control.armed = false; g_state.control.autotune_active = false; }
+                if (lk.ok()) {
+                    g_state.control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::SAFETY);
+                    g_state.control.armed = false;
+                    g_state.control.autotune_active = false;
+                }
                 in.armed = false;
                 // Clear the LOCAL latches too. They were captured before this check, so the
                 // tune branch further down still ran on an aborted tuner, saw "not running"
@@ -896,6 +915,7 @@ void Task_ControlLoop(void* pv) {
                 if (lk.ok()) {
                     g_state.control.mode = FlightMode::SURFACE;
                     g_state.control.failsafe_surface = true;
+                    g_state.control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::FAILSAFE);
                     g_state.control.autotune_active = false;
                 }
                 if (fs_why != s_fs_last) {           // was silent: it just started surfacing
@@ -1090,6 +1110,16 @@ void Task_ControlLoop(void* pv) {
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
                 if (lk.ok()) {
                     g_state.control.stunt_progress = stunt::progress();
+                    auto& ticket = g_state.control.manoeuvre;
+                    if (ticket.pending && ticket.seq == in.manoeuvre_seq &&
+                        g_state.control.mode == FlightMode::STUNT) {
+                        ticket.started = true;
+                        ticket.progress = stunt::progress();
+                        if (!running) ticket.finish(stunt::outcome(),
+                            stunt::outcome() == MoveOutcome::REACHED ? ManoeuvreReason::NONE
+                            : stunt::outcome() == MoveOutcome::TIMED_OUT ? ManoeuvreReason::TIMEOUT
+                            : ManoeuvreReason::CONTROLLER);
+                    }
                     if (!running && g_state.control.mode == FlightMode::STUNT) {
                         if (const char* reason = stunt::failureReason()) {
                             mav_stream::queueStatusText(MAV_SEVERITY_WARNING, reason);
@@ -1108,6 +1138,14 @@ void Task_ControlLoop(void* pv) {
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
                 if (lk.ok()) {
                     g_state.control.pattern_step = pattern::step();
+                    auto& ticket = g_state.control.manoeuvre;
+                    if (ticket.pending && ticket.seq == in.manoeuvre_seq &&
+                        g_state.control.mode == FlightMode::PATTERN) {
+                        ticket.started = true;
+                        ticket.progress = (float)((int)pattern::step() - 1) / 4;
+                        if (!running) ticket.finish(pattern::failureReason() ? MoveOutcome::FAILED : MoveOutcome::REACHED,
+                            pattern::failureReason() ? ManoeuvreReason::CONTROLLER : ManoeuvreReason::NONE);
+                    }
                     if (!running && g_state.control.mode == FlightMode::PATTERN) {
                         if (const char* reason = pattern::failureReason()) {
                             mav_stream::queueStatusText(MAV_SEVERITY_WARNING, reason);

@@ -316,6 +316,8 @@ static bool setMode(uint8_t mode) {
     if (control.failsafe_surface && requested != FlightMode::SURFACE) return false;
     if (requested != FlightMode::AUTOTUNE) control.autotune_active = false;
     if (control.mode != requested) control.mv_retired_seq = control.mv_seq;
+    if (control.mode != requested)
+        control.manoeuvre.finish(MoveOutcome::CANCELLED, ManoeuvreReason::MODE_CHANGE);
     control.mode = requested;
     return true;
 }
@@ -408,6 +410,7 @@ static bool setArmed(bool armed) {
     if (!lk.ok() || (armed && g_state.control.failsafe_surface)) return false;
     g_state.control.armed = armed;
     if (!armed) g_state.control.mv_retired_seq = g_state.control.mv_seq;
+    if (!armed) g_state.control.manoeuvre.finish(MoveOutcome::CANCELLED, ManoeuvreReason::DISARM);
     return true;
 }
 
@@ -433,6 +436,67 @@ static uint8_t dispatchArmingCommand(bool arm) {
 // Source of the in-flight COMMAND_LONG/INT (captured before dispatch) so a
 // long-running command (SROT_MOVE) can address its progress ACKs back to the sender.
 static uint8_t s_cmd_src_sys = 0, s_cmd_src_comp = 0;
+
+// A single retained ticket prevents a later service command from losing its predecessor's ACK.
+static uint8_t startManoeuvre(uint16_t command, float request_p1) {
+    if (!isfinite(request_p1)) return MAV_RESULT_DENIED;
+    const bool pattern = command == MAV_CMD_USER_4;
+    const float primary = request_p1 > 0 ? request_p1
+                        : pattern ? g_params.headroom_depth : g_params.stunt_spin_cnt;
+    if (!isfinite(primary) || primary <= 0 || (!pattern && !isfinite(primary * 360)))
+        return MAV_RESULT_DENIED;
+    {
+        StateLock lk(g_state.mtx_control);
+        if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+        const auto& ticket = g_state.control.manoeuvre;
+        if (ticket.pending) {
+            if (ticket.command == command && ticket.source_system == s_cmd_src_sys &&
+                ticket.source_component == s_cmd_src_comp && ticket.request_p1 == request_p1)
+                return MAV_RESULT_IN_PROGRESS;
+            return MAV_RESULT_TEMPORARILY_REJECTED;
+        }
+    }
+    const uint8_t depth_gate = manoeuvreDepthGate(pattern ? primary : g_params.headroom_depth);
+    if (depth_gate != MAV_RESULT_ACCEPTED) return depth_gate;
+    StateLock lk(g_state.mtx_control);
+    if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+    auto& control = g_state.control;
+    auto& ticket = control.manoeuvre;
+    if (ticket.pending) return MAV_RESULT_TEMPORARILY_REJECTED;
+    const bool flight_mode = control.mode == FlightMode::MANUAL || control.mode == FlightMode::ACRO ||
+                             control.mode == FlightMode::STABILIZE || control.mode == FlightMode::DEPTH_HOLD;
+    if (!control.armed || control.kill_inhibit || control.failsafe_surface ||
+        control.autotune_active || !flight_mode) {
+        mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
+            !control.armed ? "Manoeuvre refused: arm first"
+            : control.kill_inhibit ? "Manoeuvre refused: thruster power inhibited"
+            : control.failsafe_surface ? "Manoeuvre refused: failsafe surfacing"
+            : "Manoeuvre refused: select a piloting mode");
+        return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
+    uint32_t seq = ticket.seq + 1;
+    if (!seq) ++seq;
+    ticket = ManoeuvreCommand{};
+    ticket.seq = seq;
+    ticket.admitted_ms = millis();
+    ticket.command = command;
+    ticket.source_system = s_cmd_src_sys;
+    ticket.source_component = s_cmd_src_comp;
+    ticket.request_p1 = request_p1;
+    ticket.mode = pattern ? FlightMode::PATTERN : FlightMode::STUNT;
+    ticket.pending = true;
+    control.mode = ticket.mode;
+    if (pattern) {
+        control.pattern_step = PatternStep::TURN_360;
+        control.pattern_return_depth = primary;
+    } else {
+        control.stunt_axis = command == MAV_CMD_USER_1 ? StuntAxis::YAW
+                           : command == MAV_CMD_USER_2 ? StuntAxis::PITCH : StuntAxis::ROLL;
+        control.stunt_target_deg = primary * 360;
+        control.stunt_done_deg = control.stunt_progress = 0;
+    }
+    return MAV_RESULT_IN_PROGRESS;
+}
 
 // --- command dispatch --------------------------------------------------------
 // MAVLink transports selectors as floats. Validate the original value before
@@ -562,6 +626,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                         c.mv_displaced_seq = c.mv_seq;
                         c.mv_displaced_outcome = c.mv_done_seq == c.mv_seq
                             ? c.mv_done_outcome : MoveOutcome::CANCELLED;
+                        c.manoeuvre.finish(MoveOutcome::CANCELLED, ManoeuvreReason::MODE_CHANGE);
                         c.mode        = FlightMode::AUTO;
                         c.mv_type     = (uint8_t)(wire + 1);
                         c.mv_primary  = p[1];
@@ -770,53 +835,17 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             return MAV_RESULT_ACCEPTED;
         }
 
-        case MAV_CMD_USER_1:   // yaw spin
-        case MAV_CMD_USER_2:   // pitch spin
-        case MAV_CMD_USER_3: { // roll spin
-            StuntAxis axis = (command == MAV_CMD_USER_1) ? StuntAxis::YAW
-                           : (command == MAV_CMD_USER_2) ? StuntAxis::PITCH
-                                                         : StuntAxis::ROLL;
-            float spins = (p[0] > 0) ? p[0] : g_params.stunt_spin_cnt;
-            if (!(isfinite(spins) && spins > 0.0f && isfinite(spins * 360.0f)))
-                return MAV_RESULT_DENIED;
-            const uint8_t depth_gate = manoeuvreDepthGate(g_params.headroom_depth);
-            if (depth_gate != MAV_RESULT_ACCEPTED) return depth_gate;
-            StateLock lk(g_state.mtx_control);
-            if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
-            if (!g_state.control.armed || g_state.control.failsafe_surface ||
-                g_state.control.mode == FlightMode::SURFACE || g_state.control.mode == FlightMode::STUNT)
-                return MAV_RESULT_DENIED;
-            {
-                g_state.control.mode = FlightMode::STUNT;
-                g_state.control.stunt_axis = axis;
-                g_state.control.stunt_target_deg = spins * 360.0f;
-                g_state.control.stunt_done_deg = 0;
-                g_state.control.stunt_progress = 0;
-            }
-            return MAV_RESULT_ACCEPTED;
-        }
-
-        case MAV_CMD_USER_4: {  // complex pattern
-            float headroom = (p[0] > 0) ? p[0] : g_params.headroom_depth;
-            const uint8_t depth_gate = manoeuvreDepthGate(headroom);
-            if (depth_gate != MAV_RESULT_ACCEPTED) return depth_gate;
-            StateLock lk(g_state.mtx_control);
-            if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
-            if (!g_state.control.armed || g_state.control.failsafe_surface ||
-                g_state.control.mode == FlightMode::SURFACE || g_state.control.mode == FlightMode::PATTERN)
-                return MAV_RESULT_DENIED;
-            {
-                g_state.control.mode = FlightMode::PATTERN;
-                g_state.control.pattern_step = PatternStep::TURN_360;
-                g_state.control.pattern_return_depth = headroom;  // provisional; SM refines
-            }
-            return MAV_RESULT_ACCEPTED;
-        }
+        case MAV_CMD_USER_1:
+        case MAV_CMD_USER_2:
+        case MAV_CMD_USER_3:
+        case MAV_CMD_USER_4:
+            return startManoeuvre(command, p[0]);
 
         case MAV_CMD_USER_5: {  // start relay auto-tune
             StateLock lk(g_state.mtx_control);
             if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
             if (!g_state.control.armed || g_state.control.failsafe_surface ||
+                g_state.control.manoeuvre.pending ||
                 g_state.control.mode == FlightMode::SURFACE) return MAV_RESULT_DENIED;
             g_state.control.autotune_active = true;
             return MAV_RESULT_ACCEPTED;
@@ -894,6 +923,7 @@ static void onCommandLong(const mavlink_message_t& msg) {
     if (c.target_system != 0 && c.target_system != MAV_SYSTEM_ID) return;
     if (c.command == MAV_CMD_SROT_MOVE &&
         mav_stream::repeatMoveAck(msg.sysid, msg.compid, srotMoveToken(c.param6))) return;
+    if (c.confirmation && mav_stream::repeatManoeuvreAck(msg.sysid, msg.compid, c.command, c.param1)) return;
     s_cmd_src_sys = msg.sysid; s_cmd_src_comp = msg.compid;
     float p[7] = { c.param1, c.param2, c.param3, c.param4, c.param5, c.param6, c.param7 };
     uint8_t res = dispatchCommand(c.command, p);

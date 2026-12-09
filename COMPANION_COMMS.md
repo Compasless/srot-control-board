@@ -906,3 +906,34 @@ Roll/yaw spins retain passive roll/pitch angle stabilization where applicable. T
 avoids interpreting the Euler roll representation change at pitch inversion as a
 roll error. Physical rate/sign, inversion recovery and wet stopping qualification
 remain required before exposing these procedures to a mission.
+
+### USER manoeuvre terminal acknowledgments
+
+Fresh direct-USB `USER_CAP=1` advertises this contract alongside MOVE_CAP.
+USER_1/2/3/4 now return IN_PROGRESS when admitted. Progress 0 means admitted;
+1–99 confirms control-loop execution and progress, and terminal ACCEPTED with
+100 means completed. CANCELLED means disarm or an explicit mode/move change.
+FAILED means controller failure, power inhibit, failsafe, sensor loss, safety
+interruption or timeout. `COMMAND_ACK.result_param2` gives the reason, 0 none,
+1 timeout, 2 disarm, 3 failsafe, 4 propulsion-power inhibit, 5 sensor loss,
+6 safety monitor, 7 mode change, 8 controller failure. Replies target the
+original source system/component. Initial ACK is distinct from completion.
+
+One USER manoeuvre may be outstanding. Identical active retries from the same
+sender return IN_PROGRESS without restarting. A different request is temporarily
+rejected until the terminal ACK has entered the reliable transmitter. A repeated
+COMMAND_LONG with nonzero confirmation can replay the last completed request's
+terminal reply when command, sender and param1 match. A fresh intentional request
+uses confirmation 0. A client must serialize these commands because there is no
+request token on this legacy interface. Reboot or missing terminal reply leaves
+the procedure unconfirmed. Retained UART acceptance does not prove radio receipt.
+
+Admission requires an armed piloting mode (MANUAL, ACRO, STABILIZE or DEPTH_HOLD),
+no failsafe or power inhibit, and fresh pressure with the requested surface
+clearance. Competing tuning/service modes are refused. Safety/failsafe/disarm
+remain above the manoeuvre in output precedence. Completion, cancellation and
+failure survive comms lock misses and TX backpressure. A 600-second absolute
+outer deadline bounds the command record even if control-loop start is missed.
+Existing mode/command IDs and parameter units stay compatible. Mongla must gate
+operator procedure exposure on the terminal-result contract and output-isolated
+qualification. No USER manoeuvre is added to routine mission execution.

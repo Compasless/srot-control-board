@@ -655,10 +655,10 @@ void sendAutopilotVersion() {
 // COMMAND_ACK addressed back to the move's sender (Jetson), carrying progress %.
 // A tokened request's ACK carries its token above the detail byte (move_token.h).
 static bool sendMoveAck(uint8_t sys, uint8_t comp, uint8_t result, uint8_t progress,
-                        int32_t detail = 0, int32_t token = 0) {
+                        int32_t detail = 0, int32_t token = 0, uint16_t command = MAV_CMD_SROT_MOVE) {
     mavlink_message_t m;
     mavlink_msg_command_ack_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
-        MAV_CMD_SROT_MOVE, result, progress, srotMoveAckParam2(token, detail), sys, comp);
+        command, result, progress, srotMoveAckParam2(token, detail), sys, comp);
     return mav::txReliable(m);
 }
 
@@ -687,6 +687,7 @@ static void sendMoveCapability(uint32_t now) {
     // LoRa tap compares all of it.
     static constexpr char name[10] = "MOVE_CAP";
     sendNamed(now, name, (float)SROT_MOVE_CAP_TOKEN);
+    sendNamed(now, "USER_CAP", 1.0f);
 }
 
 static uint8_t moveResult(MoveOutcome outcome) {
@@ -778,6 +779,73 @@ static void updateMove(const Snap& s, uint32_t now) {
         sendNamed(now, "MV_PROG", running ? s.mv_progress : 0.0f);
         sendNamed(now, "MV_TYPE", (float)s.mv_type);
     }
+}
+
+// USER manoeuvres retain their request/result until reliable TX and retirement both succeed.
+bool repeatManoeuvreAck(uint8_t sys, uint8_t comp, uint16_t command, float request_p1) {
+    ManoeuvreCommand ticket;
+    {
+        StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(3));
+        if (!lk.ok()) return false;
+        ticket = g_state.control.manoeuvre;
+    }
+    if (!ticket.seq || ticket.pending || ticket.outcome == MoveOutcome::NONE ||
+        ticket.command != command || ticket.source_system != sys ||
+        ticket.source_component != comp || ticket.request_p1 != request_p1) return false;
+    sendMoveAck(sys, comp, moveResult(ticket.outcome),
+                ticket.outcome == MoveOutcome::REACHED ? 100 : 0,
+                (int32_t)ticket.reason, 0, command);
+    return true;
+}
+
+static void updateManoeuvre(uint32_t now) {
+    ManoeuvreCommand ticket;
+    {
+        StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(3));
+        if (!lk.ok()) return;
+        auto& control = g_state.control;
+        auto& current = control.manoeuvre;
+        if (!current.pending) return;
+        if (control.kill_inhibit) current.finish(MoveOutcome::FAILED, ManoeuvreReason::POWER);
+        else if (control.failsafe_surface || control.mode == FlightMode::SURFACE)
+            current.finish(MoveOutcome::FAILED, ManoeuvreReason::FAILSAFE);
+        else if (!control.armed) current.finish(MoveOutcome::CANCELLED, ManoeuvreReason::DISARM);
+        else if (control.mode != current.mode)
+            current.finish(MoveOutcome::CANCELLED, ManoeuvreReason::MODE_CHANGE);
+        else if (current.outcome == MoveOutcome::NONE &&
+                 now - current.admitted_ms >= (uint32_t)(SROT_MOVE_MAX_DURATION_S * 1000)) {
+            current.finish(MoveOutcome::TIMED_OUT, ManoeuvreReason::TIMEOUT);
+            control.mode = FlightMode::STABILIZE;
+            control.sp_stamp_ms = 0;
+            control.pilot_resume_pending = true;
+            control.pilot_resume_after_ms = now;
+        }
+        ticket = current;
+    }
+    static uint32_t sent_seq = 0, progress_seq = 0, last_progress_ms = 0;
+    static bool seen_start = false;
+    if (ticket.outcome == MoveOutcome::NONE) {
+        if (progress_seq == ticket.seq && seen_start == ticket.started && now - last_progress_ms < 500)
+            return;
+        const uint8_t progress = ticket.started
+            ? (uint8_t)constrain(1 + ticket.progress * 98, 1, 99) : 0;
+        if (sendMoveAck(ticket.source_system, ticket.source_component, MAV_RESULT_IN_PROGRESS,
+                        progress, 0, 0, ticket.command)) {
+            progress_seq = ticket.seq;
+            seen_start = ticket.started;
+            last_progress_ms = now;
+        }
+        return;
+    }
+    if (sent_seq != ticket.seq) {
+        if (!sendMoveAck(ticket.source_system, ticket.source_component, moveResult(ticket.outcome),
+                         ticket.outcome == MoveOutcome::REACHED ? 100 : 0,
+                         (int32_t)ticket.reason, 0, ticket.command)) return;
+        sent_seq = ticket.seq;
+    }
+    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(3));
+    if (lk.ok() && g_state.control.manoeuvre.seq == ticket.seq)
+        g_state.control.manoeuvre.pending = false;
 }
 
 // --- runtime stream rates (MAV_CMD_SET_MESSAGE_INTERVAL, 511) -----------------
@@ -952,6 +1020,7 @@ void update(uint32_t now) {
     // and suppressing them meant a move that completed inside a download window never got
     // its terminal ACK at all, hanging the companion's action. A GCS opening its Setup tab
     // (which triggers a download) must not be able to strand a move in flight.
+    updateManoeuvre(now);
     updateMove(s, now);        // AUTO move progress/completion ACKs (SROT_MOVE)
 
     // While the GCS is downloading the parameter list, throttle everything except the

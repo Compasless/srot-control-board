@@ -149,6 +149,30 @@ struct SensorState {
 // -----------------------------------------------------------------------------
 // ControlState — produced by Task_ControlLoop (Core 1), read by comms/UI
 // -----------------------------------------------------------------------------
+// USER manoeuvre ACK detail values. Append new reasons to preserve the wire contract.
+enum class ManoeuvreReason : uint8_t {
+    NONE = 0, TIMEOUT = 1, DISARM = 2, FAILSAFE = 3, POWER = 4,
+    SENSOR = 5, SAFETY = 6, MODE_CHANGE = 7, CONTROLLER = 8
+};
+
+struct ManoeuvreCommand {
+    uint32_t seq = 0, admitted_ms = 0;
+    uint16_t command = 0;
+    uint8_t source_system = 0, source_component = 0;
+    FlightMode mode = FlightMode::MANUAL;
+    float request_p1 = 0, progress = 0;
+    bool pending = false, started = false;
+    MoveOutcome outcome = MoveOutcome::NONE;
+    ManoeuvreReason reason = ManoeuvreReason::NONE;
+
+    void finish(MoveOutcome result, ManoeuvreReason why) {
+        if (pending && outcome == MoveOutcome::NONE) {
+            outcome = result;
+            reason = why;
+        }
+    }
+};
+
 struct ControlState {
     bool        armed = false;
     bool        kill_inhibit = false;
@@ -174,6 +198,8 @@ struct ControlState {
     // PID outputs fed into the mixer (torque/force demands)
     float       out_roll = 0, out_pitch = 0, out_yaw = 0;
     float       out_throttle = 0, out_forward = 0, out_lateral = 0;
+
+    ManoeuvreCommand manoeuvre;
 
     // Stunt sub-state
     StuntAxis   stunt_axis = StuntAxis::NONE;

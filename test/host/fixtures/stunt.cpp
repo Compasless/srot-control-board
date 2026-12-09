@@ -19,6 +19,7 @@ static void standalone(bool depth_ok) {
     struct {
         float roll = 0, pitch = 0, gx = 0, gy = 0, gz = 0, sp_throttle = .5f;
         bool depth_ok;
+        uint32_t manoeuvre_seq = 0;
     } in;
     in.depth_ok = depth_ok;
     float roll = 1, pitch = 1, yaw = 1, thr = 1, fwd = 1, lat = 1;

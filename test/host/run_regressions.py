@@ -30,6 +30,7 @@ cases = {
     'pico_usb': [],
     'arming': ['control/arming.cpp'],
     'stunt': ['control/stunt.cpp', 'control/attitude_control.cpp'],
+    'manoeuvre': [],
     'trim': ['control/attitude_control.cpp', 'control/depth_control.cpp', 'control/feedforward.cpp'],
     'dshot': ['drivers/dshot_out.cpp'],
     'mission': ['comms/mission.cpp'],
@@ -71,6 +72,17 @@ for name, modules in cases.items():
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('            if (armed && am >= 0 && am < NUM_THRUSTERS)')
             (Path(d)/'motor_tune_output.inc').write_text(source[start:source.index('\n',start)])
+        if name=='manoeuvre':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('static uint8_t startManoeuvre(')
+            (Path(d)/'manoeuvre_admission.inc').write_text(source[start:source.index('// --- command dispatch',start)])
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('static bool sendMoveAck(')
+            end=source.index('struct MoveReceipt',start)
+            result=source.index('static uint8_t moveResult(')
+            result_end=source.index('// Completion is explicit',result)
+            report=source.index('bool repeatManoeuvreAck(')
+            (Path(d)/'manoeuvre_reporting.inc').write_text(source[start:end]+source[result:result_end]+source[report:source.index('// --- runtime stream rates',report)])
         if name=='stunt':
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('                bool running = stunt::update(')
