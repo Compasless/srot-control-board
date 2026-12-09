@@ -71,6 +71,11 @@ for name, modules in cases.items():
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('            if (armed && am >= 0 && am < NUM_THRUSTERS)')
             (Path(d)/'motor_tune_output.inc').write_text(source[start:source.index('\n',start)])
+        if name=='stunt':
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('                bool running = stunt::update(')
+            end=source.index('            } else if (in.mode == FlightMode::PATTERN)',start)
+            (Path(d)/'stunt_output.inc').write_text(source[start:end])
         if name=='attitude_frame':
             source=(root/'src/drivers/bno085.cpp').read_text()
             start=source.index('static bool decodeAttitude(')

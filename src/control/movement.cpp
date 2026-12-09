@@ -397,7 +397,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         case PH_STYLE: {
             bool spinning = stunt::update(roll, pitch, gx, gy, gz, dt, d.roll, d.pitch, d.yaw);
             d.spin = true;
-            if (!spinning) { s_phase = PH_DONE; d.spin = false; s_outcome = MoveOutcome::REACHED; }
+            if (!spinning) { s_phase = PH_DONE; d.spin = false; s_outcome = stunt::outcome(); }
             break;
         }
         case PH_HOLD:

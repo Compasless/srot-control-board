@@ -472,7 +472,10 @@ continues through settlement. `ARC` combines forward translation with a signed
 yaw-rate target.
 
 ### 11.5 Style, preemption, safety, feedback
-`STYLE` delegates to the spin controller (§ stunt: N×360° roll) then re-levels. The shared
+`STYLE` delegates to the spin controller (§ stunt: N×360° roll) then re-levels.
+The shared spin controller enforces twice the nominal rotation duration plus 5 s,
+capped at 600 s, and preserves failure/timeout in the movement terminal outcome.
+Pitch spins damp passive body rates through inversion to avoid Euler-roll discontinuities. The shared
 STUNT/STYLE controller integrates signed body rotation in the commanded direction, so reverse
 motion undoes progress and oscillation cannot satisfy a full turn. Every command has a
 **timeout** (brakes out) and is **preemptible** — a new command takes over directly;

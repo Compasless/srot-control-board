@@ -1086,11 +1086,19 @@ void Task_ControlLoop(void* pv) {
                 bool running = stunt::update(in.roll, in.pitch, in.gx, in.gy, in.gz, dt,
                                              roll, pitch, yaw);
                 fwd = lat = 0;
-                thr = in.sp_throttle;
+                thr = running ? in.sp_throttle : 0;
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
                 if (lk.ok()) {
                     g_state.control.stunt_progress = stunt::progress();
-                    if (!running) g_state.control.mode = FlightMode::STABILIZE;
+                    if (!running && g_state.control.mode == FlightMode::STUNT) {
+                        if (const char* reason = stunt::failureReason()) {
+                            mav_stream::queueStatusText(MAV_SEVERITY_WARNING, reason);
+                            g_state.control.mode = in.depth_ok ? FlightMode::DEPTH_HOLD
+                                                               : FlightMode::STABILIZE;
+                        } else {
+                            g_state.control.mode = FlightMode::STABILIZE;
+                        }
+                    }
                 }
             } else if (in.mode == FlightMode::PATTERN) {
                 bool running = pattern::update(in.roll, in.pitch, in.yaw, in.gx, in.gy, in.gz,

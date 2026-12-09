@@ -888,3 +888,21 @@ Legacy QGC diagnostics and MAG_CAL reports are still emitted for existing client
 SUCCESS confirms the in-memory calibration result. Flash persistence has its
 separate save/failure reporting and requires disarm. Mongla commissioning clients
 can consume these messages without changing MAVLink command IDs or parameter units.
+
+### Stunt failure handling
+
+Standalone STUNT and AUTO STYLE share a wall-clock deadline of twice the nominal
+rotation time plus 5 seconds, capped at the 600-second movement ceiling. Missing
+rotation or oscillation therefore ends TIMED_OUT. Non-finite attitude/rate samples
+or an invalid request end FAILED. The spin controller emits zero torque when it
+ends, including on success. Standalone failures report `Stunt stopped: rotation
+timeout` or `Stunt stopped: invalid sensor input`, zero pilot heave for the terminal
+cycle, and hand off to DEPTH_HOLD with healthy pressure or STABILIZE otherwise.
+Safety-monitor disarm and failsafe SURFACE retain precedence. AUTO STYLE carries
+the outcome into its existing sequence-bound terminal COMMAND_ACK.
+
+During pitch revolutions the passive roll and yaw axes use zero body-rate targets.
+Roll/yaw spins retain passive roll/pitch angle stabilization where applicable. This
+avoids interpreting the Euler roll representation change at pitch inversion as a
+roll error. Physical rate/sign, inversion recovery and wet stopping qualification
+remain required before exposing these procedures to a mission.
