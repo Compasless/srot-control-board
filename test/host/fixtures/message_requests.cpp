@@ -212,7 +212,7 @@ int main() {
     assert(raw.data[14] == 65535 && raw.data[15] == 65535);
     sent.clear();
     assert(command(MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY) == MAV_RESULT_ACCEPTED);
-    mavlink_debug_float_array_decode(&sent.back(), &raw);
+    mavlink_msg_debug_float_array_decode(&sent.back(), &raw);
     assert(raw.time_usec == g_state.thrusters.rpm_evidence_stamp_us && raw.data[7] == 65535);
     sent.clear();
     g_state.mtx_thrusters->fail_next = 1;

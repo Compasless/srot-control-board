@@ -130,5 +130,8 @@ int main() {
     packet(BidirDshotTelemetryType::ERPM,1000); output(2000);
     test_us+=500; packet(BidirDshotTelemetryType::ERPM,1000); output(2000);
     assert(s_rpm_interval_us[0]==500 && fabsf(s_integ[0]-.005f)<1e-6f);
+    s_raw_sequence[0]=65535;
+    test_us+=500; packet(BidirDshotTelemetryType::ERPM,1000);
+    assert(s_raw_sequence[0]==0);
     puts("Pico PI: sample ownership, gap/reset, gain units, rails/slew/floor, unwind and rollover PASS");
 }
