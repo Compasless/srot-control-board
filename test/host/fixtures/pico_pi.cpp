@@ -2,6 +2,8 @@
 #include "thruster_link_proto.h"
 
 static uint32_t test_us = 100000;
+static uint64_t time_us_64() { return test_us; }
+static const unsigned THR_POLE_PAIRS=1;
 #define micros() test_us
 static const uint32_t OUT_PERIOD_US = TL_OUT_PERIOD_US, RPM_FEEDBACK_TIMEOUT_US = 50000;
 static float g_rpm_kp=.6f, g_rpm_ki=.02f, g_rpm_ff_a=.00025f, g_rpm_max=4000;
@@ -11,6 +13,8 @@ static float s_integ[8]{}, s_prev_lvl[8]{}, s_filt_rpm[8]{};
 static uint32_t s_rpm_sample_us[8]{}, s_rpm_interval_us[8]{}, s_last_tlm_ms[8]{}, s_nospin_ms[8]{};
 static bool s_rpm_new[8]{};
 static bool s_rpm_known[8]{};
+static uint16_t s_raw_magnitude[8]{}, s_raw_sequence[8]{};
+static uint64_t s_raw_stamp_us[8]{};
 static uint16_t s_tc_erpm[8]{}, s_tc_edt[8]{}, s_tc_crc[8]{}, s_tc_none[8]{};
 static int s_prev_dir[8]{};
 static int16_t signedRpm(int, int, uint32_t value) { return (int16_t)value; }
@@ -69,11 +73,13 @@ int main() {
     for (int i=0;i<20;++i) { test_us+=500; output(2000); }
     assert(fabsf(s_integ[0]-.05f)<1e-6f);
     const uint32_t measured=s_rpm_sample_us[0];
+    const uint16_t sequence=s_raw_sequence[0];
     packet(BidirDshotTelemetryType::VOLTAGE,0);
     packet(BidirDshotTelemetryType::CHECKSUM_ERROR,0);
     packet(BidirDshotTelemetryType::NO_PACKET,0);
     output(2000);
     assert(s_rpm_sample_us[0]==measured && !s_rpm_new[0]);
+    assert(s_raw_sequence[0]==sequence && s_raw_stamp_us[0]==measured);
     test_us=measured+RPM_FEEDBACK_TIMEOUT_US;
     assert(warning());
     assert(fabsf(output(2000)-.5f)<1e-6f && s_integ[0]==0);

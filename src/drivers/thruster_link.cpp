@@ -4,6 +4,7 @@
 
 #include "drivers/thruster_link.h"
 #include "thruster_link_proto.h"
+#include <esp_timer.h>
 
 namespace thruster_link {
 
@@ -17,6 +18,14 @@ static uint32_t        s_flap_count   = 0;   // link-drop events (diagnostic)
 static uint32_t        s_pico_uptime  = 0;   // last Pico uptime_ms from telemetry
 static tl_identity_t   s_identity{};
 static uint32_t        s_identity_stamp_ms = 0;
+static tl_rpm_evidence_t s_rpm_evidence{};
+static uint64_t s_rpm_evidence_stamp_us = 0;
+static uint16_t s_rpm_evidence_epoch = 1;
+
+static void invalidateRpmEvidence() {
+    if (s_rpm_evidence_stamp_us && ++s_rpm_evidence_epoch == 0) ++s_rpm_evidence_epoch;
+    s_rpm_evidence_stamp_us = 0;
+}
 
 void begin() {
     pinMode(PIN_PICO_ESTOP, OUTPUT);
@@ -64,26 +73,50 @@ void sendConfig(float kp, float ki, float ff_a, float idle_rpm, float max_rpm,
 }
 
 bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fault) {
-    static uint8_t buf[sizeof(tl_tlm_t) > sizeof(tl_identity_t) ? sizeof(tl_tlm_t) : sizeof(tl_identity_t)];
+    static uint8_t buf[sizeof(tl_rpm_evidence_t)];
     static uint16_t expected = 0;
     bool got = false;
     uint8_t rpm_updated = 0;
-    if (!s_last_tlm_ms || millis() - s_last_tlm_ms >= PICO_LINK_TIMEOUT_MS) s_identity_stamp_ms = 0;
+    if (!s_last_tlm_ms || millis() - s_last_tlm_ms >= PICO_LINK_TIMEOUT_MS) {
+        s_identity_stamp_ms = 0;
+        invalidateRpmEvidence();
+    }
 
     while (s_uart.available()) {
         uint8_t b = (uint8_t)s_uart.read();
         s_last_byte_ms = millis();                        // any byte = the Pico is alive
         if (s_rx_idx == 0)      { if (b == TL_MAGIC_TLM_0) buf[s_rx_idx++] = b; }
         else if (s_rx_idx == 1) {
-            if (b == TL_MAGIC_TLM_1 || b == TL_MAGIC_ID_1) {
+            if (b == TL_MAGIC_TLM_1 || b == TL_MAGIC_ID_1 || b == TL_MAGIC_RPM_1) {
                 buf[s_rx_idx++] = b;
-                expected = b == TL_MAGIC_TLM_1 ? sizeof(tl_tlm_t) : sizeof(tl_identity_t);
+                expected = b == TL_MAGIC_TLM_1 ? sizeof(tl_tlm_t) :
+                           (b == TL_MAGIC_ID_1 ? sizeof(tl_identity_t) : sizeof(tl_rpm_evidence_t));
             } else s_rx_idx = b == TL_MAGIC_TLM_0 ? 1 : 0;
         }
         else {
             buf[s_rx_idx++] = b;
             if (s_rx_idx >= expected) {
                 s_rx_idx = 0;
+                if (buf[1] == TL_MAGIC_RPM_1) {
+                    tl_rpm_evidence_t frame;
+                    memcpy(&frame, buf, sizeof(frame));
+                    if (frame.crc != tl_rpm_evidence_crc(&frame)) { s_crc_errs++; continue; }
+                    if (frame.schema != TL_RPM_SCHEMA) { invalidateRpmEvidence(); continue; }
+                    const int32_t ahead_ms = (int32_t)((uint32_t)(frame.boot_us / 1000) - s_pico_uptime);
+                    bool valid = s_last_tlm_ms && millis() - s_last_tlm_ms < PICO_LINK_TIMEOUT_MS &&
+                                 ahead_ms >= 0 && ahead_ms < (int32_t)PICO_LINK_TIMEOUT_MS;
+                    for (const auto& sample : frame.sample) {
+                        valid = valid && sample.magnitude <= 32000 && sample.direction >= -1 && sample.direction <= 1 &&
+                            (!(sample.flags & TL_ST_RPM_VALID) || (sample.age_us < 50000 && sample.age_us <= frame.boot_us)) &&
+                            (!(sample.flags & TL_ST_DIR_KNOWN) || (sample.flags & (TL_ST_RPM_VALID | TL_ST_DIR_TRACKED)) ==
+                                (TL_ST_RPM_VALID | TL_ST_DIR_TRACKED)) &&
+                            ((sample.flags & TL_ST_DIR_KNOWN) ? sample.direction != 0 : sample.direction == 0);
+                    }
+                    if (!valid || frame.boot_us <= s_rpm_evidence.boot_us) continue;
+                    s_rpm_evidence = frame;
+                    s_rpm_evidence_stamp_us = (uint64_t)esp_timer_get_time();
+                    continue;
+                }
                 if (buf[1] == TL_MAGIC_ID_1) {
                     tl_identity_t identity;
                     memcpy(&identity, buf, sizeof(identity));
@@ -104,7 +137,11 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
                     if (t.status[i] & TL_ST_RPM_VALID) rpm_updated |= 1u << i;
                 }
                 fault = t.fault_mask;
-                if ((int32_t)(t.uptime_ms - s_pico_uptime) < 0) s_identity_stamp_ms = 0;
+                if ((int32_t)(t.uptime_ms - s_pico_uptime) < 0) {
+                    s_identity_stamp_ms = 0;
+                    invalidateRpmEvidence();
+                    s_rpm_evidence.boot_us = 0;
+                }
                 s_pico_uptime = t.uptime_ms;
                 s_last_tlm_ms = millis();
                 got = true;
@@ -128,11 +165,22 @@ bool buildIdentity(tl_identity_t& identity, uint32_t& stamp_ms) {
     return valid;
 }
 
+bool rpmEvidence(tl_rpm_evidence_t& frame, uint64_t& stamp_us, uint16_t& epoch) {
+    const uint64_t now = (uint64_t)esp_timer_get_time();
+    if (s_rpm_evidence_stamp_us && now - s_rpm_evidence_stamp_us >= (uint64_t)PICO_LINK_TIMEOUT_MS * 1000)
+        invalidateRpmEvidence();
+    const bool valid = linkOk() && s_rpm_evidence_stamp_us;
+    frame = valid ? s_rpm_evidence : tl_rpm_evidence_t{};
+    stamp_us = valid ? s_rpm_evidence_stamp_us : 0;
+    epoch = s_rpm_evidence_epoch;
+    return valid;
+}
+
 // "SILENT" = no bytes at all (Pico stopped/reset) vs "NOISE" = bytes arriving but CRC-failing.
 bool bytesRecent() { return (millis() - s_last_byte_ms) <= 150; }
 
 // Flush stale/partial RX and reset framing so re-lock after a gap is clean (no buffered junk).
-void resyncRx() { while (s_uart.available()) s_uart.read(); s_rx_idx = 0; }
+void resyncRx() { while (s_uart.available()) s_uart.read(); s_rx_idx = 0; invalidateRpmEvidence(); }
 
 uint32_t flapCount() { return ++s_flap_count; }   // call once per drop; returns new count
 uint32_t picoUptime() { return s_pico_uptime; }   // last Pico uptime_ms reported

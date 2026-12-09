@@ -21,6 +21,7 @@ bool tx(const mavlink_message_t& msg) {
     return true;
 }
 }
+static int64_t esp_timer_get_time();
 namespace mav_stream {
 #include "requested_messages.inc"
 }
@@ -189,6 +190,36 @@ int main() {
     mavlink_msg_esc_status_decode(&sent[0], &signed_status);
     assert(signed_status.rpm[0] == -700);
     sent.clear();
+
+    assert(command(MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY) == MAV_RESULT_TEMPORARILY_REJECTED);
+    auto& evidence = g_state.thrusters.rpm_evidence;
+    evidence.schema = TL_RPM_SCHEMA;
+    evidence.boot_us = 0x123456789ABCDEF0ULL;
+    evidence.sample[0] = {1200,65535,1234,-1,TL_ST_RPM_VALID|TL_ST_DIR_TRACKED|TL_ST_DIR_KNOWN};
+    evidence.sample[1].age_us = UINT32_MAX;
+    g_state.thrusters.pico_tlm_stamp_ms = host_millis;
+    g_state.thrusters.rpm_evidence_stamp_us = esp_timer_get_time();
+    g_state.thrusters.rpm_evidence_epoch = 42;
+    assert(command(MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY) == MAV_RESULT_ACCEPTED);
+    assert(sent.size() == 1);
+    mavlink_debug_float_array_t raw;
+    mavlink_msg_debug_float_array_decode(&sent.back(), &raw);
+    assert(raw.array_id == SROT_RPM_EVIDENCE_ARRAY_ID && !strncmp(raw.name,"RPM_EVID",10));
+    assert(raw.time_usec == (uint64_t)esp_timer_get_time());
+    assert(raw.data[0] == 1 && raw.data[1] == 42);
+    assert(raw.data[2] == 0xDEF0 && raw.data[3] == 0x9ABC && raw.data[4] == 0x5678 && raw.data[5] == 0x1234);
+    assert(raw.data[6] == 1200 && raw.data[7] == 65535 && raw.data[8] == 1234 && raw.data[10] == -1);
+    assert(raw.data[14] == 65535 && raw.data[15] == 65535);
+    sent.clear();
+    assert(command(MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY) == MAV_RESULT_ACCEPTED);
+    mavlink_debug_float_array_decode(&sent.back(), &raw);
+    assert(raw.time_usec == g_state.thrusters.rpm_evidence_stamp_us && raw.data[7] == 65535);
+    sent.clear();
+    g_state.mtx_thrusters->fail_next = 1;
+    assert(command(MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY) == MAV_RESULT_TEMPORARILY_REJECTED);
+    g_state.thrusters.rpm_evidence_stamp_us -= PICO_LINK_TIMEOUT_MS * 1000;
+    assert(command(MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY) == MAV_RESULT_TEMPORARILY_REJECTED);
+    assert(sent.empty());
 
     for (auto target : {std::pair<uint8_t,uint8_t>{0,0}, {MAV_SYSTEM_ID,MAV_COMPONENT_ID}}) {
         mavlink_message_t request;

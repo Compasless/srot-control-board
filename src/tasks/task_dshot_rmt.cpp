@@ -183,6 +183,9 @@ void Task_DShot_RMT(void* pv) {
                 }
                 thruster_link::buildIdentity(g_state.thrusters.pico_identity,
                                             g_state.thrusters.pico_identity_stamp_ms);
+                thruster_link::rpmEvidence(g_state.thrusters.rpm_evidence,
+                                          g_state.thrusters.rpm_evidence_stamp_us,
+                                          g_state.thrusters.rpm_evidence_epoch);
                 g_state.thrusters.link_ok = thruster_link::linkOk();
             }
         }

@@ -26,6 +26,8 @@
 #define TL_MAGIC_CFG_0     0xAA
 #define TL_MAGIC_CFG_1     0x57
 #define TL_MAGIC_ID_1      0x58
+#define TL_MAGIC_RPM_1     0x59
+#define TL_RPM_SCHEMA      1
 #define TL_ID_SCHEMA       1
 #define TL_PROTOCOL_REV    1
 #define TL_ID_TIMEOUT_MS   2500u
@@ -80,6 +82,20 @@ typedef struct __attribute__((packed)) {
     uint16_t crc;
 } tl_identity_t;
 
+typedef struct __attribute__((packed)) {
+    uint16_t magnitude, sequence;
+    uint32_t age_us;                        // age at frame construction on Pico
+    int8_t direction;                      // -1/+1 inferred, 0 unknown
+    uint8_t flags;                         // DIR_* plus RPM_VALID when age < 50 ms
+} tl_rpm_sample_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t magic0, magic1, schema;
+    uint64_t boot_us;
+    tl_rpm_sample_t sample[TL_NUM_THRUSTERS];
+    uint16_t crc;
+} tl_rpm_evidence_t;
+
 // --- ESP32 -> Pico : RPM closed-loop config (sent on boot + on change) --------
 // Lets the ESP32 (and MOTOR_TUNE) set the Pico's per-motor RPM control gains without
 // reflashing. Applied when a CRC-valid cfg frame arrives.
@@ -123,4 +139,7 @@ static inline uint16_t tl_cfg_crc(const tl_cfg_t* c) {
 }
 static inline uint16_t tl_identity_crc(const tl_identity_t* t) {
     return tl_crc16((const uint8_t*)t, sizeof(tl_identity_t) - sizeof(uint16_t));
+}
+static inline uint16_t tl_rpm_evidence_crc(const tl_rpm_evidence_t* t) {
+    return tl_crc16((const uint8_t*)t, sizeof(tl_rpm_evidence_t) - sizeof(uint16_t));
 }

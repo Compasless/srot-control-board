@@ -20,6 +20,7 @@
 #include "move_token.h"
 #include "state_types.h"
 #include <esp_ota_ops.h>
+#include <esp_timer.h>
 
 // Diagnostics globals (defined in main.cpp).
 extern volatile uint32_t g_stack_hw[6];
@@ -289,6 +290,43 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
 }
 
 // --- individual senders ------------------------------------------------------
+static bool sendRpmEvidence() {
+    tl_rpm_evidence_t frame{};
+    uint64_t receipt_us = 0;
+    uint16_t epoch = 0;
+    {
+        StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+        if (!lk.ok()) return false;
+        const auto& thr = g_state.thrusters;
+        receipt_us = thr.rpm_evidence_stamp_us;
+        if (!thr.link_ok || !thr.pico_tlm_stamp_ms ||
+            millis() - thr.pico_tlm_stamp_ms >= PICO_LINK_TIMEOUT_MS || !receipt_us ||
+            (uint64_t)esp_timer_get_time() - receipt_us >= (uint64_t)PICO_LINK_TIMEOUT_MS * 1000)
+            return false;
+        frame = thr.rpm_evidence;
+        epoch = thr.rpm_evidence_epoch;
+    }
+    float data[58]{};
+    data[0] = frame.schema;
+    data[1] = epoch;
+    for (unsigned i = 0; i < 4; ++i) data[2+i] = (uint16_t)(frame.boot_us >> (16*i));
+    for (unsigned i = 0; i < TL_NUM_THRUSTERS; ++i) {
+        const auto& sample = frame.sample[i];
+        const unsigned base = 6 + 6*i;
+        data[base] = sample.magnitude;
+        data[base+1] = sample.sequence;
+        data[base+2] = (uint16_t)sample.age_us;
+        data[base+3] = (uint16_t)(sample.age_us >> 16);
+        data[base+4] = sample.direction;
+        data[base+5] = sample.flags;
+    }
+    static constexpr char name[10] = "RPM_EVID";
+    mavlink_message_t message;
+    mavlink_msg_debug_float_array_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &message,
+        receipt_us, name, SROT_RPM_EVIDENCE_ARRAY_ID, data);
+    return mav::tx(message);
+}
+
 static bool sendHeartbeat(const Snap& s) {
     if (!s.control_valid) return false; // a missed snapshot cannot report DISARMED
     mavlink_message_t m;
@@ -719,6 +757,8 @@ bool sendAutopilotVersion() {
 
 // One-shot requests use the same encoders and health gates as scheduled telemetry.
 uint8_t requestMessage(uint32_t id) {
+    if (id == MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY)
+        return sendRpmEvidence() ? MAV_RESULT_ACCEPTED : MAV_RESULT_TEMPORARILY_REJECTED;
     if (id == MAVLINK_MSG_ID_AUTOPILOT_VERSION)
         return sendAutopilotVersion() ? MAV_RESULT_ACCEPTED : MAV_RESULT_TEMPORARILY_REJECTED;
     switch (id) {
@@ -977,6 +1017,7 @@ static StreamRate s_rates[] = {
     { MAVLINK_MSG_ID_BATTERY_STATUS,    1000, 1000 },
     { MAVLINK_MSG_ID_POWER_STATUS,      1000, 1000 },
     { MAVLINK_MSG_ID_ESC_STATUS,         200,  200 },
+    { MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY,    0,    0 },
     { MAVLINK_MSG_ID_NAMED_VALUE_FLOAT,  500,  500 },
 };
 static const int N_RATES = (int)(sizeof(s_rates) / sizeof(s_rates[0]));
@@ -1132,7 +1173,7 @@ static void configBanner(uint32_t now) {
 void update(uint32_t now) {
     configBanner(now);
     static uint32_t t_hb = 0, t_sys = 0, t_att = 0, t_imu = 0,
-                    t_prs = 0, t_hud = 0, t_bat = 0, t_pwr = 0, t_nvf = 0, t_diag = 0, t_esc = 0;
+                    t_prs = 0, t_hud = 0, t_bat = 0, t_pwr = 0, t_nvf = 0, t_diag = 0, t_esc = 0, t_rpm_evidence = 0;
     // Live intervals. HEARTBEAT is deliberately NOT allowed to be disabled: a GCS that turned
     // it off would look identical to a dead vehicle, and the companion's own liveness test
     // keys on it.
@@ -1146,6 +1187,7 @@ void update(uint32_t now) {
     const uint16_t iv_pwr = rateMs(MAVLINK_MSG_ID_POWER_STATUS);
     const uint16_t iv_esc = rateMs(MAVLINK_MSG_ID_ESC_STATUS);
     const uint16_t iv_nvf = rateMs(MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);
+    const uint16_t iv_rpm_evidence = rateMs(MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY);
     Snap s; snapshot(s);
 
     flushQueuedStatusText();   // auto-disarm / failsafe notices from the Core-1 loop
@@ -1195,6 +1237,10 @@ void update(uint32_t now) {
     }
     if (iv_pwr && now - t_pwr >= iv_pwr) { t_pwr = now; sendPowerStatus(s); }
     if (iv_esc && now - t_esc >= iv_esc) { t_esc = now; sendEscStatus(s, now); }  // per-thruster RPM
+    if (iv_rpm_evidence && now - t_rpm_evidence >= iv_rpm_evidence) {
+        t_rpm_evidence = now;
+        sendRpmEvidence();
+    }
     if (iv_nvf && now - t_nvf >= iv_nvf) {
         t_nvf = now;
         sendNamed(now, "ESC_PRES", (float)s_esc_ever_seen);
@@ -1238,6 +1284,7 @@ void update(uint32_t now) {
         if (now - last_move_cap_ms >= 1000) {
             last_move_cap_ms = now;
             sendMoveCapability(now);
+            sendNamed(now, "RPM_CAP", TL_RPM_SCHEMA);
             sendPicoBuildIdentity(now);
         }
         // Which MANUAL_CONTROL extension axes this board reads (manual_axes.h), once

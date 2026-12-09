@@ -262,6 +262,9 @@ struct ThrusterState {
     bool     link_ok = false;       // Pico link alive (fresh telemetry)
     tl_identity_t pico_identity{};
     uint32_t pico_identity_stamp_ms = 0, pico_tlm_stamp_ms = 0;
+    tl_rpm_evidence_t rpm_evidence{};
+    uint64_t rpm_evidence_stamp_us = 0;
+    uint16_t rpm_evidence_epoch = 0;
     // Control producer evidence. Written with throttle/norm/armed under this
     // mutex; consumers must not refresh it on reads or telemetry reception.
     bool     output_valid = false;

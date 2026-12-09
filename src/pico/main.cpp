@@ -26,6 +26,7 @@
 #include <PIO_DShot.h>
 #include "hardware/pio.h"
 #include "pico/mutex.h"
+#include "pico/time.h"
 #include "thruster_link_proto.h"
 #include "rpm_config_validation.h"
 
@@ -87,6 +88,8 @@ static float    s_filt_rpm[TL_NUM_THRUSTERS] = {0};   // filtered signed RPM
 static uint32_t s_rpm_sample_us[TL_NUM_THRUSTERS] = {0};
 static uint32_t s_rpm_interval_us[TL_NUM_THRUSTERS] = {0};
 static bool     s_rpm_new[TL_NUM_THRUSTERS] = {false};
+static uint16_t s_raw_magnitude[TL_NUM_THRUSTERS]{}, s_raw_sequence[TL_NUM_THRUSTERS]{};
+static uint64_t s_raw_stamp_us[TL_NUM_THRUSTERS]{};
 static const uint32_t RPM_FEEDBACK_TIMEOUT_US = 50000; // same age budget as MOTOR_TUNE
 static uint32_t s_nospin_ms[TL_NUM_THRUSTERS] = {0};  // start of a suspected no-spin
 static uint32_t s_last_tlm_ms[TL_NUM_THRUSTERS] = {0}; // last valid telemetry -> "present"
@@ -109,6 +112,9 @@ static bool     s_beep_prev   = false;
 auto_init_mutex(s_mtx);
 static volatile uint32_t s_last_cmd_ms = 0;
 struct Shared {
+    uint16_t raw_magnitude[TL_NUM_THRUSTERS], raw_sequence[TL_NUM_THRUSTERS];
+    uint64_t raw_stamp_us[TL_NUM_THRUSTERS];
+    int8_t direction[TL_NUM_THRUSTERS];
     int16_t cmd[TL_NUM_THRUSTERS];      // raw DShot 3D value (0 | 48..2047) from ESP32
     uint8_t flags;
     uint8_t seq;
@@ -236,6 +242,7 @@ static float rpmLevel(int motor, int16_t target, uint32_t now_us) {
 static void initDrivers(bool bidir) {
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
         s_rpm_sample_us[i] = s_rpm_interval_us[i] = 0;
+        s_raw_stamp_us[i] = 0;
         s_rpm_new[i] = false;
         s_rpm_known[i] = s_rpm_reversing[i] = false;
         s_direction_cmd[i] = 0;
@@ -362,6 +369,9 @@ void loop() {
             uint32_t tval = 0;
             switch (s_esc[i]->getTelemetryPacket(&tval)) {
             case BidirDshotTelemetryType::ERPM: {
+                s_raw_magnitude[i] = (uint16_t)min(tval / THR_POLE_PAIRS, (uint32_t)32000);
+                ++s_raw_sequence[i];
+                s_raw_stamp_us[i] = time_us_64();
                 int16_t meas = signedRpm(i, s_prev_dir[i], tval);   // sign from the frame it answers
                 observeRpm(i, meas, micros());
                 status[i] |= TL_ST_RPM_VALID;
@@ -450,6 +460,12 @@ void loop() {
     mutex_enter_blocking(&s_mtx);
     memcpy(s_sh.rpm, rpm, sizeof(rpm));
     memcpy(s_sh.status, status, sizeof(status));
+    for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+        s_sh.raw_magnitude[i] = s_raw_magnitude[i];
+        s_sh.raw_sequence[i] = s_raw_sequence[i];
+        s_sh.raw_stamp_us[i] = s_raw_stamp_us[i];
+        s_sh.direction[i] = s_rpm_known[i] ? s_rpm_sign[i] : 0;
+    }
     s_sh.fault_mask = fault;
     mutex_exit(&s_mtx);
 
@@ -556,6 +572,38 @@ static void sendBuildIdentity(uint32_t now) {
     last_identity_ms = now;
 }
 
+static void sendRpmEvidence(uint32_t now) {
+    static uint32_t last_evidence_ms = 0;
+    if (now - last_evidence_ms < 20 || Serial1.availableForWrite() < (int)sizeof(tl_rpm_evidence_t)) return;
+    tl_rpm_evidence_t frame{};
+    uint64_t stamp_us[TL_NUM_THRUSTERS];
+    frame.magic0 = TL_MAGIC_TLM_0;
+    frame.magic1 = TL_MAGIC_RPM_1;
+    frame.schema = TL_RPM_SCHEMA;
+    mutex_enter_blocking(&s_mtx);
+    for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+        frame.sample[i].magnitude = s_sh.raw_magnitude[i];
+        frame.sample[i].sequence = s_sh.raw_sequence[i];
+        frame.sample[i].direction = s_sh.direction[i];
+        frame.sample[i].flags = s_sh.status[i] & (TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN | TL_ST_REVERSING);
+        stamp_us[i] = s_sh.raw_stamp_us[i];
+    }
+    mutex_exit(&s_mtx);
+    frame.boot_us = time_us_64();
+    for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+        const uint64_t age = stamp_us[i] ? frame.boot_us - stamp_us[i] : UINT64_MAX;
+        frame.sample[i].age_us = age < UINT32_MAX ? (uint32_t)age : UINT32_MAX;
+        if (age < RPM_FEEDBACK_TIMEOUT_US) frame.sample[i].flags |= TL_ST_RPM_VALID;
+        else {
+            frame.sample[i].flags &= ~TL_ST_DIR_KNOWN;
+            frame.sample[i].direction = 0;
+        }
+    }
+    frame.crc = tl_rpm_evidence_crc(&frame);
+    Serial1.write((const uint8_t*)&frame, sizeof(frame));
+    last_evidence_ms = now;
+}
+
 void loop1() {
     static const uint16_t BUFCAP = sizeof(tl_cmd_t) > sizeof(tl_cfg_t) ? sizeof(tl_cmd_t)
                                                                        : sizeof(tl_cfg_t);
@@ -617,4 +665,5 @@ void loop1() {
         Serial1.write((const uint8_t*)&t, sizeof(t));
     }
     sendBuildIdentity(now);
+    sendRpmEvidence(now);
 }

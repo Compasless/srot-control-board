@@ -1136,6 +1136,62 @@ is the reversal-pending mask. NaN denotes unavailable or legacy untracked status
 Signed ESC_STATUS banks are emitted only when all four channels have fresh inferred
 direction. Unsigned ESC_TELEMETRY banks continue carrying magnitude. Hosts must
 preserve the distinction between an inferred direction and independent measurement.
-Per-channel acquisition sequence/provenance transport and exact-assembly physical
-direction validation remain open in #88. Existing firmware without DIR_TRACKED
+Exact-assembly physical direction validation remains open in #88. Existing firmware without DIR_TRACKED
 supplies unknown signed direction to the new learning gates.
+
+### Per-channel RPM receipt evidence, schema 1
+
+Pico sends the additive CRC16-protected `AA 59` frame in
+`shared/thruster_link_proto.h` at up to 50 Hz when UART capacity is available.
+Each channel carries raw unsigned mechanical RPM, a uint16 sample sequence,
+receipt age in microseconds, inferred direction and validity/reversal flags.
+Only an accepted eRPM report advances the raw sequence and 64-bit Pico receipt
+timestamp. The age is evaluated against the frame's 64-bit Pico boot clock after
+the shared-state snapshot. Extended telemetry and retransmission preserve the
+sample identity. Sequence wraps modulo 65536. Frame boot time minus sample age
+recovers the original Pico receipt time for valid samples. Sensor acquisition
+time is unavailable on the ESC protocol.
+
+Here RPM_VALID means the raw receipt is younger than 50 ms at frame construction.
+DIR_KNOWN remains command/low-speed inference. Unknown direction is 0, inferred
+reverse/forward are -1/+1. Missing or older-than-uint32-range ages saturate to
+UINT32_MAX and clear validity. Driver recreation invalidates raw receipt stamps.
+
+Hengla validates schema, CRC, ranges, direction consistency and frame ordering
+against the active Pico telemetry clock. Duplicate or reordered frames cannot
+refresh the cache receipt. Metadata cannot keep the RPM link alive. Link loss,
+detected Pico reset, metadata expiry or unsupported schema invalidate the cache.
+A nonzero uint16 relay epoch changes when an established cache is invalidated.
+This epoch marks observed transport/reset boundaries. It supplies no boot attestation.
+
+`REQUEST_MESSAGE DEBUG_FLOAT_ARRAY` (350) queries the latest evidence. Missing,
+expired or busy snapshots return TEMPORARILY_REJECTED. `RPM_CAP=1` advertises the
+encoder once per second. Scheduled message 350 defaults to disabled and uses the
+existing SET/GET_MESSAGE_INTERVAL API. A commissioning client can request 5 Hz
+with interval 200000 µs, accounting for the roughly 264-byte packet in its link
+budget. Existing telemetry defaults are preserved.
+
+The reply has `array_id=1`, name `RPM_EVID`, and 58 float slots containing exact
+integers. Header `time_usec` is the original Hengla receipt time of this metadata
+frame. Repeated queries preserve that header and all source identities.
+
+| Slots | Meaning |
+| --- | --- |
+| 0 | Schema 1 |
+| 1 | Hengla relay epoch, nonzero uint16 |
+| 2..5 | Pico frame boot microseconds, four low-to-high uint16 words |
+| 6+6*i | Channel i+1 raw magnitude in mechanical RPM |
+| 7+6*i | Channel sample sequence, uint16 |
+| 8+6*i, 9+6*i | Raw receipt age, low and high uint16 words |
+| 10+6*i | Direction -1, 0 or +1 |
+| 11+6*i | Validity/direction/reversal flags |
+| 54..57 | Reserved, zero |
+
+Clients must validate schema, finite integral fields and word ranges, group by
+epoch/frame time, preserve each raw source receipt identity, and invalidate on
+epoch changes or expired relay receipts. Add elapsed relay/host age when deciding
+current freshness. Pico and Hengla clocks remain distinct. UART transport latency
+and sensor acquisition timing remain unmeasured. This diagnostic transport
+provides the original decode receipt evidence needed by Mongla #502/#509.
+The existing filtered-RPM control interface and installed hardware qualification
+remain separate from the raw evidence stream.

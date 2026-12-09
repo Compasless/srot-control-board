@@ -7,11 +7,15 @@
 #include "thruster_link_proto.h"
 
 SystemState g_state;
+static int64_t esp_timer_get_time() { return (int64_t)host_millis*1000; }
 namespace thruster_link {
 static uint32_t s_last_byte_ms=0, s_last_tlm_ms=0, s_crc_errs=0, s_pico_uptime=0;
 static uint8_t s_rx_idx=0;
 static tl_identity_t s_identity{};
 static uint32_t s_identity_stamp_ms = 0;
+static tl_rpm_evidence_t s_rpm_evidence{};
+static uint64_t s_rpm_evidence_stamp_us = 0;
+static uint16_t s_rpm_evidence_epoch = 1;
 static struct {
     std::deque<uint8_t> bytes;
     int available() const { return static_cast<int>(bytes.size()); }
@@ -22,6 +26,12 @@ static struct {
 
 static const uint32_t __pico_build_note[] = {4,20,3,0x00554E47,1,2,3,4,5};
 namespace pico_sender {
+static int s_mtx=0;
+static void mutex_enter_blocking(int* depth) { assert((*depth)++==0); }
+static void mutex_exit(int* depth) { assert(--(*depth)==0); }
+static uint64_t time_us_64() { return (uint64_t)host_millis*1000; }
+static constexpr uint32_t RPM_FEEDBACK_TIMEOUT_US=50000;
+#include "pico_shared.inc"
 static struct {
     int room = 1024;
     std::vector<uint8_t> bytes;
@@ -29,6 +39,7 @@ static struct {
     void write(const uint8_t* data, size_t size) { bytes.insert(bytes.end(), data, data+size); }
 } Serial1;
 #include "pico_identity_send.inc"
+#include "pico_evidence_send.inc"
 }
 struct Named { uint32_t stamp; std::string name; float value; };
 static std::vector<Named> named;
@@ -173,5 +184,70 @@ int main() {
     assert(learning_mask(host_millis + 50) == 0);
     g_state.thrusters.esc_status[0] = TL_ST_DIR_KNOWN;
     assert(learning_mask(host_millis) == 0);
+    host_millis = 50000;
+    held.uptime_ms = host_millis;
+    receive(held); assert(thruster_link::poll(rpm,st,fault));
+    pico_sender::s_sh.raw_magnitude[0] = 1200;
+    pico_sender::s_sh.raw_sequence[0] = 65535;
+    pico_sender::s_sh.raw_stamp_us[0] = (uint64_t)host_millis*1000 - 1000;
+    pico_sender::s_sh.direction[0] = -1;
+    pico_sender::s_sh.status[0] = TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN;
+    pico_sender::Serial1.bytes.clear();
+    pico_sender::sendRpmEvidence(host_millis);
+    assert(pico_sender::Serial1.bytes.size() == sizeof(tl_rpm_evidence_t));
+    tl_rpm_evidence_t evidence;
+    memcpy(&evidence,pico_sender::Serial1.bytes.data(),sizeof(evidence));
+    assert(evidence.sample[0].magnitude == 1200 && evidence.sample[0].sequence == 65535);
+    assert(evidence.sample[0].age_us == 1000 && evidence.sample[0].direction == -1);
+    assert(evidence.sample[1].age_us == UINT32_MAX && !(evidence.sample[1].flags & TL_ST_RPM_VALID));
+    const auto original = evidence;
+    auto push_evidence = [&](tl_rpm_evidence_t frame, bool corrupt=false) {
+        frame.crc = tl_rpm_evidence_crc(&frame);
+        if (corrupt) frame.crc ^= 1;
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&frame);
+        for (size_t i=0;i<sizeof(frame);++i) thruster_link::s_uart.bytes.push_back(bytes[i]);
+        assert(!thruster_link::poll(rpm,st,fault)); // metadata cannot refresh RPM-link liveness
+    };
+    const auto wire_evidence = pico_sender::Serial1.bytes;
+    for (size_t i=0;i<wire_evidence.size()/2;++i) thruster_link::s_uart.bytes.push_back(wire_evidence[i]);
+    assert(!thruster_link::poll(rpm,st,fault));
+    uint64_t receipt=0;
+    uint16_t epoch=0;
+    assert(!thruster_link::rpmEvidence(evidence,receipt,epoch));
+    for (size_t i=wire_evidence.size()/2;i<wire_evidence.size();++i) thruster_link::s_uart.bytes.push_back(wire_evidence[i]);
+    assert(!thruster_link::poll(rpm,st,fault));
+    assert(thruster_link::rpmEvidence(evidence,receipt,epoch) && receipt == (uint64_t)host_millis*1000);
+    const auto original_receipt = receipt;
+    const auto original_epoch = epoch;
+    host_millis += 10;
+    push_evidence(original);
+    assert(thruster_link::rpmEvidence(evidence,receipt,epoch) && receipt == original_receipt);
+    host_millis += 10;
+    pico_sender::Serial1.bytes.clear();
+    pico_sender::sendRpmEvidence(host_millis);
+    tl_rpm_evidence_t next;
+    memcpy(&next,pico_sender::Serial1.bytes.data(),sizeof(next));
+    assert(next.sample[0].sequence == 65535 && next.sample[0].age_us == 21000);
+    assert(next.boot_us-next.sample[0].age_us == original.boot_us-original.sample[0].age_us);
+    push_evidence(next);
+    assert(thruster_link::rpmEvidence(evidence,receipt,epoch) && receipt > original_receipt);
+    const auto latest_receipt = receipt;
+    push_evidence(original); // reordered earlier metadata cannot replace newer evidence
+    push_evidence(next,true);
+    assert(thruster_link::rpmEvidence(evidence,receipt,epoch) && receipt == latest_receipt);
+    auto malformed_evidence = next;
+    malformed_evidence.boot_us += 1000; malformed_evidence.sample[0].direction = 2;
+    push_evidence(malformed_evidence);
+    assert(thruster_link::rpmEvidence(evidence,receipt,epoch) && receipt == latest_receipt);
+    host_millis += PICO_LINK_TIMEOUT_MS;
+    assert(!thruster_link::rpmEvidence(evidence,receipt,epoch) && epoch != original_epoch);
+    held.uptime_ms = 1;
+    receive(held); assert(thruster_link::poll(rpm,st,fault));
+    next.boot_us = 1000; next.sample[0].age_us = 500; next.sample[0].sequence = 0;
+    push_evidence(next);
+    assert(thruster_link::rpmEvidence(evidence,receipt,epoch) && evidence.sample[0].sequence == 0);
+    next.schema = 99; next.boot_us += 1000;
+    push_evidence(next);
+    assert(!thruster_link::rpmEvidence(evidence,receipt,epoch));
     puts("RPM freshness: burst updates, held data, unknown-direction learning gates and CRC rejection PASS");
 }

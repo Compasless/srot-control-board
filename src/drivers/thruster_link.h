@@ -45,5 +45,6 @@ void     resyncRx();
 uint32_t flapCount();
 uint32_t picoUptime();   // last Pico uptime_ms (detect a Pico reset = value jumps backward)
 bool buildIdentity(tl_identity_t& identity, uint32_t& stamp_ms);
+bool rpmEvidence(tl_rpm_evidence_t& frame, uint64_t& stamp_us, uint16_t& epoch);
 
 }  // namespace thruster_link

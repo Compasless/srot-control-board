@@ -91,10 +91,15 @@ for name, modules in cases.items():
         if name=='rpm_freshness':
             source=(root/'src/drivers/thruster_link.cpp').read_text()
             start=source.index('bool poll(')
-            (Path(d)/'rpm_poll.inc').write_text(source[start:source.index('// "SILENT"',start)])
+            invalidate=source[source.index('static void invalidateRpmEvidence('):source.index('void begin()')]
+            (Path(d)/'rpm_poll.inc').write_text(invalidate+source[start:source.index('// "SILENT"',start)])
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static void sendBuildIdentity(')
-            (Path(d)/'pico_identity_send.inc').write_text(source[start:source.index('void loop1()',start)])
+            (Path(d)/'pico_identity_send.inc').write_text(source[start:source.index('static void sendRpmEvidence(',start)])
+            start=source.index('static void sendRpmEvidence(')
+            (Path(d)/'pico_evidence_send.inc').write_text(source[start:source.index('void loop1()',start)])
+            start=source.index('struct Shared {')
+            (Path(d)/'pico_shared.inc').write_text(source[start:source.index('static tl_cfg_t s_pending_cfg',start)])
             source=(root/'src/comms/mav_stream.cpp').read_text()
             start=source.index('static void sendPicoBuildIdentity(')
             (Path(d)/'pico_identity_publish.inc').write_text(source[start:source.index('static void configBanner(',start)])
