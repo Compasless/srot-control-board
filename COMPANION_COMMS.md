@@ -1069,3 +1069,23 @@ protocol revision, source/toolchain evidence, full ELF SHA-256 and final BIN/ELF
 UF2 hashes. Its `identity_algorithm` is `gnu-linker-sha1-prefix128`. The generator
 extracts the actual linker note and checks that the same note is in the BIN.
 Build identity supports artifact matching and supplies no security attestation.
+
+### RPM configuration admission
+
+Hengla parameter writes and Pico configuration frames share the same finite-value
+bounds. RPM_KP is 0..5, RPM_KI 0..1 per 500 µs output cycle, RPM_FF_A 0..0.001,
+RPM_IDLE 0..1500 rpm, RPM_MAX 1..32000 rpm, RPM_FILT and RPM_SLEW 0..1,
+RPM_MIN_TGT 0..1000 rpm, and MOT_SPIN_MIN 0..0.5. RPM_LOOP and DSHOT_BIDIR
+accept exactly 0 or 1. Invalid writes leave the existing live/stored value intact.
+Non-finite scalar parameter writes are rejected at the shared parameter setter.
+
+On boot, invalid stored values use only that row's compiled default in RAM.
+A warning reports the affected row count. Existing NVS values remain available
+until an explicit parameter write or save. Valid stored tuning is preserved and
+the defaults schema version is unchanged.
+
+Pico rejects the entire CRC-invalid or out-of-range config frame and increments
+the `cfg_bad` counter in its USB diagnostic line. Valid frames replace one pending
+snapshot under the existing command mutex. The output core applies the complete
+snapshot at its next cycle. Runtime DShot driver replacement retains its disarmed
+gate. PI saturation and eRPM sample-freshness improvements remain tracked in #62.

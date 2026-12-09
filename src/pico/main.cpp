@@ -27,6 +27,7 @@
 #include "hardware/pio.h"
 #include "pico/mutex.h"
 #include "thruster_link_proto.h"
+#include "rpm_config_validation.h"
 
 // ---- board config (edit to match your wiring / motors) ----------------------
 // ESC1..8 signal → Pico GP6..GP13 (4 on PIO0, 4 on PIO1).
@@ -112,6 +113,20 @@ struct Shared {
     uint8_t fault_mask;
 };
 static Shared s_sh = {};
+static tl_cfg_t s_pending_cfg{};
+static bool s_config_pending = false;
+static volatile uint32_t s_config_rejected = 0;
+
+static void acceptConfig(const tl_cfg_t& cfg) {
+    if (cfg.crc != tl_cfg_crc(&cfg) || !rpm_config_valid(cfg)) {
+        ++s_config_rejected;
+        return;
+    }
+    mutex_enter_blocking(&s_mtx);
+    s_pending_cfg = cfg;
+    s_config_pending = true;
+    mutex_exit(&s_mtx);
+}
 
 // Map our protocol raw DShot value (0 stop | 48..2047 in 3D bands) -> the
 // library's sendThrottle() range (0 stop | 1..2000, it internally adds 47).
@@ -196,6 +211,15 @@ void loop() {
     mutex_enter_blocking(&s_mtx);
     memcpy(cmd, s_sh.cmd, sizeof(cmd));
     flags = s_sh.flags;
+    if (s_config_pending) {
+        g_rpm_kp = s_pending_cfg.kp; g_rpm_ki = s_pending_cfg.ki;
+        g_rpm_ff_a = s_pending_cfg.ff_a; g_rpm_idle = s_pending_cfg.idle_rpm;
+        g_rpm_filt = s_pending_cfg.filt; g_rpm_slew = s_pending_cfg.slew;
+        g_rpm_loop = s_pending_cfg.loop_mode; s_desired_bidir = s_pending_cfg.dshot_bidir;
+        g_rpm_max = s_pending_cfg.max_rpm;
+        g_rpm_spin_min = s_pending_cfg.spin_min; g_rpm_min_target = s_pending_cfg.min_target_rpm;
+        s_config_pending = false;
+    }
     mutex_exit(&s_mtx);
 
     uint32_t now = millis();
@@ -398,8 +422,8 @@ void loop() {
     if (now - dbg_ms >= 500 && dbg_sent == dbg_size) {
         dbg_ms = now;
         dbg_size = snprintf(dbg_line, sizeof(dbg_line),
-                            "link=%d armed=%d bidir=%d rpm_mode=%d loop=%d | ",
-                            link_ok, armed, s_bidir, rpm_mode, g_rpm_loop);
+                            "link=%d armed=%d bidir=%d rpm_mode=%d loop=%d cfg_bad=%lu | ",
+                            link_ok, armed, s_bidir, rpm_mode, g_rpm_loop, (unsigned long)s_config_rejected);
         dbg_sent = 0;
         for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
             // cmd = what the ESP32 asked for (raw DShot in test/raw mode, target RPM in RPM
@@ -522,19 +546,7 @@ void loop1() {
                     s_last_cmd_ms = millis();
                 } else {
                     tl_cfg_t cfg; memcpy(&cfg, buf, sizeof(cfg));
-                    if (cfg.crc != tl_cfg_crc(&cfg)) continue;
-                    g_rpm_kp = cfg.kp; g_rpm_ki = cfg.ki; g_rpm_ff_a = cfg.ff_a;
-                    g_rpm_idle = cfg.idle_rpm; g_rpm_filt = cfg.filt; g_rpm_slew = cfg.slew;
-                    g_rpm_loop = cfg.loop_mode;
-                    s_desired_bidir = cfg.dshot_bidir;   // core0 applies it (disarmed only)
-                    if (cfg.max_rpm > 1.0f) g_rpm_max = cfg.max_rpm;
-                    // Low-end shaping (MOT_SPIN_MIN / RPM_MIN_TGT). Clamp: a bad value
-                    // here would either make the thrusters creep at centre or swallow the
-                    // whole low end, so keep both inside sane bounds.
-                    if (cfg.spin_min >= 0.0f && cfg.spin_min <= 0.5f)
-                        g_rpm_spin_min = cfg.spin_min;
-                    if (cfg.min_target_rpm >= 0.0f && cfg.min_target_rpm <= 1000.0f)
-                        g_rpm_min_target = cfg.min_target_rpm;
+                    acceptConfig(cfg);
                 }
             }
         }

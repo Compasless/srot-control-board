@@ -27,6 +27,7 @@ cases = {
     'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'rpm_freshness': [],
+    'pico_config': [],
     'velocity_receiver': [],
     'pico_usb': [],
     'arming': ['control/arming.cpp'],
@@ -63,6 +64,12 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/name
+        if name=='pico_config':
+            source=(root/'src/pico/main.cpp').read_text()
+            start=source.index('static tl_cfg_t s_pending_cfg')
+            (Path(d)/'pico_config_accept.inc').write_text(source[start:source.index('// Map our protocol',start)])
+            start=source.index('    if (s_config_pending) {')
+            (Path(d)/'pico_config_apply.inc').write_text(source[start:source.index('    mutex_exit(&s_mtx);',start)])
         if name=='rpm_freshness':
             source=(root/'src/drivers/thruster_link.cpp').read_text()
             start=source.index('bool poll(')
@@ -152,6 +159,8 @@ for name, modules in cases.items():
             (Path(d)/'params_set.inc').write_text(source[start:source.index('static bool saveAll(')])
         if name == 'persistence':
             source=(root/'src/comms/params.cpp').read_text()
+            start=source.index('static uint16_t s_invalid_stored_count')
+            (Path(d)/'params_stored.inc').write_text(source[start:source.index('void init()',start)])
             start=source.index('void resetAllToDefaults(')
             (Path(d)/'params_reset.inc').write_text(source[start:source.index('uint16_t count(',start)])
             start=source.index('static bool saveAll(')

@@ -143,13 +143,19 @@ Outer angle loop: `error × ATC_ANG_*_P → desired rate`. Inner rate loop:
 | `ST_RPM_MAX` | 4500 | Safety: over-speed (rpm) that auto-disarms (MOTOR_TUNE). |
 | `MTUNE_EN` | 0 | Must be 1 to allow MOTOR_TUNE (spins thrusters — run in water). |
 | `RPM_KP` / `RPM_KI` | 0.6 / 0.02 | Pico per-motor RPM PI gains. KI is an integral step per 500 µs cycle. MOTOR_TUNE converts its per-second estimate to this unit. |
-| `RPM_FF_A` | 0.00025 | Feedforward slope (norm-throttle per rpm ≈ 1/RPM_MAX). |
+| `RPM_FF_A` | 0.000278 | Feedforward slope (norm-throttle per rpm ≈ 1/RPM_MAX). |
 | `RPM_IDLE` | 0 | Dynamic-idle target rpm (min rotation; 0 = stop when centred). |
-| `RPM_MAX` | 4000 | \|rpm\| that maps to full throttle. |
+| `RPM_MAX` | 3600 | \|rpm\| that maps to full throttle. |
 | `RPM_FILT` | 0.30 | Measured-rpm IIR alpha (0..1). |
 | `RPM_SLEW` | 0 | Max output-level change per Pico cycle (0 = no slew limit). |
 | `RPM_LOOP` | **0** | **Control loop: 0 = open-loop (recommended, the default) · 1 = closed-loop RPM (PI).** ⚠ **Do not set this to 1 for stabilisation.** An RPM setpoint loop inside the attitude path makes the vehicle oscillate — a 1° disturbance produces spin-up/stop/spin-up cycling. That is architectural, not a tuning problem (thruster dynamics are a slow nonlinear lag; no mainstream flight or ROV firmware closes a thrust loop on RPM). Use `THR_TRIM_EN` for voltage-independent thrust instead. Closed-loop needs bidir-DShot telemetry (Bluejay). Pushed live to the Pico; boot default is `THR_RPM_CLOSED_LOOP` (`config.h:218`). |
 | `DSHOT_BIDIR` | 1 | **DShot output mode: 1 = bidirectional (inverted, RPM telemetry → detection + closed loop) · 0 = normal DShot (any DShot ESC, e.g. stock BLHeli_S, spins but no RPM).** Pushed to the Pico; a change re-creates the PIO drivers **while disarmed**. Use 0 to bench a non-bidir ESC; 1 for the real setup. |
+
+RPM configuration uses shared bounds on Hengla and Pico. KP accepts 0..5, KI
+0..1, FF_A 0..0.001, IDLE 0..1500, MAX 1..32000, FILT/SLEW 0..1,
+MIN_TGT 0..1000 and MOT_SPIN_MIN 0..0.5. LOOP/BIDIR accept exactly 0 or 1.
+Non-finite or out-of-range writes are rejected. Invalid stored rows use their
+defaults in RAM and generate a boot warning, preserving other tuning and NVS.
 
 ### AUTO movement (mode AUTO=23; Jetson-offloaded moves — see ALGORITHMS.md §11, COMPANION_COMMS.md)
 Timer-based (duration × speed); no distance sensor/estimate.

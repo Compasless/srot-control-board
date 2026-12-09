@@ -8,6 +8,7 @@
 #include "comms/mavlink_bridge.h"
 #include "control/calibration.h"
 #include "control/frames.h"
+#include "rpm_config_validation.h"
 
 SystemState g_state;
 Params g_params{};
@@ -33,6 +34,7 @@ static bool calSet(uint8_t, float value) {
     return true;
 }
 #include "params_pending.inc"
+#include "params_stored.inc"
 #include "params_reset.inc"
 #include "params_set.inc"
 #include "params_save.inc"
@@ -148,5 +150,18 @@ int main() {
     g_state.control.armed = false;
     assert(storage(2) == MAV_RESULT_ACCEPTED);
     assert(!params::writesPending() && Preferences::data["A"] == 1);
+    const unsigned writes_before_invalid = Preferences::writes;
+    assert(!params::set("A", NAN) && !params::set("A", INFINITY));
+    params::s_table[0].name = "RPM_KP";
+    assert(!params::set("RPM_KP", 5.1f));
+    assert(!params::set("RPM_KP", -1));
+    assert(params::first == 1 && Preferences::writes == writes_before_invalid);
+    assert(params::set("RPM_KP", .7f));
+    assert(params::first == .7f);
+    params::s_table[0].name = "A";
+    assert(params::storedValue("RPM_MAX", 0, 3600) == 3600);
+    assert(params::storedValue("RPM_FILT", NAN, .3f) == .3f);
+    assert(params::storedValue("RPM_KP", .8f, .6f) == .8f);
+    assert(params::invalidStoredCount() == 2);
     puts("persistence: armed deferral, exact/latest values, unlocked saves, lock retries and failures PASS");
 }

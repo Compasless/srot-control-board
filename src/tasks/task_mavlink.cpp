@@ -112,6 +112,12 @@ void announceBoot() {
         mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
                                    "Params reset to build defaults");
     }
+    if (params::invalidStoredCount()) {
+        char message[50];
+        snprintf(message, sizeof(message), "%u invalid stored params: defaults in RAM",
+                 (unsigned)params::invalidStoredCount());
+        mav_stream::sendStatusText(MAV_SEVERITY_WARNING, message);
+    }
     // Louder than a defaults reset: this also wipes the sensor CALIBRATION, which lives in
     // the same NVS. Expected exactly once, after the partition was enlarged. Any other time
     // it means the flash storage itself failed.

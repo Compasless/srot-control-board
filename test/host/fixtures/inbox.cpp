@@ -6,6 +6,7 @@
 #include "comms/command_inbox.h"
 #include "config.h"
 #include "state_types.h"
+#include "rpm_config_validation.h"
 #include "control/frames.h"   // params::set asks frames::selectable
 SystemState g_state;
 static std::function<void()> preempt;

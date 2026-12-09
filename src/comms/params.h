@@ -198,6 +198,7 @@ bool defaultsWereReset();
 // NVS partition was enlarged; at any other time it means the flash storage failed. Reported
 // to the GCS so it is never silent.
 bool nvsWasReformatted();
+uint16_t invalidStoredCount(); // invalid stored values replaced in RAM by their row defaults
 
 // True if init() rewrote a stored PM2_VMULT from the old volts-per-ADC-count units to the new
 // aux-voltage trim (1.0 = as reported by the 2nd board). One-shot and persisted, so the value
