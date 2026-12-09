@@ -82,10 +82,19 @@ runs in memory, and the automatic save to the BNO085's own flash is disabled
 during temporary ICM captures. Named telemetry includes
 `ICM_OK`, `ICM_N`, `ICM_MISS`, `ICM_IO` (I2C read errors),
 `ICM_AGE` (maximum sample age at sensor-state publication, ms),
+`ICM_GAP` (longest interval between accepted data-ready edges, ms),
+`ICM_LATE` (accepted intervals of 20 ms or more),
 `ICM_TASK` (maximum interval between sensor-task passes, ms),
 `ICM_BNO` and `ICM_BARO` (maximum poll durations, ms), and the six raw axes.
 The driver expects
 device ID 0x42 at address 0x68. GPIO13 belongs to RMT thruster 3 in RMT builds.
+
+`python tools/icm_timing.py capture COM9 icm-timing.json` records a
+65-second disarmed timing run. `python tools/icm_timing.py report icm-timing.json`
+rechecks an existing capture offline. The timing screen uses at least 20
+seconds after startup and requires at least 190 accepted samples/s and no
+20 ms sample-age or interval violation. The age and gap maxima are measured
+since boot. The interval counter catches brief outages between GCS reports.
 
 To measure the mount with the disarmed logging firmware, run
 `python tools/icm_mount.py capture COM9 icm-poses.json` with pyserial and

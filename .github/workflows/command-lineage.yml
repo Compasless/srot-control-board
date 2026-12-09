@@ -44,6 +44,7 @@ jobs:
             python3 test/bar30_poll/run.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/bar30-regressions.log"
           PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_build_manifest.py
           PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_icm_mount.py
+          PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_icm_timing.py
       - name: Run native estimator and allocator regressions
         if: matrix.environment == 'esp32-mongla7-fused-distance'
         run: |

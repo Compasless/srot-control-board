@@ -148,6 +148,7 @@ struct SensorState {
     Vec3f icm_gyro, icm_accel;
     uint32_t icm_stamp_us = 0, icm_missed = 0, icm_received = 0;
     uint32_t icm_io_errors = 0, icm_max_age_us = 0;
+    uint32_t icm_max_gap_us = 0, icm_late_gaps = 0;
     uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
 #endif
 #ifdef SROT_ICM_CONTROL
@@ -159,7 +160,7 @@ struct SensorState {
 #endif
     bool imuFresh(uint32_t now) const {
 #ifdef SROT_ICM_CONTROL
-        if (!control_gyro_stamp_us || micros()-control_gyro_stamp_us >= 20000u) return false;
+        if (!control_gyro_stamp_us || micros()-control_gyro_stamp_us >= ICM_GYRO_FRESHNESS_US) return false;
 #endif
         return imu_valid && imu_attitude_stamp_ms && imu_gyro_stamp_ms &&
                now - imu_attitude_stamp_ms < IMU_STALE_MS && now - imu_gyro_stamp_ms < IMU_STALE_MS;

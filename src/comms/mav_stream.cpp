@@ -56,6 +56,7 @@ struct Snap {
     Vec3f icm_gyro, icm_accel;
     uint32_t icm_missed = 0, icm_received = 0;
     uint32_t icm_io_errors = 0, icm_max_age_us = 0;
+    uint32_t icm_max_gap_us = 0, icm_late_gaps = 0;
     uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
     bool icm_fresh = false;
 #endif
@@ -107,13 +108,15 @@ static void snapshot(Snap& s) {
             s.mag_acc = x.cal_mag;
             s.imu_ok = x.imuFresh(millis());
 #ifdef SROT_ICM42605
-            s.icm_fresh = x.icm_stamp_us && micros()-x.icm_stamp_us < 20000u;
+            s.icm_fresh = x.icm_stamp_us && micros()-x.icm_stamp_us < ICM_GYRO_FRESHNESS_US;
             s.icm_gyro = x.icm_gyro;
             s.icm_accel = x.icm_accel;
             s.icm_missed = x.icm_missed;
             s.icm_received = x.icm_received;
             s.icm_io_errors = x.icm_io_errors;
             s.icm_max_age_us = x.icm_max_age_us;
+            s.icm_max_gap_us = x.icm_max_gap_us;
+            s.icm_late_gaps = x.icm_late_gaps;
             s.icm_bno_max_us = x.icm_bno_max_us;
             s.icm_baro_max_us = x.icm_baro_max_us;
             s.icm_task_max_us = x.icm_task_max_us;
@@ -1400,6 +1403,8 @@ void update(uint32_t now) {
         sendNamed(now, "ICM_N", (float)s.icm_received);
         sendNamed(now, "ICM_IO", (float)s.icm_io_errors);
         sendNamed(now, "ICM_AGE", s.icm_max_age_us/1000.f);
+        sendNamed(now, "ICM_GAP", s.icm_max_gap_us/1000.f);
+        sendNamed(now, "ICM_LATE", (float)s.icm_late_gaps);
         sendNamed(now, "ICM_BNO", s.icm_bno_max_us/1000.f);
         sendNamed(now, "ICM_BARO", s.icm_baro_max_us/1000.f);
         sendNamed(now, "ICM_TASK", s.icm_task_max_us/1000.f);

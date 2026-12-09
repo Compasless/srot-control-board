@@ -190,6 +190,7 @@
 #define PIN_BNO_RESET           -1
 #define PIN_BNO_INT              4
 #define PIN_ICM_INT              13
+#define ICM_GYRO_FRESHNESS_US     20000u
 // Swap the BNO085 roll and pitch axes (and their gyro rates) to match how the
 // sensor is physically mounted on this board.
 #define BNO_SWAP_ROLL_PITCH     1

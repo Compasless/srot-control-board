@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "config.h"
 #include "control/rotation.h"
 
 namespace inertial {
@@ -10,7 +11,7 @@ using rotation::Vector;
 class Attitude {
 public:
     static constexpr float gravity = 9.80665f;
-    static constexpr uint32_t gyroMaxAgeUs = 20000;
+    static constexpr uint32_t gyroMaxAgeUs = ICM_GYRO_FRESHNESS_US;
     static constexpr uint32_t tiltMaxAgeUs = 3000000;
 
     bool advance(uint32_t stamp, Vector gyro, Vector accel, uint32_t refStamp,

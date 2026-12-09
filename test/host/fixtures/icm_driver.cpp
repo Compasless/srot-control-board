@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "config.h"
 #include "drivers/icm42605.h"
 
 using icm42605::Sample;
@@ -44,5 +45,13 @@ int main() {
     edge();
     assert(readLatest(sample) && sample.stamp_us == 20000);
     assert(received_samples == 2 && missed_edges == 2 && consumed == 4);
-    puts("ICM direct acquisition: no-data, signed axes, short read, IRQ race and skipped edges PASS");
+    assert(sample.max_gap_us == 15000 && sample.late_gaps == 0);
+    ++edges;
+    edge_us = 40000;
+    assert(readLatest(sample) && sample.max_gap_us == 20000 && sample.late_gaps == 1);
+    sample.stamp_us = UINT32_MAX-2000;
+    ++edges;
+    edge_us = 2999;
+    assert(readLatest(sample) && sample.max_gap_us == 20000 && sample.late_gaps == 1);
+    puts("ICM direct acquisition: coherent samples, skipped edges, timeout gaps and clock wrap PASS");
 }

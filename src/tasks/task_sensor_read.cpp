@@ -364,6 +364,8 @@ void Task_SensorRead(void* pv) {
             s.icm_missed = icm42605::missed();
             s.icm_received = icm42605::received();
             s.icm_io_errors = icm42605::ioErrors();
+            s.icm_max_gap_us = icm.max_gap_us;
+            s.icm_late_gaps = icm.late_gaps;
             s.icm_bno_max_us = bnoMaxUs;
             s.icm_baro_max_us = baroMaxUs;
             s.icm_task_max_us = taskMaxUs;

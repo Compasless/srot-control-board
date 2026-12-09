@@ -54,6 +54,11 @@ bool readLatest(Sample& sample) {
     constexpr float accel = 9.80665f/4096.f, gyro = .01745329252f/32.768f;
     sample.accel = {scaledWord(bytes,accel),scaledWord(bytes+2,accel),scaledWord(bytes+4,accel)};
     sample.gyro = {scaledWord(bytes+6,gyro),scaledWord(bytes+8,gyro),scaledWord(bytes+10,gyro)};
+    if (sample.stamp_us) {
+        const uint32_t gap = stamp-sample.stamp_us;
+        if (gap > sample.max_gap_us) sample.max_gap_us = gap;
+        if (gap >= ICM_GYRO_FRESHNESS_US) ++sample.late_gaps;
+    }
     sample.stamp_us = stamp;
     missed_edges += sequence-consumed-1;
     consumed = sequence;

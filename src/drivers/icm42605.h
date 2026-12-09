@@ -8,6 +8,8 @@ struct Sample {
     rotation::Vector gyro;       // rad/s, sensor axes
     rotation::Vector accel;      // specific force in m/s², sensor axes
     uint32_t stamp_us = 0;       // data-ready edge in ESP32 boot time
+    uint32_t max_gap_us = 0;     // longest interval between accepted edges since boot
+    uint32_t late_gaps = 0;      // intervals that can exhaust controller freshness
 };
 
 // Call only from the navigation I2C bus owner. The last sample is retained on a miss.
