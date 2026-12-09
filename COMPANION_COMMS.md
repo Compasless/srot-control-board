@@ -1195,3 +1195,14 @@ and sensor acquisition timing remain unmeasured. This diagnostic transport
 provides the original decode receipt evidence needed by Mongla #502/#509.
 The existing filtered-RPM control interface and installed hardware qualification
 remain separate from the raw evidence stream.
+
+### Fused-distance IMU reset boundary
+
+The fused-distance profile carries the driver's IMU generation through the control
+snapshot into its pose history. A generation change discards the old heading
+history and terminates an active measured leg with VELOCITY_LOST and zero horizontal
+demand. This applies even when the control task misses the transient invalid
+sensor snapshot and sees fresh post-reset attitude at the same yaw value.
+Subsequent measured legs require camera captures covered by post-reset heading
+history. Pre-reset camera samples cannot use the new attitude origin. Existing
+distance command numbers, terminal-ACK semantics and parameter tuning are preserved.

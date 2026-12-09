@@ -7,6 +7,10 @@
 #include "control/movement.h"
 #include "control/attitude_control.h"
 #include "move_token.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "control/frames.h"
+namespace mixer { int activeFrameClass() { return frames::CLASS_MONGLA7; } }
+#endif
 SystemState g_state;
 Params g_params{};
 volatile uint32_t g_stack_hw[6]{};
@@ -30,6 +34,9 @@ static uint8_t s_cmd_src_sys=255, s_cmd_src_comp=190;
 static bool kill_inhibit=false;
 #ifdef SROT_DISTANCE_CONTROL
 static uint64_t esp_timer_get_time() { return uint64_t(host_millis) * 1000; }
+#ifdef SROT_FUSED_DISTANCE
+static uint32_t pose_generation = 0;
+#endif
 #endif
 #include "move_command_validation.inc"
 static int command(float p[7]) {
@@ -61,6 +68,11 @@ static void startNew(const MoveInput& in,uint32_t& prev_mv_seq) {
 static movement::Demand tick(float depth, bool valid=true, float yaw=0, float yaw_rate=0,
                              bool new_depth=true) {
     host_millis+=20; bool running=false; int16_t rpm[8]{};
+#ifdef SROT_FUSED_DISTANCE
+    const uint64_t now = esp_timer_get_time();
+    movement::setDistancePose({now,now,0,0,yaw,0,0,0,pose_generation});
+    movement::setDistanceSample(g_state.control.companion_velocity,now);
+#endif
     const uint32_t stamp = new_depth ? host_millis : host_millis - 200;
     return movement::update(0,0,yaw,0,0,yaw_rate,depth,rpm,.02f,running,true,valid,stamp);
 }
@@ -291,10 +303,17 @@ int main() {
     assert(g_state.control.mode==FlightMode::AUTO);
     movement::enter(1.0f);
     movement::setDistanceSample(velocity, sample_us);
+#ifdef SROT_FUSED_DISTANCE
+    movement::setDistancePose({sample_us,sample_us,0,0,0,0,0,0,pose_generation});
+#endif
     movement::start(movement::Type::DIST, -0.3f, 0.2f, 1, 1, 5, 0, 1);
     const auto active = tick(1.0f);
     assert(active.fwd==0 && active.lat<0);
+#ifdef SROT_FUSED_DISTANCE
+    ++pose_generation;
+#else
     movement::setDistanceSample(velocity, sample_us + 400000);
+#endif
     const auto expired = tick(1.0f);
     assert(expired.fwd==0 && expired.lat==0);
     tick(1.0f);

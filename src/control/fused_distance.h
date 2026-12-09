@@ -7,13 +7,14 @@ namespace fused_distance {
 
 struct Pose {
     uint64_t attitude_us = 0, acceleration_us = 0;
+    uint32_t generation = 0;
     float roll = 0, pitch = 0, yaw = 0;
     float ax = 0, ay = 0, az = 0;
 
     Pose() = default;
     Pose(uint64_t attitude, uint64_t acceleration, float r, float p, float y,
-         float accel_x, float accel_y, float accel_z)
-        : attitude_us(attitude), acceleration_us(acceleration), roll(r), pitch(p), yaw(y),
+         float accel_x, float accel_y, float accel_z, uint32_t reset_generation = 0)
+        : attitude_us(attitude), acceleration_us(acceleration), generation(reset_generation), roll(r), pitch(p), yaw(y),
           ax(accel_x), ay(accel_y), az(accel_z) {}
 };
 
@@ -22,6 +23,10 @@ public:
     using Status = estimated_leg::Controller::Status;
 
     void observePose(const Pose& pose) {
+        if (pose.generation != pose_.generation) {
+            next_ = count_ = 0;
+            last_heading_us_ = 0;
+        }
         pose_ = pose;
         if (!std::isfinite(pose.yaw) || !pose.attitude_us || pose.attitude_us <= last_heading_us_)
             return;
@@ -38,6 +43,7 @@ public:
         if (!poseValid(now) || !sample.fresh(now) || now - sample.capture_us > settle_age_us)
             return false;
         reference_yaw_ = pose_.yaw;
+        leg_generation_ = pose_.generation;
         last_capture_us_ = 0;
         last_predict_us_ = now;
         camera_gap_travel_ = 0;
@@ -57,7 +63,7 @@ public:
     Status update(uint64_t now, const vision_speed_bench::Receiver& sample, float dt,
                   float cap, float& forward, float& right) {
         forward = right = 0;
-        if (!poseValid(now) || !last_capture_us_ || now < last_predict_us_ ||
+        if (pose_.generation != leg_generation_ || !poseValid(now) || !last_capture_us_ || now < last_predict_us_ ||
             now - last_predict_us_ > 30000 ||
             std::fabs(angle(pose_.yaw - reference_yaw_)) > 0.17f) return Status::LOST_VELOCITY;
         last_predict_us_ = now;
@@ -104,6 +110,7 @@ private:
     Pose pose_;
     unsigned next_ = 0, count_ = 0;
     uint64_t last_heading_us_ = 0, last_capture_us_ = 0, last_predict_us_ = 0;
+    uint32_t leg_generation_ = 0;
     float reference_yaw_ = 0, camera_gap_travel_ = 0;
     velocity_estimator::Estimator estimator_;
     estimated_leg::Controller controller_;

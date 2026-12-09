@@ -45,6 +45,7 @@ cases = {
     'persistence': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
+    'movement_fused': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'move_token': ['comms/mavlink_bridge.cpp'],
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'surface': [],
@@ -217,7 +218,7 @@ for name, modules in cases.items():
             (Path(d)/'dispatch_guard.inc').write_text(source[start:end])
             start=source.index('static void onCommandLong(')
             (Path(d)/'command_handlers.inc').write_text(source[start:source.index('static void onParamSet(',start)])
-        if name in ('movement', 'movement_distance', 'move_token'):
+        if name in ('movement', 'movement_distance', 'movement_fused', 'move_token'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             chunks=[source[source.index('struct Snap {'):source.index('// (Thruster stalls')],
                     source[source.index('static bool sendHeartbeat('):source.index('static bool sendAttitude(')],
@@ -320,9 +321,11 @@ for name, modules in cases.items():
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
         if name in ('motor_tune_mongla7', 'authority_mongla7'):
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
-        if name == 'movement_distance':
+        if name in ('movement_distance', 'movement_fused'):
             cmd[-1] = str(HERE/'fixtures'/'movement.cpp')
             cmd.insert(1, '-DSROT_DISTANCE_CONTROL')
+        if name == 'movement_fused':
+            cmd.insert(1, '-DSROT_FUSED_DISTANCE')
         cmd += [str(root/'src'/m) for m in modules] + ['-o',str(binary)]
         build=subprocess.run(cmd,text=True,capture_output=True)
         if build.returncode:

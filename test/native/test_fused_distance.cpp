@@ -2,13 +2,13 @@
 #include <cassert>
 #include <cstdio>
 
-static fused_distance::Pose pose(uint64_t time, float yaw = 0) {
-    return {time, time, 0, 0, yaw, 0, 0, 0};
+static fused_distance::Pose pose(uint64_t time, float yaw = 0, uint32_t generation = 0) {
+    return {time, time, 0, 0, yaw, 0, 0, 0, generation};
 }
 
-static void warmup(fused_distance::Leg& leg) {
+static void warmup(fused_distance::Leg& leg, uint32_t generation = 0) {
     for (uint64_t now=200000; now <= 500000; now+=10000)
-        leg.observePose(pose(now));
+        leg.observePose(pose(now,0,generation));
 }
 
 int main() {
@@ -56,5 +56,23 @@ int main() {
         assert(control.update(estimate, .002f, .2f, fwd, right) == Status::RUNNING);
         assert(std::hypot(fwd, right) <= .20001f);
     }
-    puts("Fused DIST admission, heading departure, sway, cross settling and capture age PASS");
+    fused_distance::Leg reset;
+    warmup(reset,UINT32_MAX);
+    assert(reset.start(1,.2f,false,500000,flow));
+    reset.observePose(pose(502000,0,1));
+    assert(reset.update(502000,flow,.002f,.2f,fwd,right) == Status::LOST_VELOCITY);
+    assert(fwd == 0 && right == 0);
+    assert(!reset.start(1,.2f,false,502000,flow)); // pre-reset camera heading was discarded
+    for (uint64_t now=512000;now<=750000;now+=2000) reset.observePose(pose(now,0,1));
+    assert(flow.observe(true,750000,650000,0,0,.0025f,.0036f));
+    assert(reset.start(1,.2f,false,750000,flow));
+    reset.observePose(pose(752000,0,1));
+    assert(reset.update(752000,flow,.002f,.2f,fwd,right) == Status::RUNNING);
+    // A reset pulse can be missed while the sensor mutex is busy. The generation
+    // still changes when fresh reports resume, even with an unchanged yaw value.
+    reset.observePose(pose(754000,0,2));
+    assert(reset.update(754000,flow,.002f,.2f,fwd,right) == Status::LOST_VELOCITY);
+    assert(fwd == 0 && right == 0);
+    assert(!reset.start(1,.2f,false,754000,flow));
+    puts("Fused DIST admission, heading departure, reset generation/history, sway and capture age PASS");
 }

@@ -87,7 +87,7 @@ struct LoopIn {
 #ifdef SROT_DISTANCE_CONTROL
     vision_speed_bench::Receiver companion_velocity;
 #ifdef SROT_FUSED_DISTANCE
-    uint32_t imu_linear_stamp_ms;
+    uint32_t imu_linear_stamp_ms, imu_generation;
     Vec3f linear_accel;
 #endif
 #endif
@@ -156,6 +156,7 @@ static void readInputs(LoopIn& in) {
             in.imu_gyro_stamp_ms = s.imu_gyro_stamp_ms;
 #ifdef SROT_FUSED_DISTANCE
             in.imu_linear_stamp_ms = s.imu_linear_stamp_ms;
+            in.imu_generation = s.imu_generation;
             in.linear_accel = s.lin_accel;
 #endif
             in.imu_ever_valid = s.imu_ever_valid;
@@ -409,7 +410,8 @@ void Task_ControlLoop(void* pv) {
             movement::setDistancePose({
                 in.imu_ok ? toBootUs(in.imu_attitude_stamp_ms, 60) : 0,
                 toBootUs(in.imu_linear_stamp_ms, 100),
-                in.roll, in.pitch, in.yaw, in.linear_accel.x, in.linear_accel.y, in.linear_accel.z
+                in.roll, in.pitch, in.yaw, in.linear_accel.x, in.linear_accel.y, in.linear_accel.z,
+                in.imu_generation
             });
         }
 #endif
