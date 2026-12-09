@@ -386,10 +386,10 @@ live above: battery = `PM1_*`/`PM2_*`; failsafes = `FS_GCS_ENABLE`/`FS_BAT_*`; l
 
 ### Geometric frame development
 
-Every build carries the geometry selector, and `FRAME_CLASS` defaults to 3, the
-final seven-thruster hull. A board that already stores a `FRAME_CLASS` keeps it.
-`FRAME_CLASS = 0` is the legacy eight-thruster matrix of the old vehicle, bit for
-bit; set it there. `-DSROT_ENABLE_GEOMETRIC_FRAMES=0` builds without the selector. Class 1 is the historical
+Every build carries the geometry selector. `FRAME_CLASS` defaults to 0, the
+legacy eight-thruster matrix of the old vehicle, bit for bit, until a hull's
+output order and per-motor directions are recorded on the vehicle (#82). Set 3
+for the final seven-thruster hull once that is done. `-DSROT_ENABLE_GEOMETRIC_FRAMES=0` builds without the selector. Class 1 is the historical
 five-thruster reference layout with no roll authority. Class 2 also requires
 measured vectored-eight station arms (`FRAME_ARMS_OK`). Class 3 is the final
 seven-thruster hull, read from the CAD: all six axes, one redundant direction.
