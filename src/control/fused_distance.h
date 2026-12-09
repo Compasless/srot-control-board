@@ -42,22 +42,27 @@ public:
                const vision_speed_bench::Receiver& sample) {
         if (!poseValid(now) || !sample.fresh(now) || now - sample.capture_us > settle_age_us)
             return false;
-        reference_yaw_ = pose_.yaw;
-        leg_generation_ = pose_.generation;
-        last_capture_us_ = 0;
-        last_predict_us_ = now;
-        camera_gap_travel_ = 0;
         float vx, vy, vx_variance, vy_variance;
-        if (!cameraInLegFrame(sample, now, vx, vy, vx_variance, vy_variance)) return false;
-        estimator_.reset(sample.capture_us, vx, vy);
-        if (!estimator_.correct(sample.capture_us, vx, vy, vx_variance, vy_variance)) return false;
-        last_capture_us_ = sample.capture_us;
-        estimator_.predict(now, false, 0, 0, 0, 0, 0);
+        if (!cameraInLegFrame(sample, now, pose_.yaw, vx, vy, vx_variance, vy_variance)) return false;
+        velocity_estimator::Estimator candidate;
+        candidate.configure(estimator_.config());
+        candidate.reset(sample.capture_us, vx, vy);
+        if (!candidate.correct(sample.capture_us, vx, vy, vx_variance, vy_variance)) return false;
+        candidate.predict(now, false, 0, 0, 0, 0, 0);
         estimated_leg::Limits limits;
         limits.cross_tolerance_m = 0.05f;
         limits.combined_output_cap = true;
-        controller_.configure(limits);
-        return controller_.start(metres, speed, sway, estimator_);
+        estimated_leg::Controller controller;
+        controller.configure(limits);
+        if (!controller.start(metres, speed, sway, candidate)) return false;
+        estimator_ = candidate;
+        controller_ = controller;
+        reference_yaw_ = pose_.yaw;
+        leg_generation_ = pose_.generation;
+        last_capture_us_ = sample.capture_us;
+        last_predict_us_ = now;
+        camera_gap_travel_ = 0;
+        return true;
     }
 
     Status update(uint64_t now, const vision_speed_bench::Receiver& sample, float dt,
@@ -74,7 +79,7 @@ public:
         estimator_.predict(now, acceleration_valid, ax, ay, 0, 0, 0);
         if (sample.capture_us > last_capture_us_) {
             float vx, vy, vx_variance, vy_variance;
-            if (cameraInLegFrame(sample, now, vx, vy, vx_variance, vy_variance) &&
+            if (cameraInLegFrame(sample, now, reference_yaw_, vx, vy, vx_variance, vy_variance) &&
                 estimator_.correct(sample.capture_us, vx, vy, vx_variance, vy_variance)) {
                 last_capture_us_ = sample.capture_us;
                 camera_gap_travel_ = 0;
@@ -144,11 +149,11 @@ private:
         return false;
     }
 
-    bool cameraInLegFrame(const vision_speed_bench::Receiver& sample, uint64_t now,
+    bool cameraInLegFrame(const vision_speed_bench::Receiver& sample, uint64_t now, float reference_yaw,
                           float& vx, float& vy, float& var_x, float& var_y) const {
         float heading;
         if (!sample.fresh(now) || !headingAt(sample.capture_us, heading)) return false;
-        rotate(heading - reference_yaw_, sample.x, sample.y, vx, vy);
+        rotate(heading - reference_yaw, sample.x, sample.y, vx, vy);
         // Use the horizontal variance trace as an upper bound after rotation.
         // The filter holds independent axes and the wire ingress keeps the diagonals.
         var_x = var_y = sample.variance_x + sample.variance_y;

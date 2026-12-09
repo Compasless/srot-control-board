@@ -1206,3 +1206,6 @@ sensor snapshot and sees fresh post-reset attitude at the same yaw value.
 Subsequent measured legs require camera captures covered by post-reset heading
 history. Pre-reset camera samples cannot use the new attitude origin. Existing
 distance command numbers, terminal-ACK semantics and parameter tuning are preserved.
+Fused-leg admission stages its estimator/controller and commits them only after
+all start checks pass. Rejected history, covariance, velocity or command inputs
+preserve the previously active leg's reference, progress and estimator state.

@@ -74,5 +74,32 @@ int main() {
     assert(reset.update(754000,flow,.002f,.2f,fwd,right) == Status::LOST_VELOCITY);
     assert(fwd == 0 && right == 0);
     assert(!reset.start(1,.2f,false,754000,flow));
-    puts("Fused DIST admission, heading departure, reset generation/history, sway and capture age PASS");
+    fused_distance::Leg baseline, trial;
+    vision_speed_bench::Receiver camera;
+    assert(camera.observe(true,500000,450000,.1f,0,.0025f,.0025f));
+    for (uint64_t now=400000;now<=500000;now+=10000) {
+        baseline.observePose(pose(now)); trial.observePose(pose(now));
+    }
+    assert(baseline.start(1,.2f,false,500000,camera));
+    assert(trial.start(1,.2f,false,500000,camera));
+    baseline.observePose(pose(502000,.05f)); trial.observePose(pose(502000,.05f));
+    auto bad_camera = camera;
+    bad_camera.capture_us=300000; // fresh capture predates the available heading history
+    assert(!trial.start(2,.1f,true,502000,bad_camera));
+    assert(!trial.start(NAN,.2f,false,502000,camera));
+    assert(!trial.start(2,-1,true,502000,camera));
+    assert(!trial.start(2,INFINITY,true,502000,camera));
+    bad_camera=camera; bad_camera.x=NAN;
+    assert(!trial.start(2,.1f,true,502000,bad_camera));
+    bad_camera=camera; bad_camera.variance_x=NAN;
+    assert(!trial.start(2,.1f,true,502000,bad_camera));
+    for (uint64_t now=504000;now<=510000;now+=2000) {
+        baseline.observePose(pose(now,.05f)); trial.observePose(pose(now,.05f));
+        float base_fwd=0, base_right=0;
+        const auto expected=baseline.update(now,camera,.002f,.2f,base_fwd,base_right);
+        assert(trial.update(now,camera,.002f,.2f,fwd,right)==expected);
+        assert(expected==Status::RUNNING);
+        assert(fwd==base_fwd && right==base_right && trial.remaining()==baseline.remaining());
+    }
+    puts("Fused DIST atomic admission, reset/history, heading, sway and capture-age checks PASS");
 }

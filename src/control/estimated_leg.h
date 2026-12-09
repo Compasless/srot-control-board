@@ -45,7 +45,7 @@ public:
     // Refused unless the estimator has a camera sample to start from.
     bool start(float metres, float cap_mps, bool sway,
                velocity_estimator::Estimator& est) {
-        if (!std::isfinite(metres) || !(cap_mps > 0.0f)) return false;
+        if (!std::isfinite(metres) || !std::isfinite(cap_mps) || !(cap_mps > 0.0f)) return false;
         if (est.blindSeconds() > lim_.blind_after_s) return false;
         est.zeroDisplacement();
         goal_ = metres; cap_ = cap_mps; sway_ = sway;
