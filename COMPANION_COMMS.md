@@ -143,7 +143,7 @@ FRD velocity in m/s, its positive horizontal variances, and the effective
 camera capture time on the board boot clock. A companion odometry estimate
 from the usual companion component is not accepted by the fused build.
 
-DIST on this build requires active `FRAME_CLASS=3`, a fresh pressure/heading
+DIST on this build requires active `FRAME_CLASS=3` or `4`, a fresh pressure/heading
 solution and a valid camera capture within 250 ms. The controller can predict
 through a short camera gap with fresh acceleration. It ends on attitude loss,
 an excessive tilt or heading departure, capture age reaching 400 ms, or an
@@ -185,6 +185,18 @@ matrix. `FRAME_CLASS` is the stored request, which takes effect at reboot only
 when that firmware includes the geometric selector. Mongla must use fresh
 `FRAME_ACT` when checking the active geometry. Existing tuning survives and
 this telemetry addition does not change allocator selection.
+
+Behaviour revision 20 adds the owner's `FRAME_CLASS=4` stern-pusher torpedo.
+Set `FRAME_REVERSE=0`. Output order is M1 bow vertical CCW, M2 bow lateral CW,
+M3 stern lateral CCW, M4 stern vertical CW, M5 stern axial CCW, M6 starboard
+vertical CCW and M7 port vertical CW. M8 is disabled through both processors.
+All four vertical outputs share heave. Body geometry uses X right, Y forward,
+Z up, with roll mapped to My, pitch to Mx and right-yaw to negative Mz.
+The existing wire velocity conventions apply. Frame 4 has a separate learned
+motor-direction bank. Electrical thrust polarity requires physical qualification.
+Signed RPM bank admission requires fresh direction evidence for active outputs,
+and inactive wire slots are zeroed. Full CAD provenance and coordination are in
+[the revision-20 drive contract](JETSON_COMMS.md#revision-20-torpedo-drive-contract).
 
 ## 2. Arm / disarm — `MAV_CMD_COMPONENT_ARM_DISARM` (400)
 
@@ -493,6 +505,9 @@ when unavailable. Its LoRa packet units and layout retain their definitions.
 
 Behaviour revision 19 requires a fresh Pico protocol-2 identity and telemetry
 before arming. Bidirectional operation requires the active frame's ESC mask.
+Revision 20 requires paired Pico protocol 3. A CRC-covered active-output mask
+follows the eight setpoints in each 23-byte command. Disabled channels emit
+DShot 0 through raw, RPM idle, startup and beacon paths. Update both processors.
 Known stalls and neutral startup refuse arming. A Pico loss/reboot fails the
 active move and latches SURFACE, as selected by the operator. Recovery waits for
 a sequence-matched newly computed SURFACE demand and a fresh compatible link,
@@ -1073,8 +1088,9 @@ form its read-only ID, independently of Hengla's ID. Pico sends the additive
 `AA 58` identity frame defined in `shared/thruster_link_proto.h` once per second
 when UART TX capacity is available. Its CRC16, schema, protocol revision, target,
 backend, ID and Pico uptime are independent of existing command/config/RPM frames.
-The legacy frame layouts are preserved. Identity frames cannot refresh RPM
-telemetry liveness. Legacy Pico firmware continues operating with unknown identity.
+Identity frames cannot refresh RPM telemetry liveness. Protocol 3 uses the
+23-byte masked command layout and retains the config/RPM telemetry layouts.
+A legacy or mismatched Pico identity cannot satisfy current pre-arm compatibility checks.
 
 Hengla accepts a supported, nonzero ID only with fresh telemetry and an identity
 uptime at least as recent as the latest telemetry uptime. It invalidates identity
