@@ -49,11 +49,14 @@ struct MoveInput {
     uint32_t mv_seq=12, mv_retired_seq=0;
     uint8_t mv_type=(uint8_t)movement::Type::DIVE, mv_submode=0;
     float mv_primary=4, mv_speed=0, mv_aux=0, mv_timeout=2, yaw=0, depth=1;
+    bool depth_ok=true;
 #ifdef SROT_DISTANCE_CONTROL
     vision_speed_bench::Receiver companion_velocity;
 #endif
 };
 static void startNew(const MoveInput& in,uint32_t& prev_mv_seq) {
+    // The loop's latch for lost thruster power; clear here, so a new move starts.
+    const bool kill_inhibit=false;
 #include "move_start.inc"
 }
 static movement::Demand tick(float depth, bool valid=true, float yaw=0, float yaw_rate=0,
