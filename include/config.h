@@ -170,9 +170,8 @@
 #define LEAK_ACTIVE_HIGH        1           // 1: HIGH = leak detected
 #define BATT_CURR_MULT          0.0f        // A per raw LSB (set once you have a current sensor)
 
-// NOTE: the thruster kill switch is NOT a local input — its state arrives from
-// the 2nd board (future ESP-NOW link) and is display-only (OLED). It never
-// gates arming.
+// The thruster kill switch arrives from the second board over ESP-NOW. Treat its
+// state as unknown when its shared packet freshness expires.
 
 // -----------------------------------------------------------------------------
 // SECTION 3 — BUS DEVICE ADDRESSES (no collisions across the two buses)
@@ -903,7 +902,7 @@
 // what actually brings the link up.)
 #define ESPNOW_ENABLE           1
 #define ESPNOW_CHANNEL          1
-#define ESPNOW_STALE_MS         2000        // no packet for this long → kill = false
+#define ESPNOW_STALE_MS         2000        // older kill state is UNKNOWN, never CLEAR
 
 // -----------------------------------------------------------------------------
 // SECTION 9 — DEBUG

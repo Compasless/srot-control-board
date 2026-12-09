@@ -36,11 +36,13 @@ packet does not report that reason, and NaN when link freshness is unavailable.
 Unknown nonzero reasons still assert KILL. A rising encoder fault also queues a
 human-readable status message.
 
-These are indications on the control board. The physical power cut and recovery
-latch run on the second board and do not depend on ESP-NOW delivery. Link expiry
-retains the existing control-board display policy; it does not restore power on
-the second board. The shared receiver snapshot is protected against mixed value
-and timestamp updates from the WiFi callback.
+The physical power cut and recovery latch run on the second board and do not
+depend on ESP-NOW delivery. The control board uses packet freshness for arming
+and runtime output permission. A fresh asserted kill or an UNKNOWN source while
+armed resets the controllers, cancels automatic procedures, and latches its
+final output gate until a disarmed state is observed and the operator re-arms.
+Link expiry never counts as a clear state. The shared receiver snapshot is
+protected against mixed value and timestamp updates from the WiFi callback.
 
 Offline tests compile the actual second-board setup/loop and ESP-NOW decoder with
 in-memory I2C, GPIO and radio boundaries. They cover read failures, ON recovery,

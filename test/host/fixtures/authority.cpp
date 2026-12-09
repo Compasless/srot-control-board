@@ -207,6 +207,13 @@ int main() {
 #if SROT_ENABLE_GEOMETRIC_FRAMES
         mixer::selectFrame(frames::CLASS_MONGLA7);
         assert(mixer::activeFrameClass() == frames::CLASS_MONGLA7);
+        float ascend[NUM_THRUSTERS]{};
+        mixer::mix(0, 0, 0, 1.0f, 0, 0, ascend);
+        mixer::VerticalPreview vertical;
+        mixer::previewVertical(ascend, vertical);
+        assert(vertical.count == 4 && vertical.sign_agree == 4);
+        assert(vertical.up_sum > 0.0f);
+        assert(ascend[7] == 0.0f);
         for (int priority : {0, 1}) {
             g_params.alloc_prio = priority;
             mixer::setBatteryVoltage(0, DT);
@@ -231,6 +238,11 @@ int main() {
             assert(fabsf(a.heave - full_authority.heave * scale) < 1e-6f);
         }
         mixer::selectFrame(0);
+        mixer::mix(0, 0, 0, 1.0f, 0, 0, ascend);
+        mixer::previewVertical(ascend, vertical);
+        assert(vertical.count == 4 && vertical.sign_agree == 4);
+        assert(vertical.up_sum > 0.0f);
+        assert(vertical.first < 0.0f);
 #endif
         mixer::setBatteryVoltage(0.0f, DT, false);                // disarmed with no source
         assert(mixer::batteryScale() == 0.0f);

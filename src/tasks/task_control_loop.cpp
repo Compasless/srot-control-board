@@ -57,6 +57,8 @@ struct LoopIn {
                                // failure -- it is not lost until it has first been found.
     float      grav_x, grav_y, grav_z, mx, my, mz, pressure;
     bool       kill;
+    bool       kill_valid;
+    uint32_t   kill_stamp_ms;
     bool       leak;
     float      pm1;          // SBC / electronics battery (local ADC)
     float      thr_volts;    // THRUSTER battery (2nd board via ESP-NOW); 0 = none/stale
@@ -133,7 +135,10 @@ static void readInputs(LoopIn& in) {
             const SensorState& s = g_state.sensors;
             in.roll = s.roll; in.pitch = s.pitch; in.yaw = s.yaw;
             in.gx = s.gyro.x; in.gy = s.gyro.y; in.gz = s.gyro.z;
-            in.depth = s.depth_m; in.kill = s.kill_switch;
+            in.depth = s.depth_m;
+            in.kill = s.kill_switch;
+            in.kill_valid = s.aux_valid;
+            in.kill_stamp_ms = s.aux_stamp_ms;
             // With no Bar30 fitted, depth_m is never written and sits at 0.0 forever —
             // which silently made the SURFACE failsafe a no-op (target 0 - measured 0 = no
             // thrust) and made the depth-runaway guard untrippable. Require both the
@@ -160,6 +165,9 @@ static void readInputs(LoopIn& in) {
                                ? s.aux_voltage : 0.0f;
         }
     }
+    in.kill_valid = in.kill_valid && in.kill_stamp_ms != 0 &&
+                    (millis() - in.kill_stamp_ms < ESPNOW_STALE_MS);
+    if (!in.kill_valid) in.kill = false;
     {
         StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
         if (lk.ok()) {
@@ -325,6 +333,10 @@ void Task_ControlLoop(void* pv) {
     bool s_fs_surface = false;
     uint32_t preserve_auto_hold_seq = 0;
     uint32_t prev_mv_seq = 0;        // AUTO move-command edge
+    bool kill_inhibit = false;
+    bool kill_inhibit_published = false;
+    bool kill_mode_reset = false;
+    int previous_kill_state = -1;
     float at_depth0 = 0;             // depth captured at autotune start (runaway guard)
     const float dt = CONTROL_LOOP_DT;
     uint32_t stk_cnt = 0;
@@ -333,6 +345,46 @@ void Task_ControlLoop(void* pv) {
 
     for (;;) {
         readInputs(in);
+        const int kill_state = !in.kill_valid ? 2 : (in.kill ? 1 : 0);
+        const bool was_kill_inhibited = kill_inhibit;
+        if (!in.armed) kill_inhibit = false;
+        else if (kill_state != 0) kill_inhibit = true;
+        if (!kill_inhibit) kill_mode_reset = false;
+        if (kill_inhibit != kill_inhibit_published) {
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            if (lk.ok()) {
+                g_state.control.kill_inhibit = kill_inhibit;
+                kill_inhibit_published = kill_inhibit;
+            }
+        }
+
+        if (kill_inhibit && !was_kill_inhibited) {
+            if (movement::type() != movement::Type::NONE ||
+                (in.mv_seq != prev_mv_seq && in.mv_seq != in.mv_retired_seq)) {
+                movement::cancel(in.depth, in.depth_ok, MoveOutcome::FAILED);
+                if (in.mv_seq != in.mv_retired_seq) prev_mv_seq = in.mv_seq;
+            }
+            autotune::abort(); motor_tune::abort();
+            stunt::abort(); pattern::abort();
+            attitude::reset(); depth::reset(in.depth); feedforward::reset();
+            mav_stream::queueStatusText(kill_state == 1 ? MAV_SEVERITY_ERROR : MAV_SEVERITY_WARNING,
+                kill_state == 1 ? "Thruster power cut - outputs inhibited"
+                               : "Thruster power unknown - outputs inhibited");
+        } else if (kill_state == 0 && previous_kill_state != 0 && kill_inhibit) {
+            attitude::reset(); depth::reset(in.depth); feedforward::reset();
+            mav_stream::queueStatusText(MAV_SEVERITY_INFO,
+                                        "Thruster power restored - disarm to re-arm");
+        }
+        previous_kill_state = kill_state;
+        if (kill_inhibit && !kill_mode_reset) {
+            in.mode = FlightMode::STABILIZE;
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            if (lk.ok()) {
+                g_state.control.mode = FlightMode::STABILIZE;
+                g_state.control.autotune_active = false;
+                kill_mode_reset = true;
+            }
+        }
 #ifdef SROT_FUSED_DISTANCE
         {
             const uint64_t now_us = esp_timer_get_time();
@@ -604,25 +656,42 @@ void Task_ControlLoop(void* pv) {
         // describe what actually happens. See Stage C3 of the L0 plan.
         if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq &&
             in.mv_seq != in.mv_retired_seq) {
-            bool prior_result_saved = true;
-            if (prev_mv_seq != 0 && movement::type() == movement::Type::NONE &&
-                movement::outcome() != MoveOutcome::NONE) {
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
-                prior_result_saved = lk.ok();
-                if (lk.ok()) {
-                    g_state.control.mv_done_seq = prev_mv_seq;
-                    g_state.control.mv_done_outcome = movement::outcome();
+            if (kill_inhibit) {
+                bool rejected = false;
+                {
+                    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
+                    if (lk.ok() && g_state.control.kill_inhibit &&
+                        g_state.control.mv_seq == in.mv_seq) {
+                        movement::cancel(in.depth, in.depth_ok, MoveOutcome::FAILED);
+                        prev_mv_seq = in.mv_seq;
+                        rejected = true;
+                    }
                 }
-            }
-            // A new start resets the module's terminal outcome. If its prior
-            // publication missed the lock, retry before consuming the new seq.
-            if (prior_result_saved) {
+                if (rejected) {
+                    mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
+                        "SROT_MOVE failed: thruster power inhibited");
+                }
+            } else {
+                bool prior_result_saved = true;
+                if (prev_mv_seq != 0 && movement::type() == movement::Type::NONE &&
+                    movement::outcome() != MoveOutcome::NONE) {
+                    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
+                    prior_result_saved = lk.ok();
+                    if (lk.ok()) {
+                        g_state.control.mv_done_seq = prev_mv_seq;
+                        g_state.control.mv_done_outcome = movement::outcome();
+                    }
+                }
+                // A new start resets the module's terminal outcome. If its prior
+                // publication missed the lock, retry before consuming the new seq.
+                if (prior_result_saved) {
 #ifdef SROT_DISTANCE_CONTROL
-                movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
+                    movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
 #endif
-                movement::start((movement::Type)in.mv_type, in.mv_primary, in.mv_speed,
-                                in.mv_submode, in.mv_aux, in.mv_timeout, in.yaw, in.depth);
-                prev_mv_seq = in.mv_seq;
+                    movement::start((movement::Type)in.mv_type, in.mv_primary, in.mv_speed,
+                                    in.mv_submode, in.mv_aux, in.mv_timeout, in.yaw, in.depth);
+                    prev_mv_seq = in.mv_seq;
+                }
             }
         }
 
@@ -631,9 +700,10 @@ void Task_ControlLoop(void* pv) {
         // Both require ARMED: previously the state machines advanced while disarmed, so a
         // tune "ran" against dead motors, consumed its phases, and then drove the motors on
         // the next arm. Requiring armed also makes DISARM the universal stop button.
-        bool at_active = in.armed && in.mode != FlightMode::SURFACE &&
+        bool at_active = !kill_inhibit && in.armed && in.mode != FlightMode::SURFACE &&
                          (in.autotune || in.mode == FlightMode::AUTOTUNE);
-        bool mt_active = (in.mode == FlightMode::MOTOR_TUNE) && (g_params.mtune_en > 0.5f) && in.armed;
+        bool mt_active = !kill_inhibit && (in.mode == FlightMode::MOTOR_TUNE) &&
+                         (g_params.mtune_en > 0.5f) && in.armed;
         g_mtune_active = mt_active;
         if (at_active && !prev_autotune) {
             autotune::start(in.depth_ok); at_depth0 = in.depth;
@@ -959,7 +1029,9 @@ void Task_ControlLoop(void* pv) {
         }
 
         float dem_fwd = 0.0f, dem_lat = 0.0f;   // stays 0 on the test / tune paths
-        if (test_active) {
+        if (kill_inhibit) {
+            for (int i = 0; i < NUM_THRUSTERS; ++i) dshot[i] = DSHOT_DISARMED;
+        } else if (test_active) {
             for (int i = 0; i < NUM_THRUSTERS; ++i) dshot[i] = DSHOT_DISARMED;
             if (in.test_motor >= 0 && in.test_motor < NUM_THRUSTERS) {
                 // Apply the configured direction (MOT_n_DIRECTION x detected). This used
@@ -1128,6 +1200,7 @@ void Task_ControlLoop(void* pv) {
                                                         : (norm[i] * (float)in.dir[i]);
                 }
                 g_state.thrusters.armed = armed;
+                g_state.thrusters.kill_inhibit = kill_inhibit;
                 g_state.thrusters.output_stamp_ms = millis();
                 ++g_state.thrusters.output_seq;
                 // No first snapshot, or invalid calibration, cannot authorize

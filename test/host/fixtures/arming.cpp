@@ -15,10 +15,12 @@ int main() {
     g_state.control.mode = FlightMode::MANUAL;
     g_state.sensors.imu_valid = true;
     const char* reason = nullptr;
-    assert(arming::canArm(&reason));
+    assert(!arming::canArm(&reason));
+    assert(!strcmp(reason, "thruster power state unknown"));
 
     g_state.sensors.aux_valid = true;
     g_state.sensors.aux_stamp_ms = host_millis;
+    assert(arming::canArm(&reason));
     g_state.sensors.aux_voltage = 0;  // Invalid voltage still carries a physical kill state.
     g_state.sensors.kill_switch = true;
     assert(!arming::canArm(&reason));
@@ -28,18 +30,26 @@ int main() {
     assert(arming::canArm(&reason));
     g_state.sensors.kill_switch = true;
     g_state.sensors.aux_stamp_ms = host_millis - ESPNOW_STALE_MS;
-    assert(arming::canArm(&reason));
+    assert(!arming::canArm(&reason) && !strcmp(reason, "thruster power state unknown"));
     g_state.sensors.aux_stamp_ms = host_millis;
     g_state.sensors.aux_valid = false;
-    assert(arming::canArm(&reason));
+    assert(!arming::canArm(&reason) && !strcmp(reason, "thruster power state unknown"));
     g_state.sensors.aux_valid = true;
     g_state.sensors.aux_stamp_ms = 0;
-    assert(arming::canArm(&reason));
+    assert(!arming::canArm(&reason) && !strcmp(reason, "thruster power state unknown"));
 
     g_state.sensors.aux_stamp_ms = host_millis;
     g_state.mtx_sensors->fail_next = 1;
     assert(!arming::canArm(&reason) && !strcmp(reason, "state busy"));
     g_params.arming_check = 0;
+    g_state.sensors.aux_valid = false;
+    g_state.sensors.kill_switch = false;
+    assert(arming::canArm(&reason));
+    g_state.sensors.aux_valid = true;
+    g_state.sensors.aux_stamp_ms = host_millis;
+    g_state.sensors.kill_switch = true;
+    assert(!arming::canArm(&reason) && !strcmp(reason, "thruster power cut"));
+    g_state.sensors.kill_switch = false;
     assert(arming::canArm(&reason));
     g_state.control.mode = FlightMode::STUNT;
     assert(!arming::canArm(&reason));

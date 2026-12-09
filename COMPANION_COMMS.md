@@ -549,6 +549,13 @@ data after 2000 ms. It keeps reporting the kill flag with 0 V when its voltage
 input is invalid; 0 V means no battery measurement and disables battery
 compensation/low-voltage checks. With `ARMING_CHECK=1`, a fresh asserted kill
 refuses arming with `PreArm: thruster power cut`, including when voltage is 0 V.
+An expired or unavailable kill source is UNKNOWN and refuses ordinary arming with
+`PreArm: thruster power state unknown`. `ARMING_CHECK=0` is the explicit bench
+override for UNKNOWN, while a fresh asserted kill always refuses arming. If the
+source becomes asserted or UNKNOWN while armed, SROT cancels automatic control,
+resets its controllers, and latches the final output gate. A later CLEAR report
+does not release it. The board must be disarmed and deliberately re-armed, and
+reports `Thruster power restored - disarm to re-arm` when power telemetry returns.
 The C3's local Hall switch and MOSFET perform the physical power cut. Use only one
 power-board sender at a time to prevent interleaved readings. No wire constants,
 parameter units or existing receiver tuning change; calibrate the C3 divider
@@ -633,10 +640,25 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `MIX_SAT_H`| the least of the yaw demand the thrust allocation delivered since the last line: 1 = all of it, 0.667 = a third was scaled away because yaw shares its thrusters with surge and sway |
 | `MIX_SAT_V`| the same for the worst of roll, pitch and heave                       |
 | `BAT_COMP` | the pack fraction thrust is compensated for, V/`MOT_BAT_V_MAX`: 0 = compensation off (not configured, or no thruster-pack voltage has arrived). While armed it holds its last value through a lost voltage source. On a low pack the allocation stops at what the pack can deliver, and that cut is in `MIX_SAT_H`/`MIX_SAT_V` |
+| `ESC_PRES` | bitmask of ESC outputs that have returned bidirectional DShot telemetry at least once since boot; bit 0 is output 1. This is sticky evidence, not a current-response mask. |
+| `MIX_VERT` | raw output of the first vertical thruster in the disarmed full-ASCEND mixer preview; legacy class 0 is negative, geometric frames follow their CAD axis signs |
+| `MIX_VSGN` | number of vertical thrusters whose preview output points up; compare with `MIX_ZNUM` |
+| `MIX_ZSUM` | sum of vertical preview outputs projected onto each thruster's vehicle-up axis; positive means ASCEND |
+| `MIX_ZNUM` | vertical-axis thruster count from the active frame, or four for legacy class 0 |
 
 Non-finite voltage uses the missing-source rule. A disarmed update clears the
 held fraction, and a later finite reading initializes or resumes its filter.
 Non-finite compensation voltage bounds disable compensation.
+
+The four `MIX_*` vertical values come from a pure full-ASCEND mixer preview. They
+describe the active allocation's signs and geometry, not ESC wiring or measured
+vehicle motion. On the seven-thruster frame, `MIX_ZNUM` is four even though the
+vertical outputs are channels 3, 4, 6 and 7.
+
+ESC response warnings wait until a channel has carried at least 0.1 normalized
+output continuously for 500 ms. A quiet motor at arm is not reported as missing.
+The first missing response is WARNING; a channel previously seen on `ESC_PRES`
+that then stops responding under command is ERROR.
 
 ---
 

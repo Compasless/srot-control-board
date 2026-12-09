@@ -76,7 +76,8 @@ void abort(float cur_depth = NAN, bool depth_valid = false); // brake, then CANC
 // Braking is not possible here anyway — the incoming mode owns the thrusters from this cycle
 // on, and it is the one that must deal with the remaining momentum. So this reports the
 // command finished and gets out of the way.
-void cancel(float cur_depth = NAN, bool depth_valid = false);
+void cancel(float cur_depth = NAN, bool depth_valid = false,
+            MoveOutcome outcome = MoveOutcome::CANCELLED);
 
 // One control step. Sets `running` true while a command executes (false = idle station-keep).
 Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,

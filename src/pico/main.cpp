@@ -61,7 +61,7 @@ static uint8_t        g_rpm_loop  = 1;        // 0 = open-loop (feedforward) · 
 static float g_rpm_min_target = 30.0f;    // below this |target| -> idle/stop
 static float g_rpm_spin_min   = 0.02f;    // min |level| once a target is commanded
 static const int16_t  RPM_FAULT_RPM     = 100;     // "not spinning" threshold for a fault
-static const uint32_t RPM_FAULT_MS      = 300;     // sustained no-spin under command -> fault
+static const uint32_t RPM_FAULT_MS      = 1000;    // allow motor/prop spin-up before warning
 static const uint32_t PRESENT_TIMEOUT_MS = 500;    // no telemetry this long -> "not detected"
 // Fixed output/telemetry cadence. This period is ALSO the settle time the ESC gets to
 // answer, because bidir telemetry is read at the top of the NEXT cycle (see loop()).

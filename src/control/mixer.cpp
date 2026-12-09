@@ -89,6 +89,30 @@ void selectFrame(int) {}
 int activeFrameClass() { return 0; }
 #endif
 
+void previewVertical(const float out[NUM_THRUSTERS], VerticalPreview& result) {
+    result = {};
+#if SROT_ENABLE_GEOMETRIC_FRAMES
+    if (const frames::Frame* frame = frames::get(activeFrameClass())) {
+        for (int i = 0; i < frame->n; ++i) {
+            const float z = frame->t[i].axis[2];
+            if (fabsf(z) < 1e-6f) continue;
+            if (result.count == 0) result.first = out[i];
+            const float up = out[i] * z;
+            result.up_sum += up;
+            if (up > 0.0f) ++result.sign_agree;
+            ++result.count;
+        }
+        return;
+    }
+#endif
+    result.first = out[4];
+    for (int i = 4; i < NUM_THRUSTERS; ++i) {
+        result.up_sum -= out[i];
+        if (out[i] < 0.0f) ++result.sign_agree;
+        ++result.count;
+    }
+}
+
 // The largest thrust fraction one thruster can make on this pack. Compensation divides
 // the duty by the pack fraction, so above this the duty would pass 1 and be clipped
 // per thruster, which bends the wrench and tells nobody. Allocation stops here instead.

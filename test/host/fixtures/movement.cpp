@@ -235,6 +235,9 @@ int main() {
     tick(1.1f); movement::cancel(1.1f,true);
     assert(movement::outcome()==MoveOutcome::CANCELLED);
     assert(fabsf(tick(1.1f).depth_target-1.1f)<1e-6f);
+    movement::enter(1); movement::start(movement::Type::FWD,2,.2f,0,0,3,0,1);
+    tick(1.0f); movement::cancel(1.0f,true,MoveOutcome::FAILED);
+    assert(movement::outcome()==MoveOutcome::FAILED);
 
     using mav_stream::Snap; using mav_stream::updateMove;
     Snap s; s.control_valid=true; s.mode=(uint8_t)FlightMode::AUTO;
@@ -294,6 +297,10 @@ int main() {
     float measured[7] = {SROT_MOVE_DIST_WIRE, -0.3f, 0.2f, 1.0f, 5, 0, 0};
     assert(command(measured)==MAV_RESULT_DENIED);
 #endif
+    sent.clear(); s.mv_seq=28; s.mv_done_seq=28; s.mv_done_outcome=MoveOutcome::FAILED;
+    s.mv_src_sys=255; s.mv_src_comp=190; s.mode=(uint8_t)FlightMode::AUTO;
+    updateMove(s,5500);
+    assert(ack().result==MAV_RESULT_FAILED && ack().result_param2==0);
     // ARC requests a physical yaw rate for both signs, independent of stick expo.
     g_params.rat_yaw_p = 1;
     g_params.pilot_expo = 1;

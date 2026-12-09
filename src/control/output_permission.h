@@ -54,9 +54,10 @@ public:
     }
 
     bool faulted() const { return faulted_; }
-    void latchFault() { if (!faulted_) fault_why_ = 16; markFault(); }
+    void latchFault(uint8_t why = 16) { if (!faulted_) fault_why_ = why; markFault(); }
     // Why the latched fault fired: 1 unpublished, 2 demand stale, 4 authority stale,
-    // 8 armed demand under a disarmed authority, 16 backend refusal; 0 before any fault.
+    // 8 armed demand under disarmed authority, 16 backend refusal, 32 kill inhibit.
+    // 0 before any fault.
     uint8_t faultWhy() const { return fault_why_; }
     uint32_t faultDemandAgeMs() const { return fault_demand_age_ms_; }
     uint32_t faultAuthorityAgeMs() const { return fault_authority_age_ms_; }
