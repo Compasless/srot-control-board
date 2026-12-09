@@ -224,13 +224,16 @@ void Task_SensorRead(void* pv) {
         }
 #endif
 
+#if !defined(SROT_ICM42605) || defined(SROT_ICM_CONTROL)
+        // Skip automatic calibration saves during temporary ICM captures.
+        // Restoring the ESP32 image does not restore the BNO085's own flash.
         // --- Persist the BNO085's OWN calibration once it is worth persisting ---------
         //
         // This is the fix for "the magnetometer calibration is lost after a power cycle".
         // The part keeps its hard/soft-iron solution in its own flash and only writes it
         // when asked; nothing ever asked, so every boot restarted at accuracy 0.
         //
-        // Trigger on accuracy 3 (fully converged) while DISARMED. Disarmed matters twice:
+        // Save while DISARMED. Disarmed matters twice:
         // sh2_saveDcdNow() blocks on a round trip, and a solution converged next to eight
         // thrusters pulling current is not one worth freezing into flash.
         {
@@ -262,13 +265,14 @@ void Task_SensorRead(void* pv) {
         // A save that was ATTEMPTED and failed is worth hearing about exactly once -- the
         // silent version of this is what made the calibration look like it was saving when
         // nothing was.
-        if (bno085::takeCalConfigAnnounce()) {
-            mav_stream::queueStatusText(MAV_SEVERITY_INFO,
-                                        "IMU dynamic calibration ON - rotate to converge");
-        }
         if (bno085::takeDcdFailAnnounce()) {
             mav_stream::queueStatusText(MAV_SEVERITY_ERROR,
                                         "IMU cal save FAILED (sensor refused sh2_saveDcdNow)");
+        }
+#endif
+        if (bno085::takeCalConfigAnnounce()) {
+            mav_stream::queueStatusText(MAV_SEVERITY_INFO,
+                                        "IMU dynamic calibration ON - rotate to converge");
         }
 
         // NOT DISABLING THE MAG REPORT. It was implemented and backed out on the bench.

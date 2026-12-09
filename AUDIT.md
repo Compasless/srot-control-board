@@ -15,6 +15,21 @@ and partial sessions, invalidates samples during reconnect, and retries a failed
 open without polling SH-2 in between. The ICM/Bar30 shared-bus timing still needs
 qualification independently of this fix.
 
+## 2026-12-10 — ICM commissioning on the installed I²C bus
+
+An earlier shared-bus capture identified the ICM-42605 at 0x68 but averaged
+about 30 samples/s with a worst sample age of 3.67 s. The follow-up kept the
+existing wiring. The stock ESP-IDF driver and a bench backport of its timeout
+fix both returned address NACKs at 0x68 and 0x69 during separate 55 s disarmed
+captures, with zero ICM samples. BNO085 attitude and Bar30 telemetry continued.
+The private ICM worker's maximum service gap was 4.48 ms with the stock driver
+and 3.46 ms with the backport. Those gaps measure task scheduling while the ICM
+was unavailable. Sample timing and control still require qualification with
+a responding sensor.
+
+A temporary image also triggered the BNO085's normal calibration save.
+Restoring ESP32 flash leaves that sensor-side save in place. The disarmed
+ICM logging profile now skips automatic BNO085 saves.
 
 ---
 

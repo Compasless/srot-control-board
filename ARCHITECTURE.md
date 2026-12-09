@@ -77,7 +77,9 @@ it can apply the deadline to a known source.
 
 The optional `esp32-icm-bench` profile acquires ICM-42605 gyro and acceleration
 at a configured 200 Hz using GPIO13 data-ready timestamps on the 400 kHz sensor
-bus. Arming is refused in this logging profile. Named telemetry includes
+bus. This logging profile refuses arming. BNO085 dynamic calibration still
+runs in memory, and the automatic save to the BNO085's own flash is disabled
+during temporary ICM captures. Named telemetry includes
 `ICM_OK`, `ICM_N`, `ICM_MISS`, `ICM_IO` (I2C read errors),
 `ICM_AGE` (maximum sample age at sensor-state publication, ms),
 `ICM_TASK` (maximum interval between sensor-task passes, ms),
