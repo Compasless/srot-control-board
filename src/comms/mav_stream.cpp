@@ -81,7 +81,7 @@ static void snapshot(Snap& s) {
             s.leak = x.leak; s.kill = x.kill_switch;
             s.kill_fault = x.aux_valid ? (x.kill_encoder_fault ? 1.0f : 0.0f) : NAN;
             s.mag_acc = x.cal_mag;
-            s.imu_ok = x.imu_valid;
+            s.imu_ok = x.imuFresh(millis());
             s.depth_ok = x.baro_valid && (x.baro_stamp_ms != 0) &&
                          (millis() - x.baro_stamp_ms < DEPTH_STALE_MS);
         }

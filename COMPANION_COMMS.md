@@ -980,3 +980,20 @@ per-family timing contract is tracked in Mongla #502. TIMESYNC establishes the
 relationship between clocks, while each measurement still needs its own original
 receipt/acquisition identity. Host freshness checks should continue using health
 and arrival-age evidence while that coordinated contract is completed.
+
+### Independent IMU receipt freshness
+
+All builds retain separate board receipt timestamps for attitude, calibrated gyro,
+gravity, linear acceleration and magnetometer reports. Only the matching accepted
+SH-2 report advances its timestamp. Driver reset or full reinitialization invalidates
+all report timestamps and advances an IMU generation. Publication preserves those
+timestamps, including invalidation when no new report was accepted.
+
+The existing 500 ms IMU budget applies independently to attitude and gyro. Arming,
+control, USB health/telemetry and LoRa attitude validity require both reports fresh.
+The control loop rechecks its copied timestamps when the sensor mutex is unavailable.
+Existing IMU-loss output/failsafe policy handles expiry. Invalid vectors and reports
+during reset recovery cannot refresh family timestamps. Other family timestamps are
+retained for the coordinated provenance contract. Gravity/acceleration consumers and
+on-wire per-family metadata still require the remaining Mongla #502 integration.
+Existing ATTITUDE/SCALED_IMU2 stream-time wire fields and parameter tuning survive.

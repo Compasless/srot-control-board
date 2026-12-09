@@ -22,6 +22,7 @@ args = parser.parse_args()
 root = args.source.resolve()
 cases = {
     'attitude_frame': [],
+    'imu_freshness': [],
     'autotune': ['control/attitude_control.cpp','control/depth_control.cpp'],
     'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
@@ -103,10 +104,22 @@ for name, modules in cases.items():
             start=source.index('                bool running = stunt::update(')
             end=source.index('            } else if (in.mode == FlightMode::PATTERN)',start)
             (Path(d)/'stunt_output.inc').write_text(source[start:end])
-        if name=='attitude_frame':
+        if name in ('attitude_frame', 'imu_freshness'):
             source=(root/'src/drivers/bno085.cpp').read_text()
             start=source.index('static bool decodeAttitude(')
             (Path(d)/'attitude_decode.inc').write_text(source[start:source.index('bool begin()',start)])
+        if name=='imu_freshness':
+            source=(root/'src/drivers/bno085.cpp').read_text()
+            start=source.index('        switch (s_val.sensorId) {')
+            (Path(d)/'imu_events.inc').write_text(source[start:source.index('\n    }\n    return updated;',start)])
+            start=source.index('        out.invalidate();',source.index('if (s_bno.wasReset())'))
+            (Path(d)/'imu_reset.inc').write_text(source[start:source.index('        // The part needs',start)])
+            source=(root/'src/tasks/task_sensor_read.cpp').read_text()
+            start=source.index('            if (imu_new) {',source.index('// --- Publish under'))
+            (Path(d)/'imu_publish.inc').write_text(source[start:source.index('            if (baro_new)',start)])
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('        in.imu_ok = in.imu_ok && in.imu_attitude_stamp_ms')
+            (Path(d)/'imu_control_gate.inc').write_text(source[start:source.index('        const int kill_state',start)])
         if name=='calibration_reports':
             commands=(root/'src/comms/mav_commands.cpp').read_text()
             base=commands.index('static uint8_t disarmedGate(')
@@ -256,6 +269,8 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
+        if name == 'imu_freshness':
+            cmd.insert(1, '-DSROT_FUSED_DISTANCE=1')
         if name in ('motor_tune', 'motor_tune_mongla7'):
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
         if name == 'authority_mongla7':

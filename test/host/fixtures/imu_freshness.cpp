@@ -1,0 +1,114 @@
+#include <cassert>
+#include <cstdio>
+#include "state_types.h"
+#include "drivers/bno085.h"
+namespace bno085 {
+#include "attitude_decode.inc"
+enum { SH2_GAME_ROTATION_VECTOR, SH2_LINEAR_ACCELERATION, SH2_GRAVITY,
+       SH2_GYROSCOPE_CALIBRATED, SH2_MAGNETIC_FIELD_CALIBRATED };
+struct Vector { float x = 0, y = 0, z = 0; };
+struct Event {
+    int sensorId = 0;
+    uint8_t status = 3;
+    struct {
+        struct { float real = 1, i = 0, j = 0, k = 0; } gameRotationVector;
+        Vector linearAcceleration, gravity, gyroscope, magneticField;
+    } un;
+};
+static Event s_val;
+static bool s_attitude_ever = false, s_attitude_current = false;
+static uint32_t s_last_attitude_ms = 0, s_last_event_ms = 0;
+bool attitudeValid() { return s_attitude_current; }
+uint32_t resetCount() { return 0; }
+static void event(Sample& out, int family, bool in_recovery = false) {
+    s_val.sensorId = family;
+    s_last_event_ms = millis();
+#include "imu_events.inc"
+}
+static void reset(Sample& out) {
+#include "imu_reset.inc"
+}
+}
+
+static SensorState sensors;
+static void publish(const bno085::Sample& imu, bool imu_new = true) {
+    SensorState& s = sensors;
+    const float gx = imu.gyro_x, gy = imu.gyro_y, gz = imu.gyro_z;
+    const float level_r = 0, level_p = 0, yaw_abs_off = 0;
+#include "imu_publish.inc"
+}
+int main() {
+    using namespace bno085;
+    Sample imu;
+    host_millis = 1000;
+    event(imu, SH2_GAME_ROTATION_VECTOR);
+    publish(imu);
+    assert(!sensors.imuFresh(millis()));
+    host_millis = 1010;
+    event(imu, SH2_GYROSCOPE_CALIBRATED);
+    publish(imu);
+    assert(sensors.imuFresh(millis()));
+    const auto gyro_stamp = imu.gyro_stamp_ms;
+    for (host_millis = 1020; host_millis <= 1520; host_millis += 10) {
+        event(imu, SH2_GAME_ROTATION_VECTOR);
+        event(imu, SH2_GRAVITY);
+        event(imu, SH2_MAGNETIC_FIELD_CALIBRATED);
+        event(imu, SH2_LINEAR_ACCELERATION);
+        publish(imu);
+        assert(imu.gyro_stamp_ms == gyro_stamp);
+        assert(sensors.imuFresh(millis()) == (millis() - gyro_stamp < IMU_STALE_MS));
+    }
+    assert(sensors.imu_stamp_ms == imu.attitude_stamp_ms);
+    host_millis = 1600;
+    event(imu, SH2_GYROSCOPE_CALIBRATED);
+    publish(imu);
+    assert(sensors.imuFresh(millis()));
+    const auto attitude_stamp = imu.attitude_stamp_ms;
+    host_millis = attitude_stamp + IMU_STALE_MS;
+    event(imu, SH2_GYROSCOPE_CALIBRATED);
+    publish(imu);
+    assert(!sensors.imuFresh(millis()));
+    assert(imu.attitude_stamp_ms == attitude_stamp);
+
+    reset(imu);
+    publish(imu, false); // reset invalidation is published without an accepted sample
+    assert(imu.generation == 1 && sensors.imu_generation == 1);
+    assert(!sensors.imu_attitude_stamp_ms && !sensors.imu_gyro_stamp_ms);
+    assert(!sensors.imu_linear_stamp_ms && !sensors.imu_gravity_stamp_ms && !sensors.imu_mag_stamp_ms);
+    event(imu, SH2_GAME_ROTATION_VECTOR, true);
+    event(imu, SH2_GYROSCOPE_CALIBRATED, true);
+    publish(imu);
+    assert(!sensors.imuFresh(millis()));
+    event(imu, SH2_GAME_ROTATION_VECTOR);
+    publish(imu);
+    assert(!sensors.imuFresh(millis()));
+    event(imu, SH2_GYROSCOPE_CALIBRATED);
+    publish(imu);
+    assert(sensors.imuFresh(millis()));
+    const auto valid_gyro = imu.gyro_stamp_ms;
+    host_millis += 10;
+    s_val.un.gyroscope.x = NAN;
+    event(imu, SH2_GYROSCOPE_CALIBRATED);
+    assert(imu.gyro_stamp_ms == valid_gyro);
+    s_val.un.gyroscope.x = 0;
+
+    struct { bool imu_ok; uint32_t imu_attitude_stamp_ms, imu_gyro_stamp_ms; } in {
+        true, sensors.imu_attitude_stamp_ms, sensors.imu_gyro_stamp_ms
+    };
+    host_millis += IMU_STALE_MS;
+#include "imu_control_gate.inc"
+    assert(!in.imu_ok); // an old local copy cannot refresh validity during a lock miss
+
+    host_millis = UINT32_MAX - 100;
+    event(imu, SH2_GAME_ROTATION_VECTOR);
+    event(imu, SH2_GYROSCOPE_CALIBRATED);
+    publish(imu);
+    host_millis += IMU_STALE_MS - 1;
+    assert(sensors.imuFresh(millis()));
+    ++host_millis;
+    assert(!sensors.imuFresh(millis()));
+    imu.generation = UINT32_MAX;
+    reset(imu);
+    assert(imu.generation == 1);
+    puts("IMU family isolation, retained receipt stamps, reset invalidation, malformed rates and wrap PASS");
+}

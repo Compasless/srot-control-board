@@ -41,6 +41,7 @@ int main() {
     g_state.initMutexes();
     host_millis = 1000;
     g_state.sensors.imu_valid = true;
+    g_state.sensors.imu_attitude_stamp_ms = g_state.sensors.imu_gyro_stamp_ms = host_millis;
     g_state.sensors.baro_valid = true;
     g_state.sensors.baro_stamp_ms = 1000;
     g_state.sensors.depth_m = 2;

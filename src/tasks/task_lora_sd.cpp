@@ -119,7 +119,7 @@ static bool beacon(uint16_t sequence, uint32_t boot_id, uint32_t deadline) {
             t.pitch_cd = static_cast<int16_t>(x.pitch * 5729.578f);
             t.yaw_cd = static_cast<int16_t>(x.yaw * 5729.578f);
             t.depth_cm = static_cast<int16_t>(x.depth_m * 100.0f);
-            if (x.imu_valid) t.flags |= LT_FLAG_ATT_VALID;
+            if (x.imuFresh(millis())) t.flags |= LT_FLAG_ATT_VALID;
             if (x.leak) t.flags |= LT_FLAG_LEAK;
             if (x.kill_switch) t.flags |= LT_FLAG_KILL;
             const bool fresh = x.baro_valid && x.baro_stamp_ms &&

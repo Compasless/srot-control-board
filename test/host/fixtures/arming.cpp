@@ -14,6 +14,7 @@ int main() {
     g_params.arming_check = 1;
     g_state.control.mode = FlightMode::MANUAL;
     g_state.sensors.imu_valid = true;
+    g_state.sensors.imu_attitude_stamp_ms = g_state.sensors.imu_gyro_stamp_ms = host_millis;
     const char* reason = nullptr;
     assert(!arming::canArm(&reason));
     assert(!strcmp(reason, "thruster power state unknown"));

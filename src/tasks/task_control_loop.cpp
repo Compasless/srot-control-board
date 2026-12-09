@@ -82,10 +82,11 @@ struct LoopIn {
     // AUTO-mode move command (from Task_MAVLink)
     uint8_t    mv_type; float mv_primary, mv_speed, mv_aux; uint8_t mv_submode; float mv_timeout;
     uint32_t   mv_seq, mv_retired_seq;
+    uint32_t imu_attitude_stamp_ms, imu_gyro_stamp_ms;
 #ifdef SROT_DISTANCE_CONTROL
     vision_speed_bench::Receiver companion_velocity;
 #ifdef SROT_FUSED_DISTANCE
-    uint32_t imu_attitude_stamp_ms, imu_linear_stamp_ms;
+    uint32_t imu_linear_stamp_ms;
     Vec3f linear_accel;
 #endif
 #endif
@@ -149,9 +150,10 @@ static void readInputs(LoopIn& in) {
             in.depth_ok = s.baro_valid && (s.baro_stamp_ms != 0) &&
                           isfinite(s.depth_m) && (millis() - s.baro_stamp_ms < DEPTH_STALE_MS);
             in.depth_stamp_ms = s.baro_stamp_ms;
-            in.imu_ok   = s.imu_valid;
-#ifdef SROT_FUSED_DISTANCE
+            in.imu_ok   = s.imuFresh(millis());
             in.imu_attitude_stamp_ms = s.imu_attitude_stamp_ms;
+            in.imu_gyro_stamp_ms = s.imu_gyro_stamp_ms;
+#ifdef SROT_FUSED_DISTANCE
             in.imu_linear_stamp_ms = s.imu_linear_stamp_ms;
             in.linear_accel = s.lin_accel;
 #endif
@@ -348,6 +350,9 @@ void Task_ControlLoop(void* pv) {
 
     for (;;) {
         readInputs(in);
+        in.imu_ok = in.imu_ok && in.imu_attitude_stamp_ms && in.imu_gyro_stamp_ms &&
+            millis() - in.imu_attitude_stamp_ms < IMU_STALE_MS &&
+            millis() - in.imu_gyro_stamp_ms < IMU_STALE_MS;
         const int kill_state = !in.kill_valid ? 2 : (in.kill ? 1 : 0);
         const bool was_kill_inhibited = kill_inhibit;
         if (!in.armed) kill_inhibit = false;

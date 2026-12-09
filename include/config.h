@@ -55,6 +55,8 @@
 #define MAV_SYSTEM_ID           1           // this vehicle's system id
 #define MAV_COMPONENT_ID        1           // MAV_COMP_ID_AUTOPILOT1
 #define MAVLINK_SERIAL          Serial      // UART0 (TX0/RX0) to companion computer / BlueOS
+// Existing BNO fused-attitude freshness budget, also enforced per gyro report.
+#define IMU_STALE_MS 500u
 #define MAVLINK_BAUD            115200      // Standard USB MAVLink profile.
 #define MAVLINK_BAUD_FAST       1000000     // Optional direct-USB bench profile.
 #ifdef SROT_USB_1MBAUD

@@ -29,6 +29,7 @@ static uint32_t s_recovery_until = 0;
 static uint32_t s_reset_count = 0;
 static uint32_t s_last_attitude_ms = 0;
 static bool     s_attitude_ever = false;
+static bool     s_attitude_current = false;
 
 // Report intervals. Attitude + rate run at the sensor's 400 Hz maximum, which the
 // 500 Hz sensor task oversamples cleanly (the 500 Hz control loop is what consumes
@@ -216,6 +217,8 @@ bool poll(Sample& out) {
     }
 
     if (s_bno.wasReset()) {
+        out.invalidate();
+        s_attitude_current = false;
         // The part needs ~90 ms after a reset before it accepts sh2_setSensorConfig, so
         // the immediate re-enable can be rejected. Don't rely on it: the watchdog below
         // re-issues if no attitude actually arrives. (wasReset() is a self-clearing
@@ -239,6 +242,8 @@ bool poll(Sample& out) {
             if (now_ms - s_last_attitude_ms > 2000) {
                 // Reports alone aren't coming back — re-open the session entirely.
                 s_reinit_count++;
+                out.invalidate();
+                s_attitude_current = false;
                 if (s_bno.begin_I2C(I2C_ADDR_BNO085, &Wire) ||
                     s_bno.begin_I2C(0x4B, &Wire)) {
                     enableReportsChecked();
@@ -285,15 +290,15 @@ bool poll(Sample& out) {
                 // Accel accuracy is taken from the rotation-vector status now that
                 // the raw ACCELEROMETER report is disabled.
                 out.acc_accuracy = s_val.status & 0x03;
-                s_attitude_ever = true;
+                s_attitude_ever = s_attitude_current = true;
                 s_last_attitude_ms = millis();
-#ifdef SROT_FUSED_DISTANCE
                 out.attitude_stamp_ms = s_last_attitude_ms;
-#endif
                 break;
 #ifdef SROT_FUSED_DISTANCE
             case SH2_LINEAR_ACCELERATION:
-                if (in_recovery || !(s_val.status & 0x03)) break;
+                if (in_recovery || !(s_val.status & 0x03) ||
+                    !isfinite(s_val.un.linearAcceleration.x) || !isfinite(s_val.un.linearAcceleration.y) ||
+                    !isfinite(s_val.un.linearAcceleration.z)) break;
 #if BNO_SWAP_ROLL_PITCH
                 out.lin_x = s_val.un.linearAcceleration.y;
                 out.lin_y = s_val.un.linearAcceleration.x;
@@ -307,11 +312,17 @@ bool poll(Sample& out) {
                 break;
 #endif
             case SH2_GRAVITY:
+                if (in_recovery || !isfinite(s_val.un.gravity.x) || !isfinite(s_val.un.gravity.y) ||
+                    !isfinite(s_val.un.gravity.z)) break;
+                out.gravity_stamp_ms = s_last_event_ms;
                 out.grav_x = s_val.un.gravity.x;
                 out.grav_y = s_val.un.gravity.y;
                 out.grav_z = s_val.un.gravity.z;
                 break;
             case SH2_GYROSCOPE_CALIBRATED:
+                if (in_recovery || !isfinite(s_val.un.gyroscope.x) || !isfinite(s_val.un.gyroscope.y) ||
+                    !isfinite(s_val.un.gyroscope.z)) break;
+                out.gyro_stamp_ms = s_last_event_ms;
 #if BNO_SWAP_ROLL_PITCH
                 // Swap roll/pitch rates to match the swapped angle axes, and negate the yaw
                 // RATE for the same handedness reason as the yaw ANGLE above. These two must
@@ -329,6 +340,9 @@ bool poll(Sample& out) {
                 out.gyro_accuracy = s_val.status & 0x03;
                 break;
             case SH2_MAGNETIC_FIELD_CALIBRATED:
+                if (in_recovery || !isfinite(s_val.un.magneticField.x) || !isfinite(s_val.un.magneticField.y) ||
+                    !isfinite(s_val.un.magneticField.z)) break;
+                out.mag_stamp_ms = s_last_event_ms;
                 out.mag_x = s_val.un.magneticField.x;
                 out.mag_y = s_val.un.magneticField.y;
                 out.mag_z = s_val.un.magneticField.z;
@@ -344,9 +358,9 @@ bool poll(Sample& out) {
 bool healthy() { return s_ok; }
 
 bool attitudeValid() {
-    if (!s_attitude_ever) return false;
+    if (!s_attitude_current) return false;
     if (millis() < s_recovery_until) return false;      // mid-reset recovery
-    return (millis() - s_last_attitude_ms) < 500;       // fresh fused sample
+    return (millis() - s_last_attitude_ms) < IMU_STALE_MS;       // fresh fused sample
 }
 
 uint32_t resetCount()      { return s_reset_count; }

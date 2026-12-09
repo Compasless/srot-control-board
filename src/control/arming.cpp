@@ -54,7 +54,7 @@ bool canArm(const char** reason) {
             return false;
         }
         const SensorState& s = g_state.sensors;
-        imu_ok = s.imu_valid;
+        imu_ok = s.imuFresh(millis());
         leak   = s.leak;
         // Same freshness triple the control loop uses — a held voltage must not be read as
         // a live one, here least of all.

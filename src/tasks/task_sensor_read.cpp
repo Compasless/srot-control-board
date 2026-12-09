@@ -252,20 +252,23 @@ void Task_SensorRead(void* pv) {
                     s.yaw = y;
                 }
                 s.lin_accel  = { imu.lin_x, imu.lin_y, imu.lin_z };
-#ifdef SROT_FUSED_DISTANCE
-                s.imu_attitude_stamp_ms = imu.attitude_stamp_ms;
-                s.imu_linear_stamp_ms = imu.linear_stamp_ms;
-#endif
                 s.gravity    = { imu.grav_x, imu.grav_y, imu.grav_z };
                 s.gyro       = { gx, gy, gz };
                 s.mag        = { imu.mag_x, imu.mag_y, imu.mag_z };
                 s.cal_accel  = imu.acc_accuracy;
                 s.cal_gyro   = imu.gyro_accuracy;
                 s.cal_mag    = imu.mag_accuracy;
-                s.imu_stamp_ms = millis();
             }
             // Freshness-based validity (false during a BNO reset-recovery window);
             // roll/pitch/yaw above hold their last-good value across a reset.
+            // Publish invalidation even when a reset produced no accepted report.
+            s.imu_stamp_ms = imu.attitude_stamp_ms;
+            s.imu_attitude_stamp_ms = imu.attitude_stamp_ms;
+            s.imu_gyro_stamp_ms = imu.gyro_stamp_ms;
+            s.imu_gravity_stamp_ms = imu.gravity_stamp_ms;
+            s.imu_linear_stamp_ms = imu.linear_stamp_ms;
+            s.imu_mag_stamp_ms = imu.mag_stamp_ms;
+            s.imu_generation = imu.generation;
             s.imu_valid = bno085::attitudeValid();
             if (s.imu_valid) s.imu_ever_valid = true;
             s.bno_reset_count = bno085::resetCount();

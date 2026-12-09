@@ -135,15 +135,18 @@ struct SensorState {
     bool     kill_encoder_fault = false; // explicit ESP-NOW fault reason; aux_valid gates it
 
     // Validity / freshness
-#ifdef SROT_FUSED_DISTANCE
-    uint32_t imu_attitude_stamp_ms = 0, imu_linear_stamp_ms = 0;
-#endif
+    uint32_t imu_attitude_stamp_ms = 0, imu_gyro_stamp_ms = 0, imu_gravity_stamp_ms = 0;
+    uint32_t imu_linear_stamp_ms = 0, imu_mag_stamp_ms = 0, imu_generation = 0;
     bool     imu_valid = false;      // fresh attitude right now (false during a reset)
     bool     imu_ever_valid = false; // has EVER had a fix (false only at cold start)
     bool     baro_valid = false;
     uint32_t imu_stamp_ms = 0;
     uint32_t baro_stamp_ms = 0;
     uint32_t bno_reset_count = 0;   // BNO085 resets since boot (HW-health signal)
+    bool imuFresh(uint32_t now) const {
+        return imu_valid && imu_attitude_stamp_ms && imu_gyro_stamp_ms &&
+               now - imu_attitude_stamp_ms < IMU_STALE_MS && now - imu_gyro_stamp_ms < IMU_STALE_MS;
+    }
 };
 
 // -----------------------------------------------------------------------------
