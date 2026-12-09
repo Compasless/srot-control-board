@@ -2,6 +2,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "freertos/FreeRTOS.h"
 #include "config.h"
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_stream.h"
