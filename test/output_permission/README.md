@@ -12,5 +12,7 @@ zero output after expiry or lost authority, and no restart merely because an
 armed control producer resumes. An explicit fresh disarmed publication must be
 observed before a later arm can drive. The rollover case treats timestamp zero as
 a valid published time, while the unpublished case exercises the validity bit.
+An authoritative disarm remains latched against a stale armed demand but reports
+the expected stop at info severity.
 
 See `docs/OUTPUT_PERMISSION.md` for the policy and deployment boundaries.

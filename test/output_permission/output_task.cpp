@@ -18,6 +18,7 @@ struct Frame { uint32_t elapsed; bool active; bool estop; };
 static std::vector<Frame> frames;
 static unsigned fault_messages;
 static unsigned recovery_messages;
+static unsigned disarm_stop_messages;
 
 static uint32_t elapsed() { return host_millis - start_ms; }
 static void publish(bool armed) {
@@ -117,6 +118,10 @@ void queueStatusText(uint8_t severity, const char* message) {
     }
     if (severity == MAV_SEVERITY_ERROR) ++fault_messages;
     if (severity == MAV_SEVERITY_INFO) ++recovery_messages;
+    if (std::string(message) == "Output stopped by disarm") {
+        assert(severity == MAV_SEVERITY_INFO);
+        ++disarm_stop_messages;
+    }
 }
 }
 
@@ -188,6 +193,8 @@ int main(int argc, char** argv) {
     if (scenario == "authority_sliced") assert(fault_messages == 0 && active_count == frames.size());
     if (scenario == "recover") assert(fault_messages == 1 && recovery_messages == 1);
     if (scenario == "rmt_busy") assert(fault_messages == 1 && recovery_messages == 1);
+    if (scenario == "authoritative_disarm")
+        assert(disarm_stop_messages == 1 && fault_messages == 0);
     printf("scenario=%s backend=%s frames=%zu active=%u first_stop_simulated_ms=%u PASS\n",
         scenario.c_str(), THRUSTER_BACKEND == THRUSTER_PICO ? "pico" : "rmt",
         frames.size(), active_count, first_stop);

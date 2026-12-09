@@ -264,17 +264,21 @@ void Task_DShot_RMT(void* pv) {
 
         // Attempt the backend command/e-stop before diagnostic queue work.
         if (output_fault != previous_output_fault) {
-            // The cause and both ages fit STATUSTEXT's 50 characters, so a stop on the
-            // bench says which input went stale instead of only that one did.
-            char why[50];
-            snprintf(why, sizeof(why), "Output authority lost w%u d%lu a%lu",
-                     (unsigned)permission.faultWhy(),
-                     (unsigned long)permission.faultDemandAgeMs(),
-                     (unsigned long)permission.faultAuthorityAgeMs());
-            mav_stream::queueStatusText(output_fault ? MAV_SEVERITY_ERROR : MAV_SEVERITY_INFO,
-                output_fault ? (backend_refused ? "RMT output refused - disarm before re-arm"
-                                               : why)
-                             : "Output recovered disarmed - re-arm required");
+            const bool authority_disarmed = permission.faultWhy() == 8;
+            if (output_fault && authority_disarmed && !backend_refused) {
+                mav_stream::queueStatusText(MAV_SEVERITY_INFO, "Output stopped by disarm");
+            } else if (output_fault) {
+                char why[50];
+                snprintf(why, sizeof(why), "Output authority lost w%u d%lu a%lu",
+                         (unsigned)permission.faultWhy(),
+                         (unsigned long)permission.faultDemandAgeMs(),
+                         (unsigned long)permission.faultAuthorityAgeMs());
+                mav_stream::queueStatusText(MAV_SEVERITY_ERROR,
+                    backend_refused ? "RMT output refused - disarm before re-arm" : why);
+            } else if (!authority_disarmed) {
+                mav_stream::queueStatusText(MAV_SEVERITY_INFO,
+                                            "Output recovered disarmed - re-arm required");
+            }
             previous_output_fault = output_fault;
         }
 
