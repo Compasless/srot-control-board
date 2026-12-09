@@ -31,3 +31,10 @@ request an immediate heartbeat. DO_SET_MODE validates a whole supported custom
 mode before narrowing. Surface failsafe retains priority. SET_MODE retains its
 existing custom_mode interpretation regardless of base_mode. Host mode clients
 must check the ACK and confirm the resulting heartbeat mode.
+
+SYS_STATUS.errors_comm now reports cumulative USB MAVLink parser failures,
+saturating at 65535. drop_rate_comm reports parser failures divided by decoded
+frames plus parser failures in centi-percent over each elapsed one-second-or-longer
+reporting window. An idle window returns zero. These fields cover the direct USB
+parser, with CRC/signature failures included. Missing sequence numbers, random
+bytes outside a recognized frame and physical LoRa packet loss are unmeasured.

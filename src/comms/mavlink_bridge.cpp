@@ -131,11 +131,35 @@ bool txReliable(const mavlink_message_t& msg, uint32_t timeout_ms) {
     return true;
 }
 
+static uint64_t s_rx_good = 0, s_rx_errors = 0;
+
+RxDiagnostics rxDiagnostics() {
+    static uint32_t window_ms = 0;
+    static uint64_t previous_good = 0, previous_errors = 0;
+    static uint16_t drop_rate = 0;
+    // The vendored parse_char records a CRC/signature failure after copying its
+    // output status. Include that pending error until the next byte consumes it.
+    const uint64_t errors = s_rx_errors + mavlink_get_channel_status(MAVLINK_COMM_0)->parse_error;
+    const uint32_t now = millis();
+    if (now - window_ms >= 1000) {
+        const uint64_t bad = errors - previous_errors;
+        const uint64_t total = s_rx_good - previous_good + bad;
+        drop_rate = total ? (uint16_t)(bad * 10000 / total) : 0;
+        window_ms = now;
+        previous_good = s_rx_good;
+        previous_errors = errors;
+    }
+    return {drop_rate, (uint16_t)(errors > UINT16_MAX ? UINT16_MAX : errors)};
+}
+
 bool poll(mavlink_message_t& out) {
     mavlink_status_t status;
     while (MAVLINK_SERIAL.available()) {
         uint8_t c = (uint8_t)MAVLINK_SERIAL.read();
-        if (mavlink_parse_char(MAVLINK_COMM_0, c, &out, &status)) {
+        const bool received = mavlink_parse_char(MAVLINK_COMM_0, c, &out, &status);
+        s_rx_errors += status.packet_rx_drop_count;
+        if (received) {
+            ++s_rx_good;
             return true;
         }
     }

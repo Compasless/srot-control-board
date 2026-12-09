@@ -15,6 +15,7 @@ static struct { uint32_t magic_word; uint8_t app_elf_sha256[32]; } app_descripti
 };
 static const auto* esp_ota_get_app_description() { return &app_description; }
 namespace mav {
+RxDiagnostics rxDiagnostics() { return {1250, 7}; }
 bool tx(const mavlink_message_t& msg) {
     if (!accept_tx) return false;
     sent.push_back(msg);
@@ -60,6 +61,10 @@ int main() {
         assert(command((float)id) == MAV_RESULT_ACCEPTED);
         assert(sent.size() == 1 && sent[0].msgid == id);
     }
+    assert(command(MAVLINK_MSG_ID_SYS_STATUS) == MAV_RESULT_ACCEPTED);
+    mavlink_sys_status_t health;
+    mavlink_msg_sys_status_decode(&sent.back(), &health);
+    assert(health.drop_rate_comm==1250 && health.errors_comm==7);
     sent.clear();
     assert(command(MAVLINK_MSG_ID_AUTOPILOT_VERSION) == MAV_RESULT_ACCEPTED);
     mavlink_autopilot_version_t version;

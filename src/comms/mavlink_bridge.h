@@ -35,6 +35,15 @@ bool txReliable(const mavlink_message_t& msg, uint32_t timeout_ms = 20);
 // when a complete message has been decoded (call again for more).
 bool poll(mavlink_message_t& out);
 
+struct RxDiagnostics {
+    uint16_t drop_rate_comm;
+    uint16_t errors_comm;
+};
+// Core 0 only. One-second parser failure fraction in centi-percent and saturated
+// cumulative parser errors. Sequence gaps and bytes outside frames are unmeasured.
+RxDiagnostics rxDiagnostics();
+
+
 // --- LoRa downlink tap -------------------------------------------------------
 // When enabled (a LoRa GCS is connected), tx()/txReliable() also copy selected
 // low-rate control-plane messages (PARAM_VALUE, COMMAND_ACK, STATUSTEXT,

@@ -456,9 +456,10 @@ static bool sendSysStatus(const Snap& s) {
     // battery_remaining, drop_rate, errors_comm, errors_count1..4, then the THREE extended
     // words. The trailing zeros here WERE those extended words -- they are replaced, not
     // appended to.
+    const auto rx = mav::rxDiagnostics();
     mavlink_msg_sys_status_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
         sensors | (uint32_t)MAV_SYS_STATUS_EXTENSION_USED, sensors, health, 0,
-        vbat, -1, -1, 0, 0, 0, 0, 0, 0,
+        vbat, -1, -1, rx.drop_rate_comm, rx.errors_comm, 0, 0, 0, 0,
         ext_present, ext_enabled, ext_health);
     return mav::tx(m);
 }

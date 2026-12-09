@@ -47,6 +47,7 @@ cases = {
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_fused': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'move_token': ['comms/mavlink_bridge.cpp'],
+    'parser': ['comms/mavlink_bridge.cpp'],
     'disarm': ['control/mixer.cpp','control/thrust_trim.cpp'],
     'surface': [],
     'pattern': ['control/pattern.cpp', 'control/attitude_control.cpp', 'control/depth_control.cpp'],
