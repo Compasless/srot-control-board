@@ -22,6 +22,16 @@ counted from timing alone because the run had no active filtering.
 The notch was bypassed while disarmed, and all input and output vectors
 were identical. Phase and vibration attenuation still require loaded data.
 
+The former 4–6 ms notch guard would have reset on 2,293 of the 13,208
+observed filter intervals. A compiled replay fed both implementations
+synthetic tones at the recorded timestamps. At 55 Hz the tone's
+output/input gain changed from −2.13 to −12.15 dB, and at 70 Hz from
+−1.97 to −8.34 dB. Across the six tested centres from 12 to 70 Hz, the
+measured 2 Hz component retained 99.4–100.5% of its original amplitude.
+This verifies how the algorithm responds to the observed timing and
+fixed-frequency inputs. Motor noise, RPM accuracy, and closed-loop
+tracking still need a loaded run.
+
 ## 2026-12-10 — Direct USB acquisition log on the shared IMU bus
 
 The output-isolated USB build captured 75 s with the same I2C wiring.

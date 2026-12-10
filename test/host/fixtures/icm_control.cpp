@@ -148,7 +148,7 @@ int main() {
     for (unsigned i=401; i<441; ++i)
         notch.update({.4f,0,0},i*5000,NAN);
     assert(notch.update({.4f,0,0},441*5000,NAN).x == .4f);
-    assert(notch.update({.7f,0,0},443*5000,40).x == .7f);
+    assert(notch.update({.7f,0,0},444*5000,40).x == .7f);
 
     attitude::RpmNotch uneven;
     uint32_t gyroTime = 100000;
@@ -174,6 +174,46 @@ int main() {
         const auto output = uneven.update({.62f,0,0},gyroTime,70);
         if (i >= 25) assert(output.x == .62f);
     }
+
+    // The measured control trace contains short edges and occasional missed
+    // 5 ms slots. A 40 Hz centre remains observable over these intervals.
+    attitude::RpmNotch jittered;
+    const uint32_t observedIntervals[]{1700, 7800, 3200, 6500, 4900, 11300, 4950, 4800, 5000, 5500};
+    uint32_t jitterStamp = 100;
+    float jitterResidual = 0;
+    for (unsigned i = 0; i < 1200; ++i) {
+        jitterStamp += observedIntervals[i % 10];
+        const float time = jitterStamp * 1e-6f;
+        const float motion = .2f*std::sin(6.2831853f*2*time);
+        const float vibration = std::sin(6.2831853f*40*time);
+        const auto filtered = jittered.update({motion+vibration, .3f, 0}, jitterStamp, 40);
+        assert(std::fabs(filtered.y-.3f) < .001f);
+        if (i >= 200) {
+            const float residual = filtered.x-motion;
+            jitterResidual += residual*residual;
+        }
+    }
+    assert(std::sqrt(jitterResidual/1000) < .02f);
+
+    // One bad edge bypasses a high section while a lower section still works.
+    // Prime both on normal 5 ms edges, then use one 7 ms edge where 70 Hz
+    // is too close to Nyquist. The 20 Hz section must remain active.
+    attitude::RpmNotch high;
+    attitude::RpmNotch low;
+    attitude::RpmNotchBank<2> both;
+    const float testCentres[]{70, 20};
+    for (uint32_t stamp = 5000; stamp <= 1000000; stamp += 5000) {
+        const float sample = std::cos(6.2831853f*20*stamp*1e-6f);
+        const auto afterHigh = high.update({sample, 0, 0}, stamp, 70, .2f);
+        low.update(afterHigh, stamp, 20, .2f);
+        both.update({sample, 0, 0}, stamp, testCentres);
+    }
+    const Vector step{.75f, 0, 0};
+    assert(high.update(step, 1007000, 70, .2f).x == step.x);
+    const auto lowAfterGap = low.update(step, 1007000, 20, .2f);
+    assert(std::fabs(both.update(step, 1007000, testCentres).x-lowAfterGap.x) < 1e-6f);
+    assert(std::fabs(lowAfterGap.x-step.x) > .05f);
+    assert(both.update(step, 1020000, testCentres).x == step.x);
 
     tl_rpm_sample_t motor{1200, 4, 10000, 0, TL_ST_RPM_VALID | TL_ST_DIR_TRACKED};
     constexpr uint64_t receipt = 600000;

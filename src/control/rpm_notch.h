@@ -29,7 +29,9 @@ public:
     rotation::Vector update(rotation::Vector sample, uint32_t stamp, float hz, float damping = 1.f/3) {
         if (stamp && stamp == stamp_) return output_;
         const uint32_t interval = stamp-stamp_;
-        const bool continuous = stamp && stamp_ && interval >= 4000 && interval <= 6000;
+        // Allow the observed timestamp jitter and one short missed gyro slot.
+        constexpr uint32_t minIntervalUs = 1500, maxIntervalUs = 12000;
+        const bool continuous = stamp && stamp_ && interval >= minIntervalUs && interval <= maxIntervalUs;
         stamp_ = stamp;
         if (!continuous) {
             frequency_ = blend_ = 0;
@@ -44,6 +46,13 @@ public:
             previousSample_ = sample;
         } else if (usable) {
             frequency_ = rotation::moveToward(frequency_, hz, 60*dt);
+        }
+        // Near the interval's Nyquist limit, the prewarp tangent grows
+        // rapidly. Restart this section from a fresh sample when its centre
+        // exceeds 94% of that limit. Other sections can still use this edge.
+        if (frequency_*dt >= .47f) {
+            frequency_ = blend_ = 0;
+            return output_ = sample;
         }
         const bool tracking = usable && std::fabs(frequency_-hz) <= hz*damping*.5f;
         blend_ = rotation::moveToward(blend_, tracking ? 1.f : 0.f, 8*dt);

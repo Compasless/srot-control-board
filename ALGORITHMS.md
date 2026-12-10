@@ -220,8 +220,11 @@ and has a slewed centre within 8–70 Hz. The single-source Q is 3. A bank
 uses narrower Q=5 sections to limit added phase lag. Nearby requests
 share the first section in build-list order, with hysteresis at the
 overlap boundary. A section fades out when its RPM expires or its centre
-falls behind the requested frequency. Gyro gaps, disarming and Pico
-evidence resets clear filter state. Filtered rates feed the shared rate
+falls behind the requested frequency. A section uses gyro intervals from
+1.5 to 12 ms and restarts if its centre reaches 94% of the current
+interval's Nyquist frequency. This lets lower harmonics remain active
+through a short missed slot while a higher harmonic bypasses that edge.
+Longer gaps, disarming and Pico evidence resets clear the filter state. Filtered rates feed the shared rate
 PIDs. Attitude propagation, the safety monitor, manoeuvre tracking and
 autotune use the original rates.
 Pico converts electrical speed to mechanical RPM using seven pole pairs.
