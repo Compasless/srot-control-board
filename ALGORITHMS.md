@@ -104,8 +104,10 @@ successful read. A data-ready interrupt wakes the dedicated reader between
 individual BNO085 and Bar30 transactions. It also wakes after a 1 ms
 timeout to handle retries and recovery.
 ESP-IDF serializes transfers on the shared I²C port. BNO reads have an
-8 ms minimum transfer budget to accommodate long SHTP chunks. Their
-temporary timeout is restored before the Bar30 can use Wire. The ICM
+8 ms minimum transfer budget to accommodate long SHTP chunks. The Bar30
+shares that 8 ms: at 4 ms, waiting behind the ICM for the port used up its
+budget, so the driver skipped about 43 Bar30 transfers a minute at rest, and
+runs of those failures withdrew depth. The ICM
 keeps its own 4 ms transaction budget. The slower BNO task
 publishes its reference with the original receipt timestamp before any
 synchronous calibration save.
