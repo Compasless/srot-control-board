@@ -75,8 +75,16 @@ bool service(Sample& sample) {
     static uint32_t due = 0;
     static uint32_t last_seen = 0;
     static bool stall_probed = false;
+    static uint32_t lastRecoveryCheck = 0;
+    static uint32_t lastEdgeSeen = 0;
+    static uint32_t observedEdges = 0;
+    static uint32_t attemptedEdge = 0;
     const uint32_t now = millis();
     sample.gpio_edges = edges;
+    if (sample.gpio_edges != observedEdges) {
+        observedEdges = sample.gpio_edges;
+        lastEdgeSeen = now;
+    }
     if (stage != Stage::Running && static_cast<int32_t>(now-due) < 0) return false;
     if (stage == Stage::Running && sample.gpio_edges == consumed && now-last_seen < 35) return false;
 
@@ -106,6 +114,7 @@ bool service(Sample& sample) {
         if (write(0x65, 0x08)) {
             stage = Stage::Running;
             last_seen = now;
+            lastEdgeSeen = now;
             stall_probed = false;
         } else {
             detachInterrupt(PIN_ICM_INT);
@@ -113,26 +122,37 @@ bool service(Sample& sample) {
             due = now + 100;
         }
     } else {
-        if (readLatest(sample)) {
-            last_seen = now;
-            stall_probed = false;
-            return true;
+        // A failed read leaves the old sample available for freshness checks.
+        // Wait for the next conversion before putting another burst on the bus.
+        if (sample.gpio_edges != attemptedEdge) {
+            attemptedEdge = sample.gpio_edges;
+            if (readLatest(sample)) {
+                last_seen = now;
+                stall_probed = false;
+                return true;
+            }
         }
         if (!stall_probed && now-last_seen >= 35) {
             // The attitude sample has already expired. Query the chip once
-            // before resetting it so the outage retains diagnostic evidence.
+            // so the outage retains diagnostic evidence.
             stall_probed = true;
             uint8_t status;
             if (!read(intStatus, &status, 1)) ++sample.stalled_io;
             else if (status & dataReadyFlag) ++sample.stalled_ready;
             else ++sample.stalled_idle;
         }
-        if (now-last_seen >= 100) {
+        if (now-last_seen >= 100 && now-lastEdgeSeen >= 100 &&
+            now-lastRecoveryCheck >= 35) {
+            lastRecoveryCheck = now;
+            uint8_t status;
+            // Reset only after the chip answers and its data-ready edges have
+            // stopped. A blocked bus can leave the IMU converting normally.
+            if (!read(intStatus, &status, 1) || sample.gpio_edges != edges) return false;
             detachInterrupt(PIN_ICM_INT);
             missed_edges += edges-consumed;
             ++sample.restarts;
             stage = Stage::Probe;
-            due = now + 100;
+            due = now;
         }
     }
     return false;

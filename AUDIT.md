@@ -14,12 +14,21 @@ and verified after each output-inhibited run.
 | 400 kHz, reduced BNO report rates | 198.10 | 464.77 ms | 1 |
 | 400 kHz, BNO ready-pin gate and paced retries | 198.22 | 465.11 ms | 1 |
 | 400 kHz, 1 ms peripheral clock-stretch allowance | 197.98 | 665.37 ms | 2 |
+| BNO reads broken into 32-byte transfers and timed around ICM edges | 199.79 | 366.58 ms | 1 |
+| 400 kHz, processing every BNO report in each SHTP packet | 194.17 | 671.02 ms | 4 |
+| Software-driven open-drain I2C0 on the installed pins | 197.56 | 37.28 ms | 0 |
+| 100 kHz BNO transactions, 400 kHz ICM and Bar30 transactions | 183.91 | 764.26 ms | 9 |
+| 400 kHz, reset only after data-ready stops and status read succeeds | 189.90 | 622.70 ms | 0 |
 
-The BNO-paused run qualifies raw acquisition only. None of these runs
-qualified the combined controller. The results implicate shared-bus activity
-with the BNO085 present and active. They do not identify the electrical cause
-of each failed transfer. The rate, ready-pin and stretch variants remained
-temporary bench builds. Keep both IMUs active for final qualification.
+The BNO-paused run qualifies raw acquisition only. The software-driven bus
+produced no usable BNO telemetry, and its peak ICM sample gap still exceeded
+the limit. Packet dispatch is corrected in normal firmware. The transport
+variants were temporary bench builds. In the reset-guard capture, seven
+stall probes timed out while both SDA and SCL read low. The controller
+continued to record data-ready edges. The pin readings establish the bus
+state at the probe and leave the source of the low levels unconfirmed.
+Combined qualification still requires
+fresh ICM samples and an accepted BNO tilt reference through the same run.
 
 ## 2026-12-10 — BNO085 reconnect panic
 

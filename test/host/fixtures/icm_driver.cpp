@@ -10,7 +10,7 @@ namespace icm42605 {
 static uint32_t edge_us, edges, consumed, received_samples, missed_edges;
 static bool interrupt_during_read, transfer_fails;
 static uint8_t int_status = 8;
-static unsigned status_reads;
+static unsigned status_reads, burst_reads;
 static bool interrupt_attached;
 static constexpr int INPUT_PULLDOWN = 3, RISING = 1;
 static void dataReady() {}
@@ -36,6 +36,7 @@ static bool read(uint8_t reg, uint8_t* bytes, unsigned len) {
         return true;
     }
     assert(reg == 0x1f && len == 12);
+    ++burst_reads;
     if (transfer_fails) return false;
     const uint8_t sample[] = {0x10,0,0,0,0xf0,0,0,0,0,0,0x01,0x00};
     memcpy(bytes, sample, sizeof(sample));
@@ -76,8 +77,7 @@ int main() {
     edge_us = 2999;
     assert(readLatest(sample) && sample.max_gap_us == 20000 && sample.late_gaps == 1);
 
-    // Stalls are probed only after the freshness limit and only once per
-    // outage. A status bit alone can never publish a rate with a fresh time.
+    // A status bit alone can never publish a rate with a fresh timestamp.
     auto startStream = [&] {
         assert(!service(sample));
         host_millis += 10;
@@ -91,21 +91,38 @@ int main() {
     };
     host_millis = 1000;
     startStream();
-    for (unsigned outage = 1; outage <= 3; ++outage) {
+    const auto lastGood = sample.stamp_us;
+    transfer_fails = true;
+    host_millis += 35;
+    assert(!service(sample) && sample.stalled_io == 1 && status_reads == 1);
+    for (int tick = 0; tick < 25; ++tick) {
+        host_millis += 5;
+        ++edges;
+        edge_us = millis()*1000u;
+        assert(!service(sample) && sample.stamp_us == lastGood);
+        assert(interrupt_attached && sample.restarts == 0);
+        const auto afterBurst = burst_reads;
+        assert(!service(sample) && burst_reads == afterBurst);
+    }
+    // A failed status read still provides no reason to reset after edges stop.
+    host_millis += 105;
+    assert(!service(sample) && status_reads == 2 && sample.restarts == 0);
+    transfer_fails = false;
+    ++edges;
+    edge_us = millis()*1000u;
+    assert(service(sample) && sample.stamp_us == edge_us && sample.restarts == 0);
+
+    for (unsigned outage = 1; outage <= 2; ++outage) {
         const auto stamp = sample.stamp_us;
-        host_millis += 34;
-        assert(!service(sample) && status_reads == outage-1);
-        ++host_millis;
-        transfer_fails = outage == 2;
+        host_millis += 35;
         int_status = outage == 1 ? 8 : 0;
-        assert(!service(sample) && status_reads == outage);
+        assert(!service(sample));
+        const auto atFirstProbe = status_reads;
         ++host_millis;
-        assert(!service(sample) && status_reads == outage);
+        assert(!service(sample) && status_reads == atFirstProbe);
         assert(sample.stamp_us == stamp);
         host_millis += 64;
         assert(!service(sample) && !interrupt_attached && sample.restarts == outage);
-        transfer_fails = false;
-        host_millis += 100;
         startStream();
     }
     assert(sample.stalled_ready == 1 && sample.stalled_io == 1 && sample.stalled_idle == 1);
