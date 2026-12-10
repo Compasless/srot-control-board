@@ -84,6 +84,7 @@ cases = {
     'pico_stall': [],
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
     'authority_mongla7': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
+    'authority_icm': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'manual_axes': [],
     'manual_control': ['comms/mavlink_bridge.cpp'],
 }
@@ -391,11 +392,11 @@ for name, modules in cases.items():
             start=source.index('        {\n            bool now_active =')
             end=source.index('        vTaskDelayUntil(',start)
             (Path(d)/'move_publish.inc').write_text(source[start:end])
-        if name in ('authority', 'authority_mongla7'):
+        if name in ('authority', 'authority_mongla7', 'authority_icm'):
             # The flight loop's own lines, so a loop that stops handing the mixer's
             # answer back to the controllers fails here and not in the water.
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
-            start=source.index('            mixer::Authority delivered;')
+            start=source.index('            const rotation::Vector requestedTorque')
             end=source.index('            mixer::toDshot(norm',start)
             (Path(d)/'flight_mix.inc').write_text(source[start:end])
         if name=='disarm':
@@ -466,7 +467,8 @@ for name, modules in cases.items():
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
         if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated', 'depth_rate_aid',
-                    'arming_icm_control', 'arming_icm_torpedo7', 'arming_icm_isolated', 'persistence_icm'):
+                    'arming_icm_control', 'arming_icm_torpedo7', 'arming_icm_isolated', 'persistence_icm',
+                    'authority_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name in ('icm_output_isolated', 'arming_icm_isolated'):
@@ -492,12 +494,13 @@ for name, modules in cases.items():
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
         if name == 'calibration_reports_mongla7':
             cmd[-1] = str(HERE/'fixtures'/'calibration_reports.cpp')
-        if name == 'authority_mongla7':
+        if name in ('authority_mongla7', 'authority_icm'):
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
         # Legacy fixtures link no allocator and select the legacy build explicitly.
         if name == 'arming_icm_torpedo7':
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
-        elif name in ('torpedo7', 'motor_tune_mongla7', 'authority_mongla7', 'calibration_reports_mongla7'):
+        elif name in ('torpedo7', 'motor_tune_mongla7', 'authority_mongla7', 'authority_icm',
+                    'calibration_reports_mongla7'):
             cmd.insert(1, '-DSROT_TEST_GEOMETRIC_DEFAULT=1')
         else:
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=0')

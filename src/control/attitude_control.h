@@ -9,9 +9,7 @@
 // =============================================================================
 
 #include <Arduino.h>
-#ifdef SROT_ICM_CONTROL
 #include "control/rotation.h"
-#endif
 
 namespace attitude {
 
@@ -83,16 +81,11 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
 // axis: 0=roll,1=pitch,2=yaw. rate_cmd in rad/s. Returns torque (−1..1).
 float rateAxis(int axis, float rate_cmd, float meas_rate, float dt);
 
-// Raw rate-PID integral for diagnostics (0=roll,1=pitch,2=yaw), in error*time.
-// The fraction of each axis the thrust allocation delivered last tick (mixer::Authority).
-// A cut axis may unwind its integrator. ICM control uses the previous
-// allocation's signed request in controller body coordinates.
-#ifdef SROT_ICM_CONTROL
+// Delivered fractions and the previous signed torque request in controller
+// body coordinates. A cut axis may still unwind its integrator.
 void setAuthority(float roll, float pitch, float yaw, rotation::Vector requested);
-#else
-void setAuthority(float roll, float pitch, float yaw);
-#endif
 
+// Raw rate-PID integral for diagnostics (0=roll,1=pitch,2=yaw), in error*time.
 float rateIntegral(int axis);
 
 // Remove `amount` of accumulated rate-PID integrator on one axis (never past zero,

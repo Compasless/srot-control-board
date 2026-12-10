@@ -32,9 +32,10 @@ static void gains() {
 // The flight loop's mix, as task_control_loop.cpp writes it (extracted by the
 // harness): mix, then the delivered fraction back to both controllers.
 static mixer::Authority flightMix(float roll, float pitch, float yaw,
-                                  float thr, float fwd, float lat, bool recovering = false) {
+                                  float thr, float fwd, float lat,
+                                  bool recovering = false, bool directionValid = true) {
     float norm[NUM_THRUSTERS];
-    struct { bool pico_recovery_pending; } in {recovering};
+    const struct { bool pico_recovery_pending, direction_snapshot_valid; } in {recovering, directionValid};
 #include "flight_mix.inc"
     for (int m = 0; m < NUM_THRUSTERS; ++m) assert(fabsf(norm[m]) <= 1.0f + 1e-6f);
     return delivered;
@@ -125,9 +126,43 @@ int main() {
     assert(held < 0.002f);
     for (int i = 0; i < 500; ++i) {
         depth::update(0, 1.3f, DT, tgt);
-        depth::setAuthority(1.0f);
+        depth::setAuthority(1.0f, 0);
     }
     assert(fabsf(depth::integral()) > 0.25f);                 // 0.3 m for 1 s
+
+    // After a positive heave clip, a negative correction may integrate.
+    // FRAME_REVERSE is downstream of the PID and preserves this decision.
+    for (float reverse : {0.0f, 1.0f}) {
+        gains();
+        g_params.frame_reverse = reverse;
+        host_millis = 1000;
+        depth::reset(.7f);
+        depth::setPressureSampleStamp(millis());
+        depth::update(0, .7f, DT, tgt);
+        depth::setTarget(.9f);
+        host_millis += 50;
+        depth::setPressureSampleStamp(millis());
+        const auto clipped = flightMix(1, 0, 0, .5f, 0, 0);
+        assert(clipped.heave > 0 && clipped.heave < PID::AUTHORITY_CUT);
+        assert(depth::update(0, .8f, DT, tgt) < 0);
+        assert(depth::integralOutput() < 0);
+
+        // During a fast ascent, damping can temporarily make the net heave
+        // demand negative while positive depth error calls for more ascent.
+        // A prior positive clip must still inhibit that positive integral.
+        depth::reset(1.1f);
+        g_params.depth_d = .1f;
+        host_millis += 50;
+        depth::setPressureSampleStamp(millis());
+        depth::update(0, 1.1f, DT, tgt);
+        depth::setTarget(.8f);
+        host_millis += 50;
+        depth::setPressureSampleStamp(millis());
+        flightMix(1, 0, 0, .5f, 0, 0);
+        assert(depth::update(0, .9f, DT, tgt) < 0);
+        assert(depth::integralOutput() == 0);
+    }
+    depth::setPressureSampleStamp(0);
 
     // 7. A reset forgets the cut, and nonsense is treated as whole.
     PID p; p.setGains(0, 1, 0); p.setLimits(1, 1);
@@ -263,6 +298,35 @@ int main() {
         assert(cut.roll == 0 && cut.pitch == 0 && cut.yaw == 0 && cut.heave == 0);
     }
     assert(attitude::rateIntegralOutput(2) < .001f);
+
+    gains();
+    const auto noDirection = flightMix(0, 0, 0, 0, 0, 0, false, false);
+    assert(noDirection.roll == 0 && noDirection.pitch == 0 &&
+           noDirection.yaw == 0 && noDirection.heave == 0);
+    depth::update(0, 1.3f, DT, tgt);
+    assert(depth::integralOutput() == 0);
+
+#if SROT_ENABLE_GEOMETRIC_FRAMES
+    mixer::selectFrame(frames::CLASS_MONGLA5);
+    gains();
+    for (int i = 0; i < 500; ++i) {
+        const auto neutral = flightMix(0, 0, 0, 0, 0, 0);
+        assert(neutral.roll == 0 && neutral.pitch == 1 && neutral.yaw == 1 && neutral.heave == 1);
+        const float roll = attitude::rateAxis(0, .35f, 0, DT);
+        const float pitch = attitude::rateAxis(1, .1f, 0, DT);
+        flightMix(roll, pitch, 0, 0, 0, 0);
+    }
+    assert(attitude::rateIntegralOutput(0) == 0 && attitude::rateIntegralOutput(1) > .09f);
+
+    // Torpedo 7 has all six axes, including independent roll and heave.
+    mixer::selectFrame(frames::CLASS_TORPEDO7);
+    const auto torpedo = flightMix(0, 0, 0, 0, 0, 0);
+    assert(torpedo.roll == 1 && torpedo.pitch == 1 && torpedo.yaw == 1 && torpedo.heave == 1);
+    const auto torpedoClipped = flightMix(1, 1, 0, .5f, 0, 0);
+    assert(torpedoClipped.heave < PID::AUTHORITY_CUT);
+    depth::update(0, 1.5f, DT, tgt);
+    assert(depth::integralOutput() == 0);
+#endif
 
     printf("authority: unaware integrator %.3f, told %.5f; unwinds while cut; untouched inside limits\n",
            unaware, aware);

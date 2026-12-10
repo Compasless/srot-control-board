@@ -286,13 +286,6 @@ In the ICM rate controller, rate feedforward uses the same shaped and
 target-filtered command as feedback. Existing feedforward gains keep their
 units and steady-state gain. Derivative feedback still follows gyro
 sample timestamps and does not react directly to a target step.
-The allocator reports the fraction of torque delivered, and the ICM
-controller remembers the direction of the request before FRAME_REVERSE.
-On the next tick, integration toward a clipped direction can unwind an
-opposite-sign integral to zero. Tracking error away from the clipped
-direction can integrate normally, subject to the PID output limits.
-When the allocator reports zero authority, as during Pico recovery, the
-integral can only move toward zero.
 
 ICM builds expose per-axis `ATC_RAT_{RLL,PIT,YAW}_SMAX` and `_PDMX`.
 SMAX is the slew threshold in normalized torque per second. It tracks
@@ -557,8 +550,15 @@ group exceeds unit demand, scale all four outputs in that group by the same amou
 for group in [M1..M4, M5..M8]:
     s = max(1, max_m_in_group |out[m]|) ;   out[m] /= s
 ```
-This preserves ratios inside each group. Delivered group authority feeds the
-attitude and depth integrators for allocation anti-windup.
+This preserves ratios inside each group. For both allocation paths, attitude
+and depth receive their delivered fraction and the signed request before
+`FRAME_REVERSE`. On the next tick the integral may grow in the direction
+away from the last clip, subject to the PID output limits. Within the clipped
+direction an opposite-sign integral may unwind as far as zero. An unactuated
+or refused geometric axis reports zero authority, as do all axes during Pico
+recovery or with an invalid motor-direction snapshot. With zero authority
+the integral can only move toward zero. This feedback describes allocation
+and firmware output permission. ESC RPM remains a separate observation.
 
 ### 6.2 Per-thruster shaping → DShot (`oneToDshot`)
 Each normalized output becomes a 3D-DShot value through, in order:

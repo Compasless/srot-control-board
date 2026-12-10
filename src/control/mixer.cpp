@@ -161,10 +161,13 @@ void mix(float roll, float pitch, float yaw,
             for (int m = 0; m < NUM_THRUSTERS; ++m) out[m] *= pack;
         if (delivered) {
             // The allocator scales attitude and translation as two groups.
+            const unsigned unavailable = allocator::unactuatedMask() | res.refused_mask;
             const float att = (res.ok ? res.scale_attitude    : 0.0f) * pack;
             const float tra = (res.ok ? res.scale_translation : 0.0f) * pack;
-            delivered->roll = att; delivered->pitch = att; delivered->yaw = att;
-            delivered->heave = tra;
+            delivered->roll  = (unavailable & (1u << allocator::AX_ROLL))  ? 0.0f : att;
+            delivered->pitch = (unavailable & (1u << allocator::AX_PITCH)) ? 0.0f : att;
+            delivered->yaw   = (unavailable & (1u << allocator::AX_YAW))   ? 0.0f : att;
+            delivered->heave = (unavailable & (1u << allocator::AX_HEAVE)) ? 0.0f : tra;
         }
         return;
     }

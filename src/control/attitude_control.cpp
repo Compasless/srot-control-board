@@ -395,19 +395,11 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
 #endif
 }
 
-#ifdef SROT_ICM_CONTROL
 void setAuthority(float roll, float pitch, float yaw, rotation::Vector requested) {
     s_rate_roll.setDirectionalAuthority(roll, requested.x);
     s_rate_pitch.setDirectionalAuthority(pitch, requested.y);
     s_rate_yaw.setDirectionalAuthority(yaw, requested.z);
 }
-#else
-void setAuthority(float roll, float pitch, float yaw) {
-    s_rate_roll.setAuthority(roll);
-    s_rate_pitch.setAuthority(pitch);
-    s_rate_yaw.setAuthority(yaw);
-}
-#endif
 
 float rateIntegral(int axis) {
     switch (axis) {

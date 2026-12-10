@@ -38,7 +38,8 @@ void previewVertical(const float out[NUM_THRUSTERS], VerticalPreview& result);
 // preserved rather than clipped per-motor.
 //
 // `delivered`, when given, receives the fraction of each controlled axis that
-// survived that scale-down (1 = all of it). The flight loop hands it back to the
+// survived that scale-down (1 = all of it, 0 = unavailable or no effort delivered).
+// The flight loop hands it back to the
 // controllers so an integrator cannot wind against a cut it has no other way to
 // see. It is an output argument, not state: the telemetry probe also calls mix()
 // and must not be able to move what the controllers are told.

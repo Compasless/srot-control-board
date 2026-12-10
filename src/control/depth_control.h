@@ -35,8 +35,8 @@ void setTarget(float depth_m);
 float target();
 
 // Depth-PID integrator state (for CoB vertical auto-trim).
-// The fraction of the heave demand the thrust allocation delivered last tick.
-void  setAuthority(float delivered);
+// The fraction delivered last tick and the signed heave request (up positive).
+void  setAuthority(float delivered, float requested);
 float integral();
 
 // Read the depth loop's SIGN with the vehicle disarmed and nothing spinning. Runs the same

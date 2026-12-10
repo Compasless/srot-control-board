@@ -1,5 +1,19 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Per-axis allocation feedback to the flight PIDs
+
+Depth and attitude now use the signed request before frame reversal to
+interpret allocation limits. With a positive heave clip, a negative
+correction can integrate as the vehicle approaches its new target. During
+a fast ascent, downward damping can briefly reverse the net heave demand
+even though the depth error still asks for ascent. The previous positive
+clip keeps that integral from growing until there is authority.
+
+The geometric feedback reports roll unavailable on Mongla 5 while its
+pitch, yaw and heave remain available. Torpedo 7 retains full roll and
+heave when the allocation fits. Actual-source host tests exercise both
+behaviours, saturation, frame reversal and an invalid direction snapshot.
+
 ## 2026-12-10 — ICM correction between Bar30 depth samples
 
 The ICM controller now uses its earth-down acceleration to correct

@@ -1482,9 +1482,8 @@ void Task_ControlLoop(void* pv) {
             // flipped. Negating earlier (at the setpoints) would invert the pilot's stick but
             // NOT the stabilisation loops, which is the half-fix that leaves a vehicle
             // flyable in MANUAL and divergent in STABILIZE.
-#ifdef SROT_ICM_CONTROL
             const rotation::Vector requestedTorque{roll, pitch, yaw};
-#endif
+            const float requestedHeave = thr;
             if (g_params.frame_reverse > 0.5f) {
                 roll = -roll; pitch = -pitch; yaw = -yaw;
                 thr  = -thr;  fwd   = -fwd;   lat = -lat;
@@ -1493,7 +1492,7 @@ void Task_ControlLoop(void* pv) {
             // tick, so an integrator cannot wind against a cut it cannot see (pid.h).
             mixer::Authority delivered;
             mixer::mix(roll, pitch, yaw, thr, fwd, lat, norm, &delivered);
-            if (in.pico_recovery_pending) {
+            if (in.pico_recovery_pending || !in.direction_snapshot_valid) {
                 delivered.roll = delivered.pitch = delivered.yaw = delivered.heave = 0.0f;
             }
 #if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
@@ -1501,12 +1500,8 @@ void Task_ControlLoop(void* pv) {
             if (delivered.pitch < PID::AUTHORITY_CUT) limitedAxes |= 2;
             if (delivered.yaw < PID::AUTHORITY_CUT) limitedAxes |= 4;
 #endif
-#ifdef SROT_ICM_CONTROL
             attitude::setAuthority(delivered.roll, delivered.pitch, delivered.yaw, requestedTorque);
-#else
-            attitude::setAuthority(delivered.roll, delivered.pitch, delivered.yaw);
-#endif
-            depth::setAuthority(delivered.heave);
+            depth::setAuthority(delivered.heave, requestedHeave);
             mixer::noteFlightAuthority(delivered);
             mixer::toDshot(norm, in.dir, armed, dshot);
         }
