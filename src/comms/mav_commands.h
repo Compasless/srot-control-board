@@ -35,8 +35,9 @@ bool gcsLinkOk();
 // (Bondor over USB, the LoRa bridge). `companionLost()` answers the different and more
 // specific question the companion team asked for: "was the Jetson here, and has it gone?"
 // It is false when no companion is configured AND false when one is configured but has
-// never been heard. Runtime recovery applies to AUTO and companion-owned pilot control.
+// never been heard. Runtime recovery applies to companion-owned moves and pilot control.
 bool companionLost();
+bool companionLinkOk();
 bool companionConfigured();
 bool companionSource(uint8_t sysid, uint8_t compid);
 bool companionSeen();

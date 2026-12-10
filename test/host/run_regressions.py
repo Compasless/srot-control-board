@@ -129,7 +129,7 @@ for name, modules in cases.items():
             source = (root/'src/tasks/task_sensor_read.cpp').read_text()
             start = source.index('        if (baro_new) {')
             (Path(d)/'baro_zero.inc').write_text(source[start:source.index('        // --- Battery / discrete', start)])
-        if name == 'companion_link':
+        if name in ('companion_link', 'move_token', 'movement', 'movement_distance', 'movement_fused'):
             source = (root/'src/comms/mav_commands.cpp').read_text()
             start = source.index('static std::atomic<uint32_t> s_gcs_last_ms')
             (Path(d)/'companion_link.inc').write_text(source[start:source.index('static uint32_t s_received_ms', start)])
@@ -421,6 +421,8 @@ for name, modules in cases.items():
             (Path(d)/'selector_cases.inc').write_text('\n'.join(chunks))
         if name=='surface':
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            owner=source.index('static bool companionOwnsAutoMove(')
+            (Path(d)/'companion_move_owner.inc').write_text(source[owner:source.index('// Local snapshot',owner)])
             start=source.index('        // --- Failsafes')
             end=source.index('        // --- In-flight IMU health:', start)
             (Path(d)/'surface.inc').write_text(source[start:end])

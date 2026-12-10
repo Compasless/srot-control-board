@@ -121,6 +121,11 @@ bool companionLost() {
     return linkAgeMs(s_companion_last_ms) >= (int32_t)GCS_FAILSAFE_MS;
 }
 
+bool companionLinkOk() {
+    return companionConfigured() && s_companion_seen.load() &&
+           linkAgeMs(s_companion_last_ms) < (int32_t)GCS_FAILSAFE_MS;
+}
+
 bool companionConfigured() {
     return ((int)g_params.fs_gcs_sysid != 0) || ((int)g_params.fs_gcs_compid != 0);
 }
@@ -604,6 +609,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             bool admitted = false;
             bool tracking_busy = false;
             bool kill_inhibited = false;
+            bool companion_heartbeat_missing = false;
 #ifdef SROT_DISTANCE_CONTROL
             const bool measured = wire == SROT_MOVE_DIST_WIRE;
 #ifdef SROT_FUSED_DISTANCE
@@ -635,7 +641,10 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                 if (lk.ok() && !kill_inhibited && g_state.control.armed && !g_state.control.failsafe_surface &&
                     g_state.control.mode != FlightMode::SURFACE) {
                     auto& c = g_state.control;
-                    if (c.mv_seq != c.mv_tracked_seq) {
+                    if (g_params.fs_gcs_enable > 0 && companionSource(s_cmd_src_sys, s_cmd_src_comp) &&
+                        !companionLinkOk()) {
+                        companion_heartbeat_missing = true;
+                    } else if (c.mv_seq != c.mv_tracked_seq) {
                         tracking_busy = true;
                     } else
 #ifdef SROT_DISTANCE_CONTROL
@@ -680,6 +689,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             if (!admitted) {
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
                     kill_inhibited ? "SROT_MOVE refused: thruster power inhibited"
+                    : companion_heartbeat_missing ? "SROT_MOVE needs a fresh companion heartbeat"
                     : tracking_busy ? "SROT_MOVE refused: previous request pending"
                                     : "SROT_MOVE refused: arm first / state busy");
                 return MAV_RESULT_TEMPORARILY_REJECTED;

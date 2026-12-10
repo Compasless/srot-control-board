@@ -11,13 +11,18 @@ static bool gcs_alive = true, companion_lost = false;
 namespace mav_commands {
 bool gcsLinkOk() { return gcs_alive; }
 bool companionLost() { return companion_lost; }
+bool companionSource(uint8_t system, uint8_t component) {
+    return system == 255 && component == 191;
+}
 }
 namespace autotune { void abort() {} }
 namespace motor_tune { void abort() {} }
+#include "companion_move_owner.inc"
 
 struct SurfaceInput {
     FlightMode mode = FlightMode::SURFACE;
-    bool armed = true, leak = false, depth_ok = true, companion_pilot = false, test_override = false;
+    bool armed = true, leak = false, depth_ok = true, companion_pilot = false;
+    bool companion_move = false, test_override = false;
     float depth = 0.1f, thr_volts = 0.0f;
 };
 
@@ -55,15 +60,44 @@ int main() {
     in.mode = FlightMode::MANUAL; in.test_override = true;
     step(in, latched); assert(!latched);
     in.test_override = false; in.companion_pilot = false;
-    in.mode = FlightMode::AUTO;
+    auto& control = g_state.control;
+    in.mode = control.mode = FlightMode::AUTO;
+    control.mv_seq = 1;
+    control.mv_src_sys = 255;
+    control.mv_src_comp = 190;
+    assert(!companionOwnsAutoMove(control));
+    step(in, latched);
+    assert(in.mode == FlightMode::AUTO && !latched);
+    // The shared owner changes after readInputs. The stale snapshot must not
+    // surface the vehicle after Bondor has taken ownership.
+    in.companion_move = true;
+    step(in, latched);
+    assert(control.mode == FlightMode::AUTO && !latched);
+    control.mv_src_comp = 191;
+    control.mv_retired_seq = control.mv_seq;
+    assert(!companionOwnsAutoMove(control));
+    control.mv_retired_seq = 0;
+    control.mv_done_seq = control.mv_seq;
+    assert(!companionOwnsAutoMove(control));
+    control.mv_done_seq = 0;
+    assert(companionOwnsAutoMove(control));
+    g_state.mtx_control->fail_next = 1;
+    step(in, latched);
+    assert(control.mode == FlightMode::AUTO && !latched);
     step(in, latched);
     assert(latched && in.mode == FlightMode::SURFACE);
     latched = false; g_state.control.failsafe_surface = false;
-    in.mode = FlightMode::DEPTH_HOLD; in.companion_pilot = true;
+    in.mode = control.mode = FlightMode::DEPTH_HOLD;
+    control.pilot_source_valid = true;
+    control.pilot_src_sys = 255;
+    control.pilot_src_comp = 191;
+    in.companion_pilot = true;
     step(in, latched);
     assert(latched && in.mode == FlightMode::SURFACE);
     latched = false; g_state.control.failsafe_surface = false;
-    in.mode = FlightMode::MANUAL; in.companion_pilot = false;
+    in.mode = control.mode = FlightMode::AUTO;
+    in.companion_pilot = in.companion_move = false;
+    control.mv_src_comp = 190;
     gcs_alive = false;
     step(in, latched);
     assert(latched && in.mode == FlightMode::SURFACE);

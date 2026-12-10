@@ -210,14 +210,19 @@ integrator growth against withheld output. SYS_STATUS motor-output health and
 critical notices expose the path state. Deploy the paired Hengla/Pico artifacts
 and update Mongla's protocol mirror. Installed fault/recovery tests remain pending.
 
-## Companion-optional control in revision 19
+## Companion-optional control
 
 Bondor alone supports MANUAL, STABILIZE, ACRO, DEPTH_HOLD and motor testing.
 A companion heartbeat observed earlier in the same boot no longer forces these
-modes into SURFACE once that companion disappears. The separate companion-loss
-check applies to AUTO and pilot modes whose last admitted MANUAL_CONTROL owner
-matches FS_GCS_SYSID/FS_GCS_COMPID. Active motor tests and motor calibration do
-not depend on a companion heartbeat. The ordinary five-second GCS-loss check,
+modes into SURFACE once that companion disappears. A timed AUTO move from
+Bondor can also run without the companion. The separate companion-loss check
+applies when the unfinished `SROT_MOVE` or last admitted `MANUAL_CONTROL`
+belongs to the configured companion (`FS_GCS_SYSID` / `FS_GCS_COMPID`).
+When `FS_GCS_ENABLE` is on, a new companion-owned `SROT_MOVE` requires its own
+fresh heartbeat. A request received before that heartbeat gets a terminal
+`TEMPORARILY_REJECTED`. An admitted move still gets its terminal result if the
+link drops and the board surfaces. Active motor tests and motor calibration
+have no dedicated companion-heartbeat requirement. The ordinary five-second GCS-loss check,
 physical kill, battery, leak and safety-monitor checks retain their behavior.
 An arm/disarm transition clears the prior pilot owner and stick demand. A new
 pilot sample establishes ownership. An already latched SURFACE still requires

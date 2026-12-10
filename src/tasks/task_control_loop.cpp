@@ -60,6 +60,12 @@ static volatile float s_dem_lat = 0.0f;
 float controlDemandFwd() { return s_dem_fwd; }
 float controlDemandLat() { return s_dem_lat; }
 
+static bool companionOwnsAutoMove(const ControlState& control) {
+    return control.mode == FlightMode::AUTO && control.mv_seq != control.mv_retired_seq &&
+           control.mv_seq != control.mv_done_seq &&
+           mav_commands::companionSource(control.mv_src_sys, control.mv_src_comp);
+}
+
 // Local snapshot of everything the loop needs from shared state.
 struct LoopIn {
     bool       armed;
@@ -68,6 +74,7 @@ struct LoopIn {
     // sensors
     float      roll, pitch, yaw, gx, gy, gz, depth;
     bool       companion_pilot; // Last admitted pilot source matches the configured companion.
+    bool       companion_move;  // The current AUTO request belongs to the configured companion.
     bool       depth_ok;     // Bar30 present AND reporting recently — see readInputs()
     uint32_t   depth_stamp_ms; // age cached depth even on a later sensor-lock miss
     bool       imu_ok;       // fused attitude fresh (drives the in-flight health warning)
@@ -135,6 +142,7 @@ static void readInputs(LoopIn& in) {
             in.armed = c.armed;  in.mode = c.mode;
             in.companion_pilot = c.pilot_source_valid &&
                 mav_commands::companionSource(c.pilot_src_sys, c.pilot_src_comp);
+            in.companion_move = companionOwnsAutoMove(c);
             in.sp_roll = c.sp_roll; in.sp_pitch = c.sp_pitch; in.sp_yaw = c.sp_yaw;
             in.sp_throttle = c.sp_throttle; in.sp_forward = c.sp_forward; in.sp_lateral = c.sp_lateral;
             in.manoeuvre_seq = c.manoeuvre.seq;
@@ -1134,20 +1142,38 @@ void Task_ControlLoop(void* pv) {
             if (g_params.fs_gcs_enable  > 0 && in.armed && !mav_commands::gcsLinkOk()) {
                 fs = true; fs_why = "GCS link lost"; fs_is_bat = false;
             }
-            // A prior companion session must not take over Bondor-only MANUAL or
-            // calibration. AUTO and companion-owned sticks still depend on its heartbeat.
+            // Only commands owned by the companion depend on its dedicated heartbeat.
             const bool companion_pilot_mode = in.companion_pilot && !in.test_override &&
                 (in.mode == FlightMode::MANUAL || in.mode == FlightMode::STABILIZE ||
                  in.mode == FlightMode::ACRO || in.mode == FlightMode::DEPTH_HOLD);
-            if (g_params.fs_gcs_enable > 0 && in.armed &&
-                (in.mode == FlightMode::AUTO || companion_pilot_mode) &&
-                mav_commands::companionLost()) {
-                fs = true; fs_why = "companion lost"; fs_is_bat = false;
-            }
+            const bool companion_move = in.mode == FlightMode::AUTO && in.companion_move;
+            const bool companion_fault = g_params.fs_gcs_enable > 0 && in.armed &&
+                (companion_move || companion_pilot_mode) && mav_commands::companionLost();
             // Edge-trigger latch: this branch re-runs every loop while the fault holds,
             // so announce only when the reason changes, and re-arm once it clears.
             // (Comparing pointers is fine — every fs_why is a string literal.)
             static const char* s_fs_last = nullptr;
+            if ((fs || companion_fault) && in.armed) {
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                if (lk.ok()) {
+                    auto& control = g_state.control;
+                    // Admission and the failsafe latch share this lock. A newer
+                    // Bondor move or pilot handoff can retire the old owner.
+                    if (companion_fault && control.armed && control.mode == in.mode &&
+                        mav_commands::companionLost() &&
+                        (companion_move ? companionOwnsAutoMove(control) :
+                            (control.pilot_source_valid &&
+                             mav_commands::companionSource(control.pilot_src_sys, control.pilot_src_comp)))) {
+                        fs = true; fs_why = "companion lost"; fs_is_bat = false;
+                    }
+                    if (fs) {
+                        control.mode = FlightMode::SURFACE;
+                        control.failsafe_surface = true;
+                        control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::FAILSAFE);
+                        control.autotune_active = false;
+                    }
+                }
+            }
             if (fs && in.armed) {
                 s_fs_surface = true;
                 in.mode = FlightMode::SURFACE;
@@ -1155,13 +1181,6 @@ void Task_ControlLoop(void* pv) {
                 if (mt_active) motor_tune::abort();
                 at_active = mt_active = g_mtune_active = false;
                 prev_autotune = prev_mtune = false;
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
-                if (lk.ok()) {
-                    g_state.control.mode = FlightMode::SURFACE;
-                    g_state.control.failsafe_surface = true;
-                    g_state.control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::FAILSAFE);
-                    g_state.control.autotune_active = false;
-                }
                 if (fs_why != s_fs_last) {           // was silent: it just started surfacing
                     s_fs_last = fs_why;
                     // 64, not more: queueStatusText copies into a 64-byte queue slot, so a

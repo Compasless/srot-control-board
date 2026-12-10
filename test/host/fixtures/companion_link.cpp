@@ -12,15 +12,15 @@ int main() {
     using namespace mav_commands;
     g_params.fs_gcs_sysid = 255; g_params.fs_gcs_compid = 191;
     host_millis = 100;
-    assert(!gcsLinkOk() && !companionLost());
+    assert(!gcsLinkOk() && !companionLost() && !companionLinkOk());
     assert(companionSource(255, 191) && !companionSource(255, 190));
     stampLink(s_gcs_last_ms, s_gcs_seen, 100);
     stampLink(s_companion_last_ms, s_companion_seen, 100);
     host_millis += GCS_FAILSAFE_MS;
     stampLink(s_gcs_last_ms, s_gcs_seen, host_millis);
-    assert(gcsLinkOk() && companionLost());
+    assert(gcsLinkOk() && companionLost() && !companionLinkOk());
     stampLink(s_companion_last_ms, s_companion_seen, host_millis + 1);
-    assert(!companionLost());
+    assert(!companionLost() && companionLinkOk());
     stampLink(s_companion_last_ms, s_companion_seen, 100);
     assert(s_companion_last_ms.load() == host_millis + 1);
     g_params.fs_gcs_compid = 0;

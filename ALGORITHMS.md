@@ -661,7 +661,7 @@ disarmed only) chirps the ESCs on startup/connect.
 Each cycle, unless already surfacing:
 ```
 fs = enabled leak | sustained low fresh propulsion battery | enabled GCS loss
-   | enabled companion loss during AUTO or companion-owned pilot control
+   | enabled companion loss during a companion-owned move or pilot control
 if fs & armed:  mode ← SURFACE                 # controlled ascent to 0 m
 ```
 **Arming:** `arming::canArm()` enforces pre-arm prerequisites (unless `ARMING_CHECK=0`). A

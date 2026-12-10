@@ -1,4 +1,5 @@
 #include <vector>
+#include <atomic>
 #include <cassert>
 #include <cstdio>
 #include "state_types.h"
@@ -14,6 +15,8 @@ uint8_t activeOutputMask() { return 0x7f; }
 }
 SystemState g_state;
 Params g_params{};
+bool companionConfigured();
+#include "companion_link.inc"
 volatile uint32_t g_stack_hw[6]{};
 #define MAV_CMD_SROT_MOVE 31000
 static std::vector<mavlink_message_t> sent;

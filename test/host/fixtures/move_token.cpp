@@ -4,6 +4,7 @@
 // guard, the real MOVE case, the real reply helpers, the real snapshot and move
 // tracker, and the real bridge with its LoRa tap. Only hardware I/O is shimmed.
 #include <vector>
+#include <atomic>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,8 @@
 #include "move_token.h"
 SystemState g_state;
 Params g_params{};
+bool companionConfigured();
+#include "companion_link.inc"
 namespace mixer { uint8_t activeOutputMask() { return 0xff; } }
 volatile uint32_t g_stack_hw[6]{};
 #define MAV_CMD_SROT_MOVE 31000
@@ -262,5 +265,41 @@ int main() {
     host_millis = 12000;
     mav_stream::sendNamed(host_millis, active_frame, 3); drainRadio();
     assert(radio_named.size() == 3);
+
+    // A named companion cannot start a fresh move using only Bondor's heartbeat.
+    g_params.fs_gcs_enable = 1;
+    g_params.fs_gcs_sysid = 255; g_params.fs_gcs_compid = 191;
+    g_state.control.armed = true;
+    g_state.control.mode = FlightMode::DEPTH_HOLD;
+    stampLink(s_gcs_last_ms, s_gcs_seen, host_millis);
+    assert(gcsLinkOk() && !companionLinkOk());
+    const uint32_t old = g_state.control.mv_seq;
+    radio.clear(); moveLong(255,191,101); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_TEMPORARILY_REJECTED &&
+           token(radio[0])==101 && radio[0].target_component==191 && g_state.control.mv_seq==old);
+    stampLink(s_companion_last_ms, s_companion_seen, host_millis-GCS_FAILSAFE_MS);
+    assert(companionLost());
+    radio.clear(); moveLong(255,191,102); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_TEMPORARILY_REJECTED &&
+           token(radio[0])==102 && g_state.control.mv_seq==old);
+    radio.clear(); moveLong(255,190,103); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_IN_PROGRESS &&
+           token(radio[0])==103 && g_state.control.mv_src_comp==190);
+    track(host_millis);
+    stampLink(s_companion_last_ms, s_companion_seen, host_millis);
+    radio.clear(); drainRadio(); radio.clear();
+    moveLong(255,191,104); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_IN_PROGRESS);
+    const uint32_t accepted = g_state.control.mv_seq;
+    track(host_millis); drainRadio(); radio.clear();
+    host_millis += GCS_FAILSAFE_MS;
+    moveLong(255,191,104); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_IN_PROGRESS &&
+           g_state.control.mv_seq==accepted);
+    g_state.control.mv_done_seq = accepted;
+    g_state.control.mv_done_outcome = MoveOutcome::CANCELLED;
+    radio.clear(); track(host_millis); drainRadio();
+    assert(radio.size()==1 && radio[0].result==MAV_RESULT_CANCELLED &&
+           token(radio[0])==104 && radio[0].target_component==191);
     puts("move_token: immediate rejection, addressed token-less reply, component/system filters, non-finite and invalid tokens, delayed same-recipient ACK, two recipients, COMMAND_INT, detail byte, LoRa route, capability");
 }
