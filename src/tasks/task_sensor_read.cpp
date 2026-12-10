@@ -317,7 +317,7 @@ void Task_SensorRead(void* pv) {
                 s.depth_m       = baro.depth_m;
                 s.pressure_mbar = baro.pressure_mbar;
                 s.water_temp_c  = baro.temp_c;
-                s.baro_stamp_ms = millis();
+                s.baro_stamp_ms = baro.stamp_ms ? baro.stamp_ms : 1; // zero is reserved for no sample
             }
             // OUTSIDE the `if (baro_new)`: health must be able to go FALSE without a
             // successful read, or the flag can only ever be cleared by the very event that

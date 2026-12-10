@@ -131,6 +131,8 @@ for name, modules in cases.items():
             source = (root/'src/tasks/task_sensor_read.cpp').read_text()
             start = source.index('        if (baro_new) {')
             (Path(d)/'baro_zero.inc').write_text(source[start:source.index('        // --- Battery / discrete', start)])
+            start = source.index('            if (baro_new) {\n                s.depth_m')
+            (Path(d)/'baro_publish.inc').write_text(source[start:source.index('            // Battery source', start)])
         if name in ('companion_link', 'move_token', 'movement', 'movement_distance', 'movement_fused'):
             source = (root/'src/comms/mav_commands.cpp').read_text()
             start = source.index('static std::atomic<uint32_t> s_gcs_last_ms')

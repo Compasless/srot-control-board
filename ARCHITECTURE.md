@@ -252,7 +252,9 @@ as a frequency hint.
 All ESP32 profiles advance Bar30 startup, recovery and pressure conversions
 across sensor ticks. Boot sends one reset, then starts reading one PROM word
 per tick after the reload delay. Depth becomes healthy after the first valid
-pressure conversion following a CRC-checked calibration load. The standard
+pressure conversion following a CRC-checked calibration load. Depth freshness
+and the controller's pressure derivative use the pressure conversion midpoint
+on the ESP32 clock. The standard
 profile retains OSR 256 at a wall-clock 20 Hz.
 The optional `esp32-bar30-osr8192` profile uses continuous OSR 8192 conversions.
 Neither path waits for conversion completion inside a sensor tick. I2C transaction

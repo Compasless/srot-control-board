@@ -14,6 +14,7 @@ struct Sample {
     float pressure_mbar = 0;
     float temp_c = 0;
     float depth_m = 0;    // positive down, relative to the surface reference
+    uint32_t stamp_ms = 0; // pressure conversion midpoint on the ESP32 boot clock
 };
 
 // Schedule 30BA initialization on Wire. The first poll issues RESET.

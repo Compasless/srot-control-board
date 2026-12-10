@@ -1,5 +1,18 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Depth sampling uses the pressure clock
+
+The Bar30 driver stamps each accepted sample at the estimated midpoint of
+the pressure conversion. The sensor task publishes that stamp to the
+depth controller, so variations in temperature read and publication time
+cannot compress or stretch the pressure-rate interval.
+
+The real driver and compensated conversion math were tested on a simulated
+0.20 m/s descent with an extra 20 ms delay on alternating temperature
+reads. Peak error in the unfiltered rate from publication intervals was
+0.134 m/s with OSR 256 and 0.096 m/s with OSR 8192. Using the pressure
+conversion intervals reduced the peak to 0.0014 and 0.0015 m/s.
+
 ## 2026-12-10 — Bar30 startup and recovery diagnostics
 
 The sensor task now runs the same staged PROM sequence for cold startup

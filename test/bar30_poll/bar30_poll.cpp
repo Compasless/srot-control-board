@@ -165,6 +165,39 @@ int main(int argc, char** argv) {
         Run back = tick(400);
         assert(back.samples >= 5 && back.failed == 0);
         printf("bus_error: one FAILED, silent back-off, then %u samples PASS\n", back.samples);
+    } else if (scenario == "pressure_time") {
+        constexpr float speed = .2f;
+        const uint32_t wait = MS5837::conversionMillis(OSR_BITS);
+        const uint32_t initialD1 = g_fake.d1;
+        uint32_t published = 0, stamp = 0;
+        unsigned samples = 0;
+        float depth = 0, maxAcquisitionError = 0, maxPublicationError = 0;
+        for (unsigned elapsed = 0; elapsed < 2000; elapsed += 2, host_millis += 2) {
+            g_fake.d1 = initialD1 + uint32_t(speed * elapsed * .001f * MBAR_PER_METRE * D1_COUNTS_PER_MBAR);
+            // Alternate an extra 20 ms wait after D2. Pressure D1 has
+            // already been read and no other sensor task has to wait.
+            if ((samples % 2) && g_fake.convert_kind == 1 &&
+                millis() - g_fake.convert_ms < wait + 20) continue;
+            bar30::Sample current;
+            if (bar30::poll(current, 1013.25f) != bar30::Poll::SAMPLE) continue;
+            assert(current.stamp_ms == g_fake.pressure_ms + wait/2);
+            assert(millis() - current.stamp_ms >= wait);
+            if (samples > 1) {
+                const float change = current.depth_m - depth;
+                const float onAcquisition = change * 1000 / (current.stamp_ms - stamp);
+                const float onPublication = change * 1000 / (millis() - published);
+                maxAcquisitionError = fmaxf(maxAcquisitionError, fabsf(onAcquisition-speed));
+                maxPublicationError = fmaxf(maxPublicationError, fabsf(onPublication-speed));
+            }
+            depth = current.depth_m;
+            stamp = current.stamp_ms;
+            published = millis();
+            ++samples;
+        }
+        assert(samples >= 30 && bar30::healthy());
+        assert(maxAcquisitionError < .004f && maxPublicationError > .04f);
+        printf("pressure_time: peak rate error %.4f at fetch and %.4f at acquisition PASS\n",
+               maxPublicationError, maxAcquisitionError);
     } else if (scenario == "smooth_motion") {
         // Bring the pressure schedule forward in steps below half the clock
         // range, then put the simulated dive across the wrap.

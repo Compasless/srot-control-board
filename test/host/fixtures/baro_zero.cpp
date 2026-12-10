@@ -15,21 +15,26 @@ float depthAt(float surface) {
     ++depth_updates;
     return (1000.0f - surface) / 98.0f;
 }
+bool healthy() { return true; }
 }
 
-static bar30::Sample sample(bool baro_new = true) {
+static bar30::Sample sample(bool baro_new = true, uint32_t stamp = 120) {
     bar30::Sample baro;
     baro.pressure_mbar = 1000;
     baro.depth_m = -.135f;
+    baro.stamp_ms = stamp;
     float baro_zero = 1013.25f;
     host_max_lock_wait_ticks = 0;
 #include "baro_zero.inc"
     assert(host_max_lock_wait_ticks <= pdMS_TO_TICKS(2));
+    auto& s = g_state.sensors;
+#include "baro_publish.inc"
     return baro;
 }
 
 int main() {
     g_state.initMutexes();
+    host_millis = 148;
     g_state.control.armed = true;
     sample();
     assert(g_state.cal.baro_zero_mbar == 0 && announcements == 0);
@@ -45,8 +50,14 @@ int main() {
     const auto zeroed = sample();
     assert(g_state.cal.baro_zero_mbar == 1000 && zeroed.depth_m == 0);
     assert(announcements == 1 && depth_updates == 1);
+    assert(g_state.sensors.baro_stamp_ms == 120 && g_state.sensors.depth_m == 0);
     assert(!g_state.cal.persist_pending);
+    sample(false, 145);
+    assert(g_state.sensors.baro_stamp_ms == 120);
     sample();
     assert(announcements == 1 && depth_updates == 1);
+    host_millis = 4;
+    sample(true, 0);
+    assert(g_state.sensors.baro_stamp_ms == 1); // zero means no sample
     puts("baro_zero: armed and busy snapshots defer, accepted zero rebases the same sample without another conversion, once per boot and unsaved");
 }

@@ -145,7 +145,7 @@ struct SensorState {
     bool     imu_ever_valid = false; // has EVER had a fix (false only at cold start)
     bool     baro_valid = false;
     uint32_t imu_stamp_ms = 0;
-    uint32_t baro_stamp_ms = 0;
+    uint32_t baro_stamp_ms = 0; // midpoint of the pressure conversion
     uint32_t bno_reset_count = 0;   // BNO085 resets since boot (HW-health signal)
 #ifdef SROT_ICM42605
     Vec3f icm_gyro, icm_accel;

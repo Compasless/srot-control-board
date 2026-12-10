@@ -159,6 +159,7 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible, ui
     out.pressure_mbar = press;
     out.temp_c        = temp;
     out.depth_m       = depth;
+    out.stamp_ms      = stamp_ms;
     s_fail_n = 0;
     s_has_sample = true;
     s_init_status = InitStatus::READY;
@@ -282,7 +283,10 @@ Poll poll(Sample& out, float surface_mbar) {
     s_ms.compute(s_d1, d2);
 
     bool implausible = false;
-    if (publishSample(out, surface_mbar, implausible, s_sample_ms)) return Poll::SAMPLE;
+    // D2 compensates D1 for temperature. Its completion and subsequent task
+    // scheduling do not change the time at which pressure was sampled.
+    const uint32_t pressure_ms = s_sample_ms + wait/2;
+    if (publishSample(out, surface_mbar, implausible, pressure_ms)) return Poll::SAMPLE;
     return implausible ? failStep(now) : Poll::FAILED;
 }
 

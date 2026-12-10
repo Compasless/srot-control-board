@@ -13,6 +13,7 @@ struct FakeMs5837 {
     int convert_kind = -1;           // 0 D1, 1 D2, -1 none
     uint8_t convert_osr = 0;
     uint32_t convert_ms = 0;
+    uint32_t pressure_ms = 0;
     uint32_t ready = 0;              // conversion result latched for the next ADC read
     bool ready_valid = false;
     std::vector<uint8_t> out;
@@ -38,7 +39,7 @@ struct FakeMs5837 {
         if (reject_conversion && ((c >= 0x40 && c <= 0x4A) ||
                                   (c >= 0x50 && c <= 0x5A))) return 2;
         cmd = c;
-        if (c >= 0x40 && c <= 0x4A) { convert_kind = 0; convert_osr = (c - 0x40) / 2; convert_ms = now; ready_valid = false; osr_seen.push_back(convert_osr); }
+        if (c >= 0x40 && c <= 0x4A) { convert_kind = 0; convert_osr = (c - 0x40) / 2; convert_ms = pressure_ms = now; ready_valid = false; osr_seen.push_back(convert_osr); }
         else if (c >= 0x50 && c <= 0x5A) { convert_kind = 1; convert_osr = (c - 0x50) / 2; convert_ms = now; ready_valid = false; osr_seen.push_back(convert_osr); }
         else if (c == 0x00) {
             bool done = convert_kind >= 0 && (now - convert_ms) * 1000u >= maxConversionUs(convert_osr);

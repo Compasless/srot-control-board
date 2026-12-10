@@ -422,8 +422,10 @@ the median adjacent-sample trend, with a maximum allowance equivalent to
 interval over 150 ms removes the trend allowance. The pressure, depth and
 raw `BARO_P2P` diagnostic retain their original values.
 
-Pressure damping uses two consecutive Bar30 samples and their real receipt
-interval. It low-passes downward rate with a 0.12 s time constant and holds
+Pressure damping uses two consecutive Bar30 samples timed at the midpoint
+of their pressure conversions. The temperature conversion compensates the
+pressure result, and its completion time can vary independently. The depth
+loop low-passes downward rate with a 0.12 s time constant and holds
 that rate between samples. At 150 ms without a fresh sample, damping goes
 to zero and recovery starts with a fresh baseline. The existing full-depth
 health gate still controls whether the mode can run. The damping term
