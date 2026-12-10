@@ -1297,9 +1297,11 @@ void Task_ControlLoop(void* pv) {
         }
 
         float dem_fwd = 0.0f, dem_lat = 0.0f;   // stays 0 on the test / tune paths
-#if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
-        uint8_t limitedAxes = 0;
+#ifdef SROT_ICM_CONTROL
         bool outputPublished = false;
+#ifdef SROT_ICM_VIBRATION_LOG
+        uint8_t limitedAxes = 0;
+#endif
 #endif
         if (kill_inhibit) {
             for (int i = 0; i < NUM_THRUSTERS; ++i) dshot[i] = DSHOT_DISARMED;
@@ -1524,10 +1526,8 @@ void Task_ControlLoop(void* pv) {
                 // No first snapshot, or invalid calibration, cannot authorize
                 // output (including armed idle and raw motor-test/tune paths).
                 g_state.thrusters.output_valid = in.direction_snapshot_valid;
-#if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
-                outputPublished = g_state.thrusters.output_valid;
-#endif
 #ifdef SROT_ICM_CONTROL
+                outputPublished = g_state.thrusters.output_valid;
                 previousRateControl = armed && in.imu_ok && !test_active && !at_active && !mt_active &&
                     !kill_inhibit && !in.pico_recovery_pending && in.direction_snapshot_valid &&
                     usesSharedFlightRates(in.mode) &&
@@ -1559,7 +1559,16 @@ void Task_ControlLoop(void* pv) {
 #endif
         {
             StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
-            if (lk.ok()) g_state.control.loop_stamp_ms = millis();
+            if (lk.ok()) {
+                g_state.control.loop_stamp_ms = millis();
+#ifdef SROT_ICM_CONTROL
+                const bool working = armed && outputPublished && in.imu_ok && !kill_inhibit &&
+                    !in.pico_recovery_pending && !test_active && !at_active && !mt_active &&
+                    micros()-in.control_gyro_stamp_us < ICM_GYRO_FRESHNESS_US;
+                g_state.control.rate_feedback_scale =
+                    working ? attitude::rateFeedbackScale() : rotation::Vector{NAN,NAN,NAN};
+#endif
+            }
         }
 
         // Publish outside AUTO too, so displacement/cancel is observable. Retain

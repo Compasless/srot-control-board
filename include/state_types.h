@@ -250,6 +250,9 @@ struct ControlState {
 
     bool        autotune_active = false;
     uint32_t    loop_stamp_ms = 0;
+#ifdef SROT_ICM_CONTROL
+    rotation::Vector rate_feedback_scale{NAN,NAN,NAN};
+#endif
 
     // AUTO-mode movement (MAV_CMD_SROT_MOVE). Command: set by Task_MAVLink (Core 0) on a new
     // SROT_MOVE; the control loop starts it when `mv_seq` changes. State: set by the control

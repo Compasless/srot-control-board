@@ -22,6 +22,13 @@ static rotation::Quaternion s_attitude;
 static rotation::Vector s_shaped_rate;
 static float s_filtered_rates[3];
 static bool s_rate_filter_valid;
+static uint8_t s_feedback_updated = 0;
+
+rotation::Vector rateFeedbackScale() {
+    return {(s_feedback_updated & 1) ? s_rate_roll.feedbackScale() : NAN,
+            (s_feedback_updated & 2) ? s_rate_pitch.feedbackScale() : NAN,
+            (s_feedback_updated & 4) ? s_rate_yaw.feedbackScale() : NAN};
+}
 #ifdef SROT_ICM_VIBRATION_LOG
 static bool s_target_updated;
 
@@ -35,6 +42,7 @@ void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates) {
     s_attitude = attitude;
     s_gyro_stamp_us = gyroStampUs;
+    s_feedback_updated = 0;
 #ifdef SROT_ICM_VIBRATION_LOG
     s_target_updated = false;
 #endif
@@ -70,6 +78,7 @@ static float closingRate(float error, float gain, float rateLimit, float accel) 
 static inline float updateRate(PID& pid, unsigned axis, float target, float rate, float dt, float ffGain) {
 #ifdef SROT_ICM_CONTROL
     if (s_rate_filter_valid) rate = s_filtered_rates[axis];
+    s_feedback_updated |= 1u << axis;
     return pid.update(target, rate, dt, 0.0f, s_gyro_stamp_us, ffGain);
 #else
     (void)axis;
@@ -141,6 +150,11 @@ static void loadGains() {
     s_rate_roll.setFilters(g_params.rat_rll_fltd,  g_params.rat_rll_fltt);
     s_rate_pitch.setFilters(g_params.rat_pit_fltd, g_params.rat_pit_fltt);
     s_rate_yaw.setFilters(g_params.rat_yaw_fltd,   g_params.rat_yaw_fltt);
+#ifdef SROT_ICM_CONTROL
+    s_rate_roll.setFeedbackLimits(g_params.rat_rll_smax, g_params.rat_rll_pdmx);
+    s_rate_pitch.setFeedbackLimits(g_params.rat_pit_smax, g_params.rat_pit_pdmx);
+    s_rate_yaw.setFeedbackLimits(g_params.rat_yaw_smax, g_params.rat_yaw_pdmx);
+#endif
 }
 
 #ifdef SROT_ICM_CONTROL
@@ -225,6 +239,7 @@ void reset() {
     s_rate_yaw.reset();
 #ifdef SROT_ICM_CONTROL
     s_shaped_rate = {};
+    s_feedback_updated = 0;
 #ifdef SROT_ICM_VIBRATION_LOG
     s_target_updated = false;
 #endif

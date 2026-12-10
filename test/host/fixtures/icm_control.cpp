@@ -12,7 +12,60 @@ Params g_params{};
 using rotation::Quaternion;
 using rotation::Vector;
 
+static void verifyFeedbackLimits() {
+    PID capped;
+    capped.setGains(.8f,0,0);
+    capped.setFeedbackLimits(0,.2f);
+    assert(std::fabs(capped.update(1,0,.002f,.25f,1000) - .45f) < 1e-6f);
+    assert(std::fabs(capped.update(-1,0,.002f,-.25f,6000) + .45f) < 1e-6f);
+    assert(std::fabs(capped.feedbackScale() - .25f) < 1e-6f);
+
+    PID limited;
+    limited.setGains(.8f,0,0);
+    limited.setFeedbackLimits(4,0);
+    limited.update(0,0,.002f,0,10000);
+    limited.update(0,1,.002f,0,15000); // sharp one-sided measurement step
+    assert(limited.feedbackScale() == 1);
+    assert(limited.update(.6f,1,.002f,0,15000) < 0);
+    assert(limited.feedbackScale() == 1); // target motion and duplicate stamp
+    limited.reset();
+
+    constexpr float tau = 2.f * float(M_PI);
+    float slowBefore = 0, slowAfter = 0, fastBefore = 0, fastAfter = 0;
+    constexpr unsigned samples = 1000;
+    for (unsigned i = 0; i < samples; ++i) {
+        const float t = i * .005f;
+        const float slow = sinf(tau * 2 * t);
+        const float fast = sinf(tau * 40 * t);
+        const float gyro = .2f * slow + .22f * fast;
+        const auto stamp = 20000 + 5000 * i;
+        const float out = limited.update(0,gyro,.002f,0,stamp);
+        const float base = -.8f * gyro;
+        assert(limited.update(0,gyro,.002f,0,stamp) == out);
+        if (i < 200) continue;
+        slowBefore += base * slow;
+        slowAfter += out * slow;
+        fastBefore += base * fast;
+        fastAfter += out * fast;
+    }
+    assert(slowAfter / slowBefore > .9f);
+    assert(fastAfter / fastBefore < .35f);
+    assert(limited.feedbackScale() < .35f);
+
+    // A missing gyro interval drops stale slew evidence. So does disabling
+    // and then re-enabling SMAX while the PID is otherwise still active.
+    const uint32_t afterGap = 20000 + samples * 5000 + 25000;
+    assert(std::fabs(limited.update(0,.25f,.002f,0,afterGap)+.2f) < 1e-6f);
+    assert(limited.feedbackScale() == 1);
+    limited.setFeedbackLimits(0,0);
+    limited.update(0,-.25f,.002f,0,afterGap+5000);
+    limited.setFeedbackLimits(4,0);
+    assert(std::fabs(limited.update(0,.25f,.002f,0,afterGap+10000)+.2f) < 1e-6f);
+    assert(limited.feedbackScale() == 1);
+}
+
 int main() {
+    verifyFeedbackLimits();
     // Quaternion sign ambiguity and coupled tilt/yaw at a steep pitch.
     const Quaternion attitude = Quaternion::fromEuler(.2f,.9f,3.13f);
     const Quaternion target = Quaternion::fromEuler(-.3f,.6f,-3.13f);
@@ -483,5 +536,12 @@ int main() {
     attitude::acro(.5f,.5f,.5f,0,0,0,tick,r,p,y);
     assert(attitude::rateIntegralOutput(0) == 0);
     assert(attitude::rateIntegralOutput(1) > 0 && attitude::rateIntegralOutput(2) > 0);
-    puts("ICM attitude: holdover, rate shaping, timestamped notch, filtered feedforward and directional anti-windup PASS");
+    g_params.rat_rll_p = .7f;
+    g_params.rat_rll_pdmx = .08f;
+    attitude::setMeasurement({}, yawStamp+5000);
+    assert(std::isnan(attitude::rateFeedbackScale().x));
+    assert(std::fabs(attitude::rateAxis(0,0,.8f,tick) + .08f) < .005f);
+    assert(attitude::rateFeedbackScale().x < .2f && std::isnan(attitude::rateFeedbackScale().y));
+
+    puts("ICM attitude: holdover, rate shaping, timestamped notch, feedback limits and directional anti-windup PASS");
 }

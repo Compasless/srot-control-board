@@ -338,6 +338,12 @@ static const Desc SCALARS[] = {
     { "ATC_ACC_R_MAX", "ATC_ACC_R_MAX", &g_params.atc_acc_roll,  DEF_ATC_ACC_MAX },
     { "ATC_ACC_P_MAX", "ATC_ACC_P_MAX", &g_params.atc_acc_pitch, DEF_ATC_ACC_MAX },
     { "ATC_ACC_Y_MAX", "ATC_ACC_Y_MAX", &g_params.atc_acc_yaw,   DEF_ATC_ACC_MAX },
+    { "ATC_RAT_RLL_SMAX", "atc_rll_smax", &g_params.rat_rll_smax, 0.0f },
+    { "ATC_RAT_PIT_SMAX", "atc_pit_smax", &g_params.rat_pit_smax, 0.0f },
+    { "ATC_RAT_YAW_SMAX", "atc_yaw_smax", &g_params.rat_yaw_smax, 0.0f },
+    { "ATC_RAT_RLL_PDMX", "atc_rll_pdmx", &g_params.rat_rll_pdmx, 0.0f },
+    { "ATC_RAT_PIT_PDMX", "atc_pit_pdmx", &g_params.rat_pit_pdmx, 0.0f },
+    { "ATC_RAT_YAW_PDMX", "atc_yaw_pdmx", &g_params.rat_yaw_pdmx, 0.0f },
 #endif
 };
 static const uint16_t N_SCALARS = sizeof(SCALARS) / sizeof(SCALARS[0]);
@@ -437,6 +443,10 @@ static bool paramValueValid(const char* name, float value) {
 #ifdef SROT_ICM_CONTROL
     if (!strcmp(name, "ATC_ACC_R_MAX") || !strcmp(name, "ATC_ACC_P_MAX") ||
         !strcmp(name, "ATC_ACC_Y_MAX")) return value >= ATC_ACC_MIN && value <= ATC_ACC_MAX;
+    if (!strcmp(name, "ATC_RAT_RLL_SMAX") || !strcmp(name, "ATC_RAT_PIT_SMAX") ||
+        !strcmp(name, "ATC_RAT_YAW_SMAX")) return value >= 0.0f && value <= 200.0f;
+    if (!strcmp(name, "ATC_RAT_RLL_PDMX") || !strcmp(name, "ATC_RAT_PIT_PDMX") ||
+        !strcmp(name, "ATC_RAT_YAW_PDMX")) return value >= 0.0f && value <= 1.0f;
 #endif
     return rpm_parameter_valid(name, value);
 }

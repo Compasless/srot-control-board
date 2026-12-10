@@ -54,6 +54,19 @@ public:
     //          handover arrived as a step the thrusters had to answer instantly.
     void setFilters(float fltd_hz, float fltt_hz) { _fltd = fltd_hz; _fltt = fltt_hz; }
 
+#ifdef SROT_ICM_CONTROL
+    // SMAX in normalized torque/s, PDMX in normalized torque. Zero disables.
+    void setFeedbackLimits(float slew, float maxPd) {
+        if (slew != _feedbackSlew) {
+            _feedbackSlew = slew;
+            _positiveSlew = _negativeSlew = 0.0f;
+            _feedbackReady = false;
+        }
+        _maxPd = maxPd;
+    }
+    float feedbackScale() const { return _feedbackScale; }
+#endif
+
     // How much of this controller's last output the thrust allocation delivered:
     // 1 = all of it, 0.667 = a third was scaled away. The allocation saturates on
     // the SUM of the axes that share its thrusters, so an output well inside
@@ -118,6 +131,9 @@ public:
             } else {
                 _deriv = d_raw;
             }
+#ifdef SROT_ICM_CONTROL
+            observeFeedback(-_kp * measurement + _kd * _deriv, sample_dt, continuous);
+#endif
             _prev_meas = measurement;
             _measurement_us = measurement_us;
         }
@@ -127,7 +143,28 @@ public:
         // Predict the output WITHOUT adding to the integrator. If it is already
         // saturated and this error pushes further into the same rail, hold the
         // integrator; otherwise integrate normally.
-        const float out_unsat = _kp * err + _integ + _kd * _deriv + feedforward;
+        float proportional = _kp * err;
+        float derivative = _kd * _deriv;
+#ifdef SROT_ICM_CONTROL
+        _feedbackScale = 1.0f;
+        if (_feedbackSlew > 0.0f) {
+            const float recurringSlew = fminf(_positiveSlew, _negativeSlew);
+            if (recurringSlew > _feedbackSlew) {
+                _feedbackScale = fmaxf(0.1f, _feedbackSlew / recurringSlew);
+                // Suppress fast gyro-driven action while retaining the pilot
+                // target and the slower torque used to follow it.
+                derivative -= (1.0f - _feedbackScale) * (_lastFeedback - _slowFeedback);
+            }
+        }
+        const float absPd = fabsf(proportional + derivative);
+        if (_maxPd > 0.0f && absPd > _maxPd) {
+            const float pdScale = _maxPd / absPd;
+            proportional *= pdScale;
+            derivative *= pdScale;
+            _feedbackScale = fminf(_feedbackScale, pdScale);
+        }
+#endif
+        const float out_unsat = proportional + _integ + derivative + feedforward;
         const bool  push_high = (out_unsat >=  _outmax) && (err > 0.0f);
         const bool  push_low  = (out_unsat <= -_outmax) && (err < 0.0f);
         // Legacy callers can only infer the direction from the present demand.
@@ -146,13 +183,20 @@ public:
             _integ = next;
         }
 
-        const float out = _kp * err + _integ + _kd * _deriv + feedforward;
+        const float out = proportional + _integ + derivative + feedforward;
         if (!isfinite(out)) { _integ = 0.0f; _deriv = 0.0f; return 0.0f; }
         return constrain(out, -_outmax, _outmax);
     }
 
-    void reset() { _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0;
-                   setAuthority(1.0f); _measurement_us = 0; }
+    void reset() {
+        _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0;
+        setAuthority(1.0f); _measurement_us = 0;
+#ifdef SROT_ICM_CONTROL
+        _feedbackReady = false;
+        _positiveSlew = _negativeSlew = 0.0f;
+        _feedbackScale = 1.0f;
+#endif
+    }
 
     // Retain the error*time diagnostic API while storing weighted output effort.
     float integral() const {
@@ -189,6 +233,34 @@ public:
     }
 
 private:
+#ifdef SROT_ICM_CONTROL
+    void observeFeedback(float feedback, float dt, bool continuous) {
+        if (!(_feedbackSlew > 0.0f)) return;
+        if (!continuous || !_feedbackReady || !isfinite(feedback)) {
+            _positiveSlew = _negativeSlew = 0.0f;
+            _slowFeedback = feedback;
+        } else {
+            // Preserve slow motion through the adaptive path. Match this
+            // low-pass state to the actual gyro edge cadence.
+            constexpr float motionRc = 1.0f / (2.0f * float(M_PI) * 8.0f);
+            _slowFeedback += dt / (dt + motionRc) * (feedback - _slowFeedback);
+            // Hold opposite-slope peaks over a short period. A one-way step
+            // in feedback cannot activate gain reduction on its own.
+            constexpr float decayTime = .14f;
+            const float decay = decayTime / (decayTime + dt);
+            const float slope = (feedback - _lastFeedback) / dt;
+            _positiveSlew = fmaxf(slope, _positiveSlew * decay);
+            _negativeSlew = fmaxf(-slope, _negativeSlew * decay);
+        }
+        _lastFeedback = feedback;
+        _feedbackReady = isfinite(feedback);
+    }
+
+    float _feedbackSlew = 0.0f, _maxPd = 0.0f;
+    float _lastFeedback = 0.0f, _slowFeedback = 0.0f, _positiveSlew = 0.0f, _negativeSlew = 0.0f;
+    float _feedbackScale = 1.0f;
+    bool _feedbackReady = false;
+#endif
     float _kp = 0, _ki = 0, _kd = 0;
     float _imax = 1.0f, _outmax = 1.0f;
     float _integ = 0, _prev_meas = 0, _deriv = 0;

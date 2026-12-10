@@ -52,6 +52,7 @@ struct Snap {
     Vec3f bno_gyro;
     bool  bno_imu_ok = false;
     bool  icm_reference_ok = false;
+    rotation::Vector rate_feedback_scale{NAN,NAN,NAN};
     uint32_t icm_control_losses = 0, icm_arm_lock_misses = 0;
 #endif
 #ifdef SROT_ICM42605
@@ -169,6 +170,10 @@ static void snapshot(Snap& s) {
             s.throttle_pct = fabsf(c.out_throttle) * 100.0f;
             s.stunt_prog = c.stunt_progress;
             s.atune = c.autotune_active;
+#ifdef SROT_ICM_CONTROL
+            if (c.armed && c.loop_stamp_ms && millis()-c.loop_stamp_ms < CTRL_OUTPUT_MAX_AGE_MS)
+                s.rate_feedback_scale = c.rate_feedback_scale;
+#endif
             s.pilot_src_sys = c.pilot_src_sys;
             s.pilot_src_comp = c.pilot_src_comp;
             s.pilot_stamp_ms = c.sp_stamp_ms;
@@ -1437,6 +1442,9 @@ void update(uint32_t now) {
         sendNamed(now, "ICM_REF", s.icm_reference_ok ? 1 : 0);
         sendNamed(now, "ICM_CTL_LO", (float)s.icm_control_losses);
         sendNamed(now, "ICM_ARM_LK", (float)s.icm_arm_lock_misses);
+        sendNamed(now, "PD_RLL", s.rate_feedback_scale.x);
+        sendNamed(now, "PD_PIT", s.rate_feedback_scale.y);
+        sendNamed(now, "PD_YAW", s.rate_feedback_scale.z);
 #endif
         if (s.icm_fresh) {
             sendNamed(now, "ICM_GX", s.icm_gyro.x);

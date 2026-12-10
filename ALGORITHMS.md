@@ -280,6 +280,23 @@ direction can integrate normally, subject to the PID output limits.
 When the allocator reports zero authority, as during Pico recovery, the
 integral can only move toward zero.
 
+ICM builds expose per-axis `ATC_RAT_{RLL,PIT,YAW}_SMAX` and `_PDMX`.
+SMAX is the slew threshold in normalized torque per second. It tracks
+positive and negative peaks in measurement-driven P+D using the original
+gyro timestamps. A target step alone cannot activate it. When both slew
+directions exceed the threshold, gain falls on the part of feedback above
+an 8 Hz low-pass baseline, with a 10% minimum gain for that component.
+The low-frequency feedback, command, integral and feedforward retain their
+usual paths. PDMX caps the combined P+D term in normalized torque. Both
+limits are applied before integration checks and final output clamping.
+An expired gyro interval clears the slew history. The normal mode,
+arming, and output gates retain priority over the controller.
+
+These controls default to zero (off) until they can be set from loaded
+measurements. `PD_RLL`, `PD_PIT`, and `PD_YAW` show the lower of
+the adaptive gain and P+D cap factor when that axis has a fresh active
+output. An unavailable measurement is reported as NaN.
+
 ### Standard profile
 
 Two nested loops per axis. **Outer (angle) loop** turns an angle error into a desired rate;

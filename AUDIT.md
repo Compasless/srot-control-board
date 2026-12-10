@@ -1,5 +1,18 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — ICM rate feedback protection
+
+A native replay ran the actual PID with 8,029 gyro timestamps from the
+shared-bus bench capture. The injected signal combined a 2 Hz component
+at 0.20 rad/s with vibration at 0.22 rad/s. With SMAX=4 normalized
+torque/s, P=0.8 and I=D=0, the 40 Hz torque component fell by 11.48 dB
+and the 2 Hz component kept 96.43% of its amplitude with 12.15 degrees
+of lag. Applying the same gain to all P+D in the replay would have kept
+11.96% of the 2 Hz component. At 20 and 65 Hz vibration, the selective
+protection gave 6.91 and 13.11 dB attenuation and kept 96.89% and 96.17%
+of the 2 Hz component. These results use real timestamps and synthetic
+inputs. They do not establish loaded performance or a vehicle setting.
+
 ## 2026-12-10 — Interrupt-driven ICM service
 
 The data-ready interrupt now wakes the ICM reader instead of waiting for

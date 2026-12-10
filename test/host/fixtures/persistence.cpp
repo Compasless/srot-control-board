@@ -178,6 +178,13 @@ int main() {
     assert(g_params.atc_acc_yaw == DEF_ATC_ACC_MAX);
     assert(params::storedValue("ATC_ACC_P_MAX", NAN, DEF_ATC_ACC_MAX) == DEF_ATC_ACC_MAX);
     assert(params::storedValue("ATC_ACC_Y_MAX", 90, DEF_ATC_ACC_MAX) == 90);
+    assert(!params::set("ATC_RAT_RLL_SMAX",-1) && !params::set("ATC_RAT_PIT_SMAX",201));
+    assert(!params::set("ATC_RAT_YAW_PDMX",1.1f) && !params::set("ATC_RAT_RLL_PDMX",NAN));
+    assert(params::set("ATC_RAT_YAW_SMAX",12.5f,&saved,&deferred) && saved && !deferred);
+    assert(g_params.rat_yaw_smax == 12.5f && Preferences::data["atc_yaw_smax"] == 12.5f);
+    assert(params::set("ATC_RAT_RLL_PDMX",.4f,&saved,&deferred) && saved && !deferred);
+    assert(g_params.rat_rll_pdmx == .4f && Preferences::data["atc_rll_pdmx"] == .4f);
+    assert(params::storedValue("ATC_RAT_RLL_PDMX",INFINITY,0) == 0);
 #endif
     puts("persistence: armed deferral, exact/latest values, unlocked saves, lock retries and failures PASS");
 }

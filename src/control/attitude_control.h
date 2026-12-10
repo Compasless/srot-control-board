@@ -25,6 +25,8 @@ constexpr float MAX_ACRO_RATE = 4.0f;   // rad/s per-axis acro rate
 // heading-hold engages immediately on arm / mode entry.
 void reset();
 #ifdef SROT_ICM_CONTROL
+// P+D gain scale per axis. NaN indicates that the axis did not run this tick.
+rotation::Vector rateFeedbackScale();
 // Optional filtered rates are copied for the inner PID only.
 void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates = nullptr);
