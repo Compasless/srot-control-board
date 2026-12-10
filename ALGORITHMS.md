@@ -403,17 +403,26 @@ one-shot magnetic alignment — see §1 and PARAMETERS.md.
 
 ## 4. Depth control (`control/depth_control.cpp`)
 
-A single PID drives the vertical (heave) demand. The throttle stick moves the *target* rather
-than commanding thrust directly:
+A single PID drives the vertical (heave) demand. The throttle stick commands a change
+to the depth target:
 ```
 if |stick| > 0.05:  target −= stick · MAX_CLIMB_MS · dt ;  target = max(target, 0)
-heave = PID(−target, −measured_depth, dt)        # DEPTH_P/I/D, out clamp ±1
+heave = clamp(PI(−target, −measured_depth, dt) + DEPTH_D · filtered_downward_rate, ±1)
 ```
 Entering DEPTH_HOLD latches `target = current_depth`.
 The depth integral's heave ceiling is `DEPTH_I` times 1 m·s of accumulated
 depth error, capped at full heave. The default gain therefore permits 0.1
 normalized integral effort. This restores the limit used by the earlier
 depth tune while keeping the integral state in output units.
+
+Pressure damping uses two consecutive Bar30 samples and their real receipt
+interval. It low-passes downward rate with a 0.12 s time constant and holds
+that rate between samples. At 150 ms without a fresh sample, damping goes
+to zero and recovery starts with a fresh baseline. The existing full-depth
+health gate still controls whether the mode can run. The damping term
+participates in the PID's saturation and anti-windup. `DEPTH_D` keeps its
+units and default. Review existing D tuning in water because the damping
+waveform has changed.
 
 ### The sign convention, spelled out
 

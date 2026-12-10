@@ -12,6 +12,11 @@ static PID   s_pid;
 static float s_target = 0;
 static const float STICK_DEADBAND = 0.05f;
 static constexpr float MAX_INTEGRATED_DEPTH_ERROR = 1.0f; // metre-seconds
+static constexpr uint32_t PRESSURE_RATE_MAX_GAP_MS = 150; // three nominal Bar30 periods
+static constexpr float PRESSURE_RATE_RC = .12f;          // seconds
+static bool s_pressure_timing = false;
+static uint32_t s_pressure_stamp_ms = 0, s_rate_stamp_ms = 0;
+static float s_rate_depth = 0, s_down_rate = 0;
 // Last error/output of the REAL controller, for telemetry. Lets the water test confirm the
 // armed loop matches what preview() showed on the bench.
 static float s_last_err = 0, s_last_out = 0;
@@ -27,6 +32,8 @@ static uint32_t s_last_run_ms = 0;
 void reset(float current_depth) {
     s_target = current_depth;
     s_pid.reset();
+    s_rate_stamp_ms = 0;
+    s_down_rate = 0;
     // A reset controller has no valid error/output until it runs again. Clearing this stops
     // the pre-reset values from being reported as if they described the new state.
     s_last_run_ms = 0;
@@ -40,8 +47,35 @@ void  bleedIntegral(float amount) { s_pid.bleedIntegral(amount); }
 float integralOutput() { return s_pid.integralOutput(); }
 float bleedIntegralOutput(float amount) { return s_pid.bleedIntegralOutput(amount); }
 
+void setPressureSampleStamp(uint32_t stamp_ms) {
+    s_pressure_timing = true;
+    s_pressure_stamp_ms = stamp_ms;
+    if (!stamp_ms) s_rate_stamp_ms = 0;
+}
+
+static float pressureRate(float depth_m, uint32_t now_ms) {
+    if (!s_pressure_stamp_ms || now_ms-s_pressure_stamp_ms >= PRESSURE_RATE_MAX_GAP_MS ||
+        !isfinite(depth_m)) {
+        s_rate_stamp_ms = 0;
+        s_down_rate = 0;
+    } else if (s_pressure_stamp_ms != s_rate_stamp_ms) {
+        const uint32_t elapsed = s_pressure_stamp_ms-s_rate_stamp_ms;
+        if (s_rate_stamp_ms && elapsed < PRESSURE_RATE_MAX_GAP_MS) {
+            const float seconds = elapsed*.001f;
+            const float rate = (depth_m-s_rate_depth)/seconds;
+            s_down_rate += seconds/(PRESSURE_RATE_RC+seconds)*(rate-s_down_rate);
+        } else {
+            s_down_rate = 0;
+        }
+        s_rate_depth = depth_m;
+        s_rate_stamp_ms = s_pressure_stamp_ms;
+    }
+    return s_down_rate;
+}
+
 float update(float stick_throttle, float meas_depth, float dt, float& target_out) {
-    s_pid.setGains(g_params.depth_p, g_params.depth_i, g_params.depth_d);
+    const uint32_t now_ms = millis();
+    s_pid.setGains(g_params.depth_p, g_params.depth_i, s_pressure_timing ? 0.0f : g_params.depth_d);
     // The depth tune bounded accumulated error. Convert that bound to the PID's
     // current heave-output units each tick so live Ki edits preserve the ceiling.
     const float integralLimit = fminf(1.0f, fmaxf(0.0f, g_params.depth_i) * MAX_INTEGRATED_DEPTH_ERROR);
@@ -88,10 +122,13 @@ float update(float stick_throttle, float meas_depth, float dt, float& target_out
     // This was never caught in the water because the Bar30 had not been fitted — the loop
     // has never run closed. Verify depth hold on the bench (hand-move the sensor) BEFORE
     // trusting it, and note the SURFACE failsafe depends on it.
-    const float out = s_pid.update(-s_target, -meas_depth, dt);
+    // Positive downward motion needs upward damping. Include it in the PID
+    // torque sum before conditional integration and the output clamp.
+    const float damping = s_pressure_timing ? g_params.depth_d*pressureRate(meas_depth, now_ms) : 0.0f;
+    const float out = s_pid.update(-s_target, -meas_depth, dt, damping);
     s_last_err  = (-s_target) - (-meas_depth);   // == meas_depth - s_target
     s_last_out  = out;
-    s_last_run_ms = millis();
+    s_last_run_ms = now_ms;
     return out;
 }
 

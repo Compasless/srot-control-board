@@ -10,6 +10,48 @@ static void close(float actual, float expected) {
     assert(fabsf(actual - expected) < 2e-5f);
 }
 
+static void verifyPressureDamping() {
+    g_params = Params{};
+    g_params.depth_d = .2f;
+    constexpr float tick = .002f;
+    for (float sign : {-1.f, 1.f}) {
+        host_millis = 0xfffffe60u;
+        depth::reset(2);
+        uint32_t sampleTime = millis();
+        float target = 0, measured = 2;
+        constexpr int intervals[]{40, 54, 62, 44};
+        for (unsigned sample = 0; sample < 28; ++sample) {
+            depth::setPressureSampleStamp(sampleTime);
+            const float first = depth::update(0, measured, tick, target);
+            assert(first*sign >= 0 && fabsf(first) <= .0401f);
+            if (sample > 16) assert(fabsf(first-sign*.04f) < .0002f);
+            const int interval = intervals[sample % 4];
+            for (int held = 2; held < interval; held += 2) {
+                host_millis = sampleTime + uint32_t(held);
+                close(depth::update(0, measured, tick, target), first);
+            }
+            host_millis = sampleTime += interval;
+            measured += sign*.2f*interval*.001f;
+        }
+        host_millis += 155;
+        close(depth::update(0, measured, tick, target), 0);
+        depth::setPressureSampleStamp(millis());
+        close(depth::update(0, measured+.3f, tick, target), 0); // reseed without a spike
+        host_millis += 50;
+        depth::setPressureSampleStamp(millis());
+        assert(depth::update(0, measured+.31f, tick, target) > 0);
+        depth::setPressureSampleStamp(0);
+        close(depth::update(0, measured, tick, target), 0); // unhealthy pressure
+        host_millis += 50;
+        depth::setPressureSampleStamp(millis());
+        close(depth::update(0, measured+.28f, tick, target), 0);
+        depth::setPressureSampleStamp(0);
+        host_millis += 50;
+        depth::setPressureSampleStamp(millis());
+        close(depth::update(0, measured+.35f, tick, target), 0); // invalid between updates
+    }
+}
+
 int main() {
     for (float sign : {-1.0f, 1.0f}) {
         for (float ki : {0.018f, 0.09f, 0.6f, 2.0f}) {
@@ -68,5 +110,6 @@ int main() {
             close(attitude::rateIntegralOutput(axis), 0);
         }
     }
-    puts("pid_limits: output-unit ceilings, gain changes, tightened/zero limits, signed transfers, zero Ki and normal rate/depth entry points");
+    verifyPressureDamping();
+    puts("pid_limits: output-unit limits, normal rate/depth entry points and timestamped pressure damping");
 }

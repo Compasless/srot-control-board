@@ -17,6 +17,10 @@ constexpr float MAX_CLIMB_MS = 0.5f;   // m/s at full stick
 // Latch the depth target to the current depth (call on entry to DEPTH_HOLD).
 void reset(float current_depth);
 
+// Supply the Bar30 receipt timestamp associated with the depth passed to
+// update(). A zero stamp withdraws derivative feedback.
+void setPressureSampleStamp(uint32_t stamp_ms);
+
 // One step. stick_throttle −1..1 (up = ascend). Returns heave demand −1..1 and
 // writes the current target depth to target_out.
 float update(float stick_throttle, float meas_depth, float dt, float& target_out);

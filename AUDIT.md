@@ -1,5 +1,21 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Bar30 sample-timed depth damping
+
+The depth loop computes damping on the real pressure sample interval and
+holds the filtered rate between updates. A native replay of a 0.2 m/s ramp
+at 20 Hz with `DEPTH_D=0.2` reduced peak damping from 0.202 to 0.040
+normalized heave while retaining a mean of 0.040. With 0.016 m RMS
+synthetic pressure noise and zero motion, the damping RMS fell from
+0.145 to 0.020. These are controller output comparisons.
+
+In the same simulated 2 m dive, raising the trial gain to `DEPTH_D=0.1`
+with sample-timed damping reduced overshoot to 0.231 m versus 0.274 m at
+the same gain before the fix. At the shipped gain of 0.01, the simulated
+overshoot was 0.324 m versus 0.320 m. The firmware retains the existing
+gain. The plant and noise model do not establish an in-water tune.
+[Depth damping issue #50](https://github.com/Compasless/srot-control-board/issues/50)
+
 ## 2026-12-10 — Measured ICM accelerometer offset
 
 Fitting the equal-gravity planes of the six stationary poses gave a chip
