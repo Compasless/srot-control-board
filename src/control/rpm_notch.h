@@ -25,6 +25,8 @@ public:
     static constexpr float maxHz = 70.f;
 
     static bool inBand(float hz) { return std::isfinite(hz) && hz >= minHz && hz <= maxHz; }
+    bool active() const { return blend_ > 0; }
+    bool tracking() const { return blend_ == 1; }
 
     rotation::Vector update(rotation::Vector sample, uint32_t stamp, float hz, float damping = 1.f/3) {
         if (stamp && stamp == stamp_) return output_;
@@ -105,9 +107,14 @@ constexpr bool validNotchSources(const NotchSource (&sources)[N], size_t i = 0) 
 template<size_t N>
 class RpmNotchBank {
 public:
+    // Low nibble: sections contributing to the output. High nibble: sections
+    // fully blended in and tracking a fresh, in-band centre.
+    uint8_t filterStatus() const { return filterStatus_; }
+
     rotation::Vector update(rotation::Vector sample, uint32_t stamp, const float (&hz)[N]) {
         if (stamp && stamp == stamp_) return output_;
         stamp_ = stamp;
+        filterStatus_ = 0;
         constexpr float damping = N == 1 ? 1.f/3 : .2f; // Q=3 single, Q=5 in a bank
         float selected[N]{};
         for (size_t i = 0; i < N; ++i) {
@@ -127,12 +134,15 @@ public:
             }
             merged_[i] = usable && !selected[i];
             sample = stages_[i].update(sample, stamp, selected[i], damping);
+            if (stages_[i].active()) filterStatus_ |= 1u << i;
+            if (stages_[i].tracking()) filterStatus_ |= 1u << (4+i);
         }
         return output_ = sample;
     }
 private:
     RpmNotch stages_[N]{};
     bool merged_[N]{};
+    uint8_t filterStatus_ = 0;
     uint32_t stamp_ = 0;
     rotation::Vector output_;
 };

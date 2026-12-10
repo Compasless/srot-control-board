@@ -7,7 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-HEADERS = (b"SROTICM1\x28\x00", b"SROTICM2\x28\x00", b"SROTICM3\x28\x00")
+HEADERS = (b"SROTICM1\x28\x00", b"SROTICM2\x28\x00",
+           b"SROTICM3\x28\x00", b"SROTICM4\x28\x00")
 RECORD = np.dtype({
     "names": ["stamp", "seq", "kind", "valid", "drive", "armed", "axes", "rpm", "age"],
     "formats": ["<u8", "<u4", "u1", "u1", "u1", "u1", ("<f4", 6), ("<u2", 8), ("u1", 8)],
@@ -24,10 +25,10 @@ PEAK_TOLERANCE_HZ = 2
 def read_records(blob):
     header_size = len(HEADERS[0])
     if not blob.startswith(HEADERS):
-        raise ValueError("Expected a SROTICM1, SROTICM2, or SROTICM3 log with 40-byte records")
+        raise ValueError("Expected a SROTICM1–4 log with 40-byte records")
     total, trailing = divmod(len(blob) - header_size, RECORD.itemsize)
     records = np.frombuffer(blob, dtype=RECORD, offset=header_size, count=total)
-    max_kind = HEADERS.index(blob[:header_size]) + 2
+    max_kind = min(HEADERS.index(blob[:header_size]) + 2, 4)
     if np.any((records["kind"] < 1) | (records["kind"] > max_kind)):
         raise ValueError("Unknown record type in SROT ICM log")
     return records, trailing
@@ -180,13 +181,18 @@ def analyze_filter(blob):
     gaps = np.diff(stamps)
     seq = np.diff(pairs["seq"])
     if len(pairs) < 2:
-        raise ValueError("Need at least two SROTICM3 filter records")
+        raise ValueError("Need at least two SROTICM filter records")
+    has_section_masks = blob.startswith(HEADERS[3])
+    flags = pairs["valid"]
+    active = flags & 0xf if has_section_masks else flags
+    tracking = flags >> 4 if has_section_masks else flags
     if (np.any(stamps <= 0) or np.any(gaps <= 0) or np.any(seq == 0) or np.any(seq > 0x7fffffff)
-            or np.any(pairs["valid"] > 1) or np.any(pairs["armed"] > 1)
-            or np.any(pairs["valid"] & ~pairs["armed"])
+            or (not has_section_masks and np.any(flags > 1))
+            or np.any(tracking & ~active) or np.any(pairs["armed"] > 1)
+            or np.any((active != 0) & (pairs["armed"] == 0))
             or np.any(~np.isfinite(pairs["axes"]))):
-        raise ValueError("Invalid or unordered SROTICM3 filter records")
-    bypass = pairs[pairs["valid"] == 0]
+        raise ValueError("Invalid or unordered SROTICM filter records")
+    bypass = pairs[active == 0]
     if np.any(bypass["axes"][:, :3] != bypass["axes"][:, 3:]):
         raise ValueError("Bypassed filter records must have identical input and output")
 
@@ -199,6 +205,7 @@ def analyze_filter(blob):
     power = np.zeros((len(frequency), 6))
     cross = np.zeros((len(frequency), 3), complex)
     used_windows = 0
+    windows_by_mask = {}
     for start in range(int(stamps[0]), int(stamps[-1]) - window_us + 1, window_us):
         first = np.searchsorted(stamps, start)
         last = np.searchsorted(stamps, start + window_us)
@@ -208,7 +215,9 @@ def analyze_filter(blob):
                 or start + window_us - stamps[last-1] > maximum_gap_us
                 or np.any(gaps[first:last-1] > maximum_gap_us)
                 or np.any(seq[first:last-1] != 1)
-                or np.any(span["valid"] == 0)
+                or not active[first]
+                or np.any(active[first:last] != active[first])
+                or np.any(tracking[first:last] != active[first])
                 or np.any(span["drive"] != span["drive"][0])):
             continue
         time = (stamps[first:last] - start) / WINDOW_US
@@ -220,6 +229,9 @@ def analyze_filter(blob):
         power += np.abs(spectrum)**2
         cross += spectrum[:, 3:] * spectrum[:, :3].conj()
         used_windows += 1
+        if has_section_masks:
+            mask = int(active[first])
+            windows_by_mask[mask] = windows_by_mask.get(mask, 0) + 1
 
     axes = {}
     bands = {"motion": (1, 7), "vibration": (8, 70)}
@@ -248,6 +260,8 @@ def analyze_filter(blob):
     return {
         "filter_records": len(pairs),
         "eligible_records": len(pairs) - len(bypass),
+        # Legacy captures recorded selection of the path, not actuation.
+        "section_windows": windows_by_mask if has_section_masks else None,
         "acquisition_samples_in_filter_span": len(overlapping),
         "acquisition_samples_without_filter_record": len(overlapping) - matched,
         "filter_records_without_acquisition_sample": len(pairs) - matched,
@@ -261,7 +275,7 @@ def analyze_filter(blob):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("log", type=Path, help="SROTICM1, SROTICM2, or SROTICM3 capture file")
+    parser.add_argument("log", type=Path, help="SROTICM1–4 capture file")
     analysis = parser.add_mutually_exclusive_group()
     analysis.add_argument("--tracking", action="store_true",
                           help="report rate tracking and allocator limiting by mode")

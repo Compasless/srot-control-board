@@ -54,12 +54,15 @@ class CaptureTests(unittest.TestCase):
         self.accept(mav.MAVLink_tunnel_message(0, 0, 0, 48, bytes(128)))
         self.assertEqual(self.output.getvalue(), b"")
 
-    def test_version_three_and_format_changes(self):
+    def test_notch_formats_and_mid_capture_format_changes(self):
         pair = record(5000, 4)
-        self.accept(self.tunnel(pair, magic=b"SROTICM3"))
-        self.assertEqual(self.output.getvalue(), b"SROTICM3\x28\x00" + pair)
-        with self.assertRaisesRegex(ValueError, "format changed"):
-            self.accept(self.tunnel(record(6000, 1)))
+        for version in (b"SROTICM3", b"SROTICM4"):
+            with self.subTest(version=version):
+                self.setUp()
+                self.accept(self.tunnel(pair, magic=version))
+                self.assertEqual(self.output.getvalue(), version + b"\x28\x00" + pair)
+                with self.assertRaisesRegex(ValueError, "format changed"):
+                    self.accept(self.tunnel(record(6000, 1)))
 
     def test_malformed_length_or_kind(self):
         with self.assertRaisesRegex(ValueError, "packet length"):

@@ -43,7 +43,7 @@ namespace sd_log {
 // ICM samples, ESC evidence and controller tracking on the same ESP32 clock.
 // The SD file and direct USB capture use the same little-endian layout.
 #ifdef SROT_ICM_CONTROL
-constexpr char ICM_MAGIC[] = "SROTICM3";
+constexpr char ICM_MAGIC[] = "SROTICM4";
 #else
 constexpr char ICM_MAGIC[] = "SROTICM1";
 #endif
@@ -57,7 +57,7 @@ struct IcmRecord {
     union {
         struct { uint8_t valid_mask, drive_mask, armed; } rpm;
         struct { uint8_t limited_axes, mode, tracking; } control;
-        struct { uint8_t enabled, mode, armed; } filter;
+        struct { uint8_t status, mode, armed; } filter;
     };
     union {
         struct { float gyro[3], accel[3]; } imu;
@@ -74,7 +74,7 @@ void queueIcm(const icm42605::Sample& sample, uint32_t sequence);
 #ifdef SROT_ICM_CONTROL
 void queueIcmControl(IcmRecord& record);
 void queueIcmFilter(uint32_t stampUs, rotation::Vector before, rotation::Vector after,
-                    uint8_t mode, bool armed, bool enabled);
+                    uint8_t mode, bool armed, uint8_t status);
 #endif
 IcmRecord rpmSnapshot(const ThrusterState& thrusters);
 #ifdef SROT_ICM_USB_LOG

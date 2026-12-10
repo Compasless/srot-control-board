@@ -8,7 +8,7 @@ from pathlib import Path
 import struct
 import time
 
-VERSIONS = {b"SROTICM2": 3, b"SROTICM3": 4}
+VERSIONS = {b"SROTICM2": 3, b"SROTICM3": 4, b"SROTICM4": 4}
 RECORD_BYTES = 40
 SIGNATURE_BYTES = 8
 SOURCE = (1, 1)

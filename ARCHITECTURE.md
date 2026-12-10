@@ -197,7 +197,7 @@ existing SD/LoRa scheduling and firmware reports logger startup or write
 failure through STATUSTEXT. Measure slot loss and sensor timing with the
 logger enabled during commissioning.
 
-The ICM control build writes SROTICM3 and includes controller comparisons at
+The ICM control build writes SROTICM4 and includes controller comparisons at
 up to 100 Hz. Each records the shaped body-rate target before the PID
 target filter, the measured body rate before the RPM notch, the mode,
 and the axes limited by the allocation calculation. A tracking flag
@@ -207,17 +207,18 @@ Actual ESC response is separately observable in the RPM records.
 
 A filter record pairs the body rates entering and leaving the RPM notch
 at each fresh gyro edge taken from the ICM handoff. The log can include
-earlier samples used to advance the notch before the latest PID input. Both vectors use the
-same gyro timestamp. A flag identifies when the controller selects the
-notch path, which may pass the input through while RPM evidence is unusable.
+earlier samples used to advance the notch before the latest PID input. Both
+vectors use the same gyro timestamp. The low four bits of the status byte
+identify contributing sections in build-list order. The high four bits
+identify sections fully blended in and tracking a usable RPM centre.
 A separate sequence exposes capture drops. Disarmed records contain the
 same body rates on both sides. The analysis tools also read the previous
-SROTICM1 raw and SROTICM2 controller captures.
+SROTICM1 raw, SROTICM2 controller and SROTICM3 filter captures.
 
-The output-isolated `esp32-icm-usb-check` build streams the same SROTICM3
+The output-isolated `esp32-icm-usb-check` build streams the same SROTICM4
 records directly to a PC at 1 Mbaud, so commissioning can proceed without
 an SD card. It keeps the usual MAVLink telemetry and uses an opaque MAVLink
-2 TUNNEL payload with a `SROTICM3` signature and up to three records.
+2 TUNNEL payload with a `SROTICM4` signature and up to three records.
 The USB stream is excluded from the LoRa tap. The host capture is passive
 and needs exclusive access to the USB serial port. Use
 `python tools/icm_usb_capture.py COM9 capture.bin --seconds 60 --disarmed`

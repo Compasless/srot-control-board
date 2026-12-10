@@ -494,8 +494,6 @@ void Task_ControlLoop(void* pv) {
                                                  kNotchSources[i].order, frameTransitUs);
             }
         }
-#elif defined(SROT_ICM_VIBRATION_LOG)
-        constexpr bool replayRates = false;
 #endif
 #if defined(SROT_ICM_NOTCH_SOURCES) || defined(SROT_ICM_VIBRATION_LOG)
         // A late control tick can see several gyro edges. Advance the notch
@@ -511,8 +509,12 @@ void Task_ControlLoop(void* pv) {
             if (replayRates) rates = notch.update(edge.rates, edge.stamp_us, hz);
 #endif
 #ifdef SROT_ICM_VIBRATION_LOG
-            sd_log::queueIcmFilter(edge.stamp_us, edge.rates, replayRates ? rates : edge.rates,
-                                   static_cast<uint8_t>(in.mode), in.armed, replayRates);
+            uint8_t filterStatus = 0;
+#ifdef SROT_ICM_NOTCH_SOURCES
+            if (replayRates) filterStatus = notch.filterStatus();
+#endif
+            sd_log::queueIcmFilter(edge.stamp_us, edge.rates, filterStatus ? rates : edge.rates,
+                                   static_cast<uint8_t>(in.mode), in.armed, filterStatus);
 #endif
         }
 #endif
@@ -521,8 +523,12 @@ void Task_ControlLoop(void* pv) {
 #endif
         attitude::setMeasurement(in.attitude, gyroStamp, filterRates ? &rates : nullptr);
 #ifdef SROT_ICM_VIBRATION_LOG
+        uint8_t filterStatus = 0;
+#ifdef SROT_ICM_NOTCH_SOURCES
+        if (filterRates) filterStatus = notch.filterStatus();
+#endif
         sd_log::queueIcmFilter(gyroStamp, rawRates, filterRates ? rates : rawRates,
-                               static_cast<uint8_t>(in.mode), in.armed, filterRates);
+                               static_cast<uint8_t>(in.mode), in.armed, filterStatus);
 #endif
 #endif
         const int kill_state = !in.kill_valid ? 2 : (in.kill ? 1 : 0);

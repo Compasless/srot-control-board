@@ -137,6 +137,22 @@ class FilterTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Need at least two"):
             analyze_filter(recording())
 
+    def test_version_four_requires_same_fully_tracking_sections(self):
+        blob = bytearray(self.recording())
+        blob[7] = ord("4")
+        for index in range(1601):
+            # First window has one steady section. Second fades. Third
+            # changes membership. Fourth has two fully settled sections.
+            flag = (0x11 if index < 400 else 0x01 if index < 800 else
+                    0x22 if index < 1000 else 0x33)
+            blob[10 + 40 * index + 13] = flag
+        report = analyze_filter(blob)
+        self.assertEqual(report["usable_windows"], 2)
+        self.assertEqual(report["section_windows"], {1: 1, 3: 1})
+        blob[10 + 13] = 0x21  # Section 2 claims to track while inactive.
+        with self.assertRaisesRegex(ValueError, "Invalid or unordered"):
+            analyze_filter(blob)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -145,13 +145,13 @@ void queueIcmControl(IcmRecord& record) {
 }
 
 void queueIcmFilter(uint32_t stampUs, rotation::Vector before, rotation::Vector after,
-                    uint8_t mode, bool armed, bool enabled) {
+                    uint8_t mode, bool armed, uint8_t status) {
     static uint32_t previousStamp = 0;
     static uint32_t sequence = 0;
     if (!stampUs || stampUs == previousStamp || !icmHealthy()) return;
     previousStamp = stampUs;
     IcmRecord record{expandStamp(stampUs), ++sequence, IcmRecord::FILTER, {}, {}};
-    record.filter = {static_cast<uint8_t>(enabled), mode, static_cast<uint8_t>(armed)};
+    record.filter = {status, mode, static_cast<uint8_t>(armed)};
     record.notch = {{before.x, before.y, before.z}, {after.x, after.y, after.z}};
     s_control.push(record);
 }

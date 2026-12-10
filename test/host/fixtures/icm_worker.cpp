@@ -65,14 +65,16 @@ void setMeasurement(rotation::Quaternion, uint32_t stamp, const rotation::Vector
 }
 
 namespace sd_log {
-struct FilterEntry { uint32_t stamp; bool filtered; };
+struct FilterEntry { uint32_t stamp; uint8_t status; };
 static std::vector<FilterEntry> log;
-void queueIcmFilter(uint32_t stamp, rotation::Vector, rotation::Vector, uint8_t, bool, bool filtered) {
-    if (stamp) log.push_back({stamp, filtered});
+void queueIcmFilter(uint32_t stamp, rotation::Vector before, rotation::Vector after,
+                    uint8_t, bool, uint8_t status) {
+    if (!status) assert(before.x == after.x && before.y == after.y && before.z == after.z);
+    if (stamp) log.push_back({stamp, status});
 }
 }
 
-static void applyHistory(const icm_control_sample::Input& icm, uint16_t epoch) {
+static void applyHistory(const icm_control_sample::Input& icm, uint16_t epoch, bool rpmFresh = true) {
     const auto& imu = icm.sample;
     struct {
         float gx, gy, gz;
@@ -92,7 +94,7 @@ static void applyHistory(const icm_control_sample::Input& icm, uint16_t epoch) {
     in.control_gyro_stamp_us = imu.stamp_us;
     in.rpm_evidence_epoch = epoch;
     in.rpm_output_stamp_ms = millis();
-    in.rpm_receipt_us = esp_timer_get_time()-1000;
+    in.rpm_receipt_us = rpmFresh ? esp_timer_get_time()-1000 : 0;
     in.notch_rpm[0].magnitude = 2400;
     in.notch_rpm[0].flags = TL_ST_RPM_VALID;
 #include "icm_rate_history.inc"
@@ -104,7 +106,9 @@ static void verifyRateReplay() {
     Sample sample;
     sample.stamp_us = micros()-10000;
     publish(sample);
-    applyHistory(take(), 1); // Start the filter with one sample.
+    sd_log::log.clear();
+    applyHistory(take(), 1); // First sample seeds history with no filtering.
+    assert(sd_log::log.size() == 1 && sd_log::log[0].status == 0);
     const auto oldest = micros()-5000;
     sample.stamp_us = oldest;
     publish(sample);
@@ -114,8 +118,8 @@ static void verifyRateReplay() {
     attitude::measurementUpdates = 0;
     applyHistory(take(), 1);
     assert(sd_log::log.size() == 2 && attitude::measurementUpdates == 1);
-    assert(sd_log::log[0].stamp == oldest && sd_log::log[0].filtered);
-    assert(sd_log::log[1].stamp == micros() && sd_log::log[1].filtered);
+    assert(sd_log::log[0].stamp == oldest && sd_log::log[0].status == 1);
+    assert(sd_log::log[1].stamp == micros() && sd_log::log[1].status == 1);
     assert(attitude::measurementStamp == micros());
 
     host_millis += 10;
@@ -124,8 +128,8 @@ static void verifyRateReplay() {
     sample.stamp_us = micros();
     publish(sample);
     sd_log::log.clear();
-    applyHistory(take(), 2); // New Pico epoch can filter the newest edge only.
-    assert(sd_log::log.size() == 2 && !sd_log::log[0].filtered && sd_log::log[1].filtered);
+    applyHistory(take(), 2); // New Pico epoch bypasses replay and reseeds.
+    assert(sd_log::log.size() == 2 && sd_log::log[0].status == 0 && sd_log::log[1].status == 0);
 
     host_millis += 30;
     sample.stamp_us = micros()-25000;
@@ -135,6 +139,20 @@ static void verifyRateReplay() {
     sd_log::log.clear();
     applyHistory(take(), 2);
     assert(sd_log::log.size() == 1 && sd_log::log[0].stamp == micros());
+
+    auto nextEdge = [&](bool rpmFresh) {
+        host_millis += 5;
+        sample.stamp_us = micros();
+        publish(sample);
+        applyHistory(take(), 2, rpmFresh);
+        return sd_log::log.back().status;
+    };
+    for (unsigned i = 0; i < 30; ++i) nextEdge(true);
+    assert(sd_log::log.back().status == 0x11); // Active and tracking.
+    assert(nextEdge(false) == 1); // Filter fades but is no longer tracking fresh RPM.
+    for (unsigned i = 0; i < 30; ++i) nextEdge(false);
+    assert(sd_log::log.back().status == 0); // Armed but without usable RPM.
+    assert(nextEdge(true) == 1);
 }
 
 int main() {
