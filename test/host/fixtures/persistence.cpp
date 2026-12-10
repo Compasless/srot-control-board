@@ -178,6 +178,10 @@ int main() {
     assert(g_params.atc_acc_yaw == DEF_ATC_ACC_MAX);
     assert(params::storedValue("ATC_ACC_P_MAX", NAN, DEF_ATC_ACC_MAX) == DEF_ATC_ACC_MAX);
     assert(params::storedValue("ATC_ACC_Y_MAX", 90, DEF_ATC_ACC_MAX) == 90);
+    assert(g_params.rat_rll_smax == DEF_ICM_RATE_SMAX && g_params.rat_pit_smax == DEF_ICM_RATE_SMAX &&
+           g_params.rat_yaw_smax == DEF_ICM_RATE_SMAX);
+    assert(g_params.rat_rll_pdmx == DEF_ICM_RATE_PDMX && g_params.rat_pit_pdmx == DEF_ICM_RATE_PDMX &&
+           g_params.rat_yaw_pdmx == DEF_ICM_RATE_PDMX);
     assert(!params::set("ATC_RAT_RLL_SMAX",-1) && !params::set("ATC_RAT_PIT_SMAX",201));
     assert(!params::set("ATC_RAT_YAW_PDMX",1.1f) && !params::set("ATC_RAT_RLL_PDMX",NAN));
     assert(params::set("ATC_RAT_YAW_SMAX",12.5f,&saved,&deferred) && saved && !deferred);

@@ -338,12 +338,12 @@ static const Desc SCALARS[] = {
     { "ATC_ACC_R_MAX", "ATC_ACC_R_MAX", &g_params.atc_acc_roll,  DEF_ATC_ACC_MAX },
     { "ATC_ACC_P_MAX", "ATC_ACC_P_MAX", &g_params.atc_acc_pitch, DEF_ATC_ACC_MAX },
     { "ATC_ACC_Y_MAX", "ATC_ACC_Y_MAX", &g_params.atc_acc_yaw,   DEF_ATC_ACC_MAX },
-    { "ATC_RAT_RLL_SMAX", "atc_rll_smax", &g_params.rat_rll_smax, 0.0f },
-    { "ATC_RAT_PIT_SMAX", "atc_pit_smax", &g_params.rat_pit_smax, 0.0f },
-    { "ATC_RAT_YAW_SMAX", "atc_yaw_smax", &g_params.rat_yaw_smax, 0.0f },
-    { "ATC_RAT_RLL_PDMX", "atc_rll_pdmx", &g_params.rat_rll_pdmx, 0.0f },
-    { "ATC_RAT_PIT_PDMX", "atc_pit_pdmx", &g_params.rat_pit_pdmx, 0.0f },
-    { "ATC_RAT_YAW_PDMX", "atc_yaw_pdmx", &g_params.rat_yaw_pdmx, 0.0f },
+    { "ATC_RAT_RLL_SMAX", "atc_rll_smax", &g_params.rat_rll_smax, DEF_ICM_RATE_SMAX },
+    { "ATC_RAT_PIT_SMAX", "atc_pit_smax", &g_params.rat_pit_smax, DEF_ICM_RATE_SMAX },
+    { "ATC_RAT_YAW_SMAX", "atc_yaw_smax", &g_params.rat_yaw_smax, DEF_ICM_RATE_SMAX },
+    { "ATC_RAT_RLL_PDMX", "atc_rll_pdmx", &g_params.rat_rll_pdmx, DEF_ICM_RATE_PDMX },
+    { "ATC_RAT_PIT_PDMX", "atc_pit_pdmx", &g_params.rat_pit_pdmx, DEF_ICM_RATE_PDMX },
+    { "ATC_RAT_YAW_PDMX", "atc_yaw_pdmx", &g_params.rat_yaw_pdmx, DEF_ICM_RATE_PDMX },
 #endif
 };
 static const uint16_t N_SCALARS = sizeof(SCALARS) / sizeof(SCALARS[0]);

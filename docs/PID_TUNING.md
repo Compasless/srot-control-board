@@ -93,7 +93,8 @@ In ICM builds, `ATC_RAT_{RLL,PIT,YAW}_PDMX` caps combined P+D at
 0–1 normalized torque. `ATC_RAT_{RLL,PIT,YAW}_SMAX` sets the threshold
 for oscillation protection at 0–200 normalized torque per second. The
 protection scales the fast part of measured feedback after the RPM notch.
-Both default to zero. During loaded tuning, watch `PD_RLL`, `PD_PIT`,
+The ICM defaults are 1 for PDMX and 4 normalized torque/s for SMAX.
+Zero disables either control. During loaded tuning, watch `PD_RLL`, `PD_PIT`,
 and `PD_YAW` alongside gyro and rate tracking logs. A factor of 1 means
 full gain. Compare the same commanded manoeuvre and load when evaluating
 attenuation and phase.

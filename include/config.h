@@ -535,6 +535,8 @@
 #define DEF_RAT_YAW_P           0.180f
 #define DEF_RAT_YAW_I           0.018f
 #define DEF_RAT_YAW_D           0.0f
+#define DEF_ICM_RATE_SMAX       4.0f        // normalized torque/s
+#define DEF_ICM_RATE_PDMX       1.0f        // normalized torque
 
 // Rate feedforward (per axis) — 0 by default; raise for crisper small commands.
 #define DEF_RAT_RLL_FF          0.0f

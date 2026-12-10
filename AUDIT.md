@@ -11,7 +11,16 @@ of lag. Applying the same gain to all P+D in the replay would have kept
 11.96% of the 2 Hz component. At 20 and 65 Hz vibration, the selective
 protection gave 6.91 and 13.11 dB attenuation and kept 96.89% and 96.17%
 of the 2 Hz component. These results use real timestamps and synthetic
-inputs. They do not establish loaded performance or a vehicle setting.
+inputs.
+
+The ICM profile enables SMAX at 4 normalized torque/s and PDMX at 1.
+The same timestamp replay with the shipped roll rate gains, 30 Hz
+derivative filtering, and both limits enabled gave 10.29 dB attenuation at
+40 Hz. The 2 Hz component kept 96.91% amplitude with 11.55 degrees of lag.
+The actual ACRO entry point also passed with jittered timestamps. It left
+gain at 1 for the 2 Hz input alone, reduced gain with the added 40 Hz tone,
+and capped P+D on a separate fast transient. The comparison did not
+measure loaded performance.
 
 ## 2026-12-10 — Interrupt-driven ICM service
 

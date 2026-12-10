@@ -292,8 +292,10 @@ limits are applied before integration checks and final output clamping.
 An expired gyro interval clears the slew history. The normal mode,
 arming, and output gates retain priority over the controller.
 
-These controls default to zero (off) until they can be set from loaded
-measurements. `PD_RLL`, `PD_PIT`, and `PD_YAW` show the lower of
+ICM defaults enable SMAX at 4 normalized torque/s and PDMX at 1 normalized
+torque. They are initial settings measured in a timestamped replay. Loaded
+data is still required to tune them to this hull. Zero disables either
+control manually. `PD_RLL`, `PD_PIT`, and `PD_YAW` show the lower of
 the adaptive gain and P+D cap factor when that axis has a fresh active
 output. An unavailable measurement is reported as NaN.
 

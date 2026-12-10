@@ -64,8 +64,58 @@ static void verifyFeedbackLimits() {
     assert(limited.feedbackScale() == 1);
 }
 
+static void verifyEnabledFeedbackInAcro() {
+    g_params = Params{};
+    g_params.rat_rll_p = DEF_RAT_RLL_P;
+    g_params.rat_rll_i = DEF_RAT_RLL_I;
+    g_params.rat_rll_imax = .444f;
+    g_params.rat_rll_d = DEF_RAT_RLL_D;
+    g_params.rat_rll_fltt = g_params.rat_rll_fltd = 30.f;
+    g_params.rat_rll_smax = DEF_ICM_RATE_SMAX;
+    g_params.rat_rll_pdmx = DEF_ICM_RATE_PDMX;
+    constexpr unsigned count = 1200, warmup = 200;
+    constexpr float tau = 2.f * float(M_PI);
+    float slow[2]{}, worstScale[2]{1,1};
+
+    for (unsigned phase = 0; phase < 2; ++phase) {
+        attitude::reset();
+        uint32_t stamp = 100000;
+        for (unsigned i = 0; i < count; ++i) {
+            // Alternate two skewed intervals so the derivative and protection
+            // must follow the sample clock, independent of control call time.
+            stamp += i % 2 ? 5600 : 4400;
+            const float seconds = (stamp-100000)*1e-6f;
+            const float motion = sinf(tau*2*seconds);
+            const float vibration = sinf(tau*40*seconds);
+            const float gyro = .2f * motion + (phase ? .22f * vibration : 0);
+            attitude::setMeasurement({}, stamp);
+            float torque, pitch, yaw;
+            attitude::acro(0,0,0,gyro,0,0,.005f,torque,pitch,yaw);
+            const float scale = attitude::rateFeedbackScale().x;
+            worstScale[phase] = fminf(worstScale[phase],scale);
+            if (i >= warmup) {
+                slow[phase] += torque * motion;
+            }
+        }
+    }
+    assert(worstScale[0] == 1 && worstScale[1] < .3f);
+    assert(fabsf(slow[1] / slow[0]) > .9f);
+
+    // Exercise the production PDMX value on a fast feedback transient.
+    attitude::reset();
+    attitude::setMeasurement({},7000000);
+    float torque, pitch, yaw;
+    attitude::acro(0,0,0,0,0,0,.002f,torque,pitch,yaw);
+    attitude::setMeasurement({},7005000);
+    attitude::acro(0,0,0,8,0,0,.002f,torque,pitch,yaw);
+    assert(attitude::rateFeedbackScale().x < 1 && torque >= -1.0f);
+    g_params = Params{};
+    attitude::reset();
+}
+
 int main() {
     verifyFeedbackLimits();
+    verifyEnabledFeedbackInAcro();
     // Quaternion sign ambiguity and coupled tilt/yaw at a steep pitch.
     const Quaternion attitude = Quaternion::fromEuler(.2f,.9f,3.13f);
     const Quaternion target = Quaternion::fromEuler(-.3f,.6f,-3.13f);
