@@ -1,4 +1,4 @@
-"""Build the bench-tested ESP-IDF 4.4.7 I2C timeout correction for ICM profiles."""
+"""Build the pinned ESP-IDF I2C deadline and navigation bus admission fixes."""
 
 from hashlib import sha256
 import json
@@ -14,7 +14,7 @@ _SOURCE = (
     "38eeba213aa695aabfd6d89aa9f5078dbe5a94c3/components/driver/i2c.c"
 )
 _SOURCE_SHA256 = "7111985c6cacff1d995d9adde1616c44afe7733aa25930e0154e123cb0308e9a"
-_PATCHED_SHA256 = "03e8288f8212af95e6f2d51356ef85e154482e8ac2fc94df2d7e0c3d8e53d6e7"
+_PATCHED_SHA256 = "40811fea99faa84a233f5e8ef9c6e316bae3a04ee32d2db0f11d5d36d0cff50c"
 _ORIGINAL = b"""        if (wait_time - ticks_start > ticks_to_wait) { // out of time
             wait_time = I2C_CMD_ALIVE_INTERVAL_TICK;
         } else {
@@ -31,6 +31,57 @@ _BOUNDED = b"""        const TickType_t elapsed = wait_time - ticks_start;
             MIN(ticks_to_wait - elapsed, I2C_CMD_ALIVE_INTERVAL_TICK);
 """
 
+
+_WAIT_FOR_BUS = b'''    portBASE_TYPE res = xSemaphoreTake(p_i2c->cmd_mux, ticks_to_wait);
+    if (res == pdFALSE) {
+        return ESP_ERR_TIMEOUT;
+    }
+'''
+_RESERVE_BUS = b'''    TickType_t lock_wait = ticks_to_wait;
+    if (i2c_num == I2C_NUM_0) {
+        const TickType_t transfer = srot_nav_transfer_ticks((const i2c_cmd_desc_t *)cmd_handle);
+        if (transfer > ticks_to_wait) return ESP_ERR_TIMEOUT;
+        lock_wait = ticks_to_wait - transfer;
+    }
+    if (xSemaphoreTake(p_i2c->cmd_mux, lock_wait) != pdTRUE) return ESP_ERR_TIMEOUT;
+    if (i2c_num == I2C_NUM_0 && xTaskGetTickCount()-ticks_start > lock_wait) {
+        xSemaphoreGive(p_i2c->cmd_mux);
+        return ESP_ERR_TIMEOUT;
+    }
+'''
+_START_MARKER = b'''    i2c_reset_tx_fifo(i2c_num);
+    i2c_reset_rx_fifo(i2c_num);
+    const i2c_cmd_desc_t *cmd'''
+_CHECK_START = b'''    if (i2c_num == I2C_NUM_0 && xTaskGetTickCount()-ticks_start > lock_wait) {
+#ifdef CONFIG_PM_ENABLE
+        esp_pm_lock_release(p_i2c->pm_lock);
+#endif
+        xSemaphoreGive(p_i2c->cmd_mux);
+        return ESP_ERR_TIMEOUT;
+    }
+'''
+_ADMISSION_ANCHOR = b'''static uint8_t clear_bus_cnt'''
+_ADMISSION = b'''/* Budget the nominal wire time, rounded up, plus one RTOS tick for
+ * tick phase. I2C0 uses the fixed SROT 400 kHz navigation clock. */
+static TickType_t srot_nav_transfer_ticks(const i2c_cmd_desc_t *cmd)
+{
+    uint32_t clocks = 0;
+    for (const i2c_cmd_link_t *link = cmd->head; link != NULL; link = link->next) {
+        const uint32_t op = link->cmd.hw_cmd.op_code;
+        clocks += op == I2C_LL_CMD_WRITE || op == I2C_LL_CMD_READ
+            ? 9 * link->cmd.total_bytes : 1;
+    }
+    const uint32_t clocks_per_tick = 400 * portTICK_PERIOD_MS;
+    return 1 + (clocks + clocks_per_tick - 1) / clocks_per_tick;
+}
+
+'''
+_ADMISSION_PATCHES = (
+    (_WAIT_FOR_BUS, _RESERVE_BUS),
+    (_START_MARKER, _CHECK_START + _START_MARKER),
+    (_ADMISSION_ANCHOR, _ADMISSION + _ADMISSION_ANCHOR),
+)
+
 framework = Path(env.PioPlatform().get_package_dir(_FRAMEWORK))
 version = json.loads((framework / "package.json").read_text(encoding="utf-8"))["version"]
 if version != _FRAMEWORK_VERSION:
@@ -44,6 +95,10 @@ if not generated.is_file() or sha256(generated.read_bytes()).hexdigest() != _PAT
     if sha256(source).hexdigest() != _SOURCE_SHA256 or source.count(_ORIGINAL) != 1:
         raise RuntimeError("The pinned ESP-IDF I2C source failed verification")
     patched = source.replace(_ORIGINAL, _BOUNDED, 1)
+    for before, after in _ADMISSION_PATCHES:
+        if patched.count(before) != 1:
+            raise RuntimeError("I2C transfer-admission patch no longer matches the driver")
+        patched = patched.replace(before, after, 1)
     if sha256(patched).hexdigest() != _PATCHED_SHA256:
         raise RuntimeError("The generated ESP-IDF I2C source does not match the bench-tested patch")
     generated.parent.mkdir(parents=True, exist_ok=True)

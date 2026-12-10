@@ -111,7 +111,11 @@ than the FIFO reader under mixed sensor traffic.
 The stock ESP-IDF 4.4.7 I2C driver can wait one second for a lost
 completion interrupt despite a short Wire timeout. The ICM profiles
 build a checksum-pinned backport that limits each completion wait to
-the remaining transfer budget. With an unresponsive ICM on the bench,
+the remaining transfer budget. On the 400 kHz navigation bus it reserves
+nominal wire time plus one RTOS tick before taking the port mutex. It skips
+the transfer if that time is no longer available after arbitration or bus
+recovery. This avoids aborting a transaction immediately after putting it
+on the wire. With an unresponsive ICM on the bench,
 the worst observed BNO poll fell from 1.71 s to 16.2 ms. A poll can use
 multiple transfers, and a stuck electrical bus can still interrupt
 gyro acquisition. The logging profile is disarmed-only. Qualify on-board

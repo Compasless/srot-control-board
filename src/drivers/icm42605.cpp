@@ -7,6 +7,7 @@
 
 namespace icm42605 {
 namespace {
+static_assert(I2C0_FREQ == 400000, "Requalify the navigation bus transfer budget at the new clock");
 constexpr uint8_t address = 0x68;
 constexpr uint8_t identity = 0x42;
 constexpr uint8_t odr200Hz = 0x07;

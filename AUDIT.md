@@ -1,5 +1,26 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Navigation I2C transfer budgeting
+
+The shared-bus driver now reserves enough time to send the command before
+waiting for the port mutex. A caller that uses up that budget leaves the
+bus untouched. Previously the driver could start a fresh transfer with
+almost no time remaining and then invoke bus recovery on its own timeout.
+
+The output-inhibited build ran three times on the same wiring with the
+sensors powered through the ESP32 resets. All three captures pass the
+boot-wide 20 ms age and gap criteria and report zero readiness losses
+since boot. All also pass the combined estimate check with a 20 s startup
+window. The first boot became ready at 16.124 s and missed one readiness
+snapshot when initially scored with a 15 s window. The tests still used
+the provisional 180-degree ICM pitch rotation.
+
+| ESP32 start | ICM samples/s after 20 s | Longest gap since boot | BNO diagnostic frames |
+|---|---:|---:|---:|
+| 1 | 198.09 | 14.95 ms | 706 |
+| 2 | 196.76 | 16.24 ms | 544 |
+| 3 | 197.77 | 11.57 ms | 544 |
+
 ## 2026-12-10 — ICM dropout with both IMUs on I²C0
 
 A full power cycle recovered ICM-42605 samples on the installed wiring. The
