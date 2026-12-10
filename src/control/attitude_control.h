@@ -10,6 +10,9 @@
 
 #include <Arduino.h>
 #include "control/rotation.h"
+#ifdef SROT_ICM_CONTROL
+namespace icm_control_sample { struct RateSample; }
+#endif
 
 namespace attitude {
 
@@ -25,9 +28,12 @@ void reset();
 #ifdef SROT_ICM_CONTROL
 // P+D gain scale per axis. NaN indicates that the axis did not run this tick.
 rotation::Vector rateFeedbackScale();
-// Optional filtered rates are copied for the inner PID only.
+// Optional filtered rates and earlier unread gyro edges are copied for the PID.
 void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
-                    const rotation::Vector* filteredRates = nullptr);
+                    const rotation::Vector* filteredRates = nullptr,
+                    const icm_control_sample::RateSample* earlier = nullptr, unsigned count = 0);
+// Drop derivative and slew history across a sensor or filter restart.
+void resetRateMeasurement();
 #ifdef SROT_ICM_VIBRATION_LOG
 // The rate command computed for the current control tick, before the PID target filter.
 bool trackingTarget(rotation::Vector& target);

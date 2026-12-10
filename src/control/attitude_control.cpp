@@ -8,6 +8,7 @@
 #include "control/rotation.h"
 #include "comms/params.h"
 #ifdef SROT_ICM_CONTROL
+#include "control/icm_control_sample.h"
 #include "control/inertial_attitude.h"
 #endif
 
@@ -24,6 +25,8 @@ static rotation::Vector s_shaped_rate;
 static float s_filtered_rates[3];
 static bool s_rate_filter_valid;
 static uint8_t s_feedback_updated = 0;
+static icm_control_sample::RateSample s_rate_history[icm_control_sample::historySize];
+static unsigned s_rate_history_count = 0;
 
 rotation::Vector rateFeedbackScale() {
     return {(s_feedback_updated & 1) ? s_rate_roll.feedbackScale() : NAN,
@@ -40,10 +43,14 @@ bool trackingTarget(rotation::Vector& target) {
 #endif
 
 void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
-                    const rotation::Vector* filteredRates) {
+                    const rotation::Vector* filteredRates,
+                    const icm_control_sample::RateSample* earlier, unsigned count) {
     s_attitude = attitude;
     s_gyro_stamp_us = gyroStampUs;
     s_feedback_updated = 0;
+    s_rate_history_count = gyroStampUs && earlier ?
+        min(count, icm_control_sample::historySize) : 0;
+    for (unsigned i = 0; i < s_rate_history_count; ++i) s_rate_history[i] = earlier[i];
 #ifdef SROT_ICM_VIBRATION_LOG
     s_target_updated = false;
 #endif
@@ -53,6 +60,13 @@ void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
         s_filtered_rates[1] = filteredRates->y;
         s_filtered_rates[2] = filteredRates->z;
     }
+}
+
+void resetRateMeasurement() {
+    s_rate_roll.resetMeasurement();
+    s_rate_pitch.resetMeasurement();
+    s_rate_yaw.resetMeasurement();
+    s_rate_history_count = 0;
 }
 
 static float accelerationRad(float degrees) {
@@ -89,6 +103,13 @@ static inline float updateRate(PID& pid, unsigned axis, float target, float rate
                                float ffGain, float modelTorque = 0.f) {
 #ifdef SROT_ICM_CONTROL
     if (s_rate_filter_valid) rate = s_filtered_rates[axis];
+    if (!(s_feedback_updated & (1u << axis))) {
+        for (unsigned i = 0; i < s_rate_history_count; ++i) {
+            const auto& edge = s_rate_history[i];
+            const float values[]{edge.rates.x, edge.rates.y, edge.rates.z};
+            pid.observeMeasurement(values[axis], dt, edge.stamp_us);
+        }
+    }
     s_feedback_updated |= 1u << axis;
     return pid.update(target, rate, dt, modelTorque, s_gyro_stamp_us, ffGain);
 #else
@@ -263,6 +284,7 @@ void reset() {
 #ifdef SROT_ICM_CONTROL
     s_shaped_rate = {};
     s_feedback_updated = 0;
+    s_rate_history_count = 0;
 #ifdef SROT_ICM_VIBRATION_LOG
     s_target_updated = false;
 #endif

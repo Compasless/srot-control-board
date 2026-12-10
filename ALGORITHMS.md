@@ -184,9 +184,13 @@ tuning and preserves the near-target angle gain.
 The controller applies one fraction to each rate-vector change, bounded
 by the slowest requested axis, so a yaw-only command ramps about local
 down even when the vehicle is tilted. The existing rate PID retains gains
-and allocator anti-windup. The derivative advances on a new gyro sample
-only and uses the measurement interval. Requalify the tune under load
-when changing the acceleration limits.
+and allocator anti-windup. The derivative and feedback slew monitor
+advance on each fresh gyro edge using its measurement interval. If a late
+tick receives several edges, it advances measurement-side filters in
+order and computes the target, integral and output once using the newest
+estimate. A sensor or filter source restart clears derivative and slew
+history while retaining the existing mode and reset rules. Requalify the
+tune under load when changing the acceleration limits.
 
 Pilot yaw and AUTO yaw-rate commands rotate about local down in body
 coordinates. Tilt feedback is perpendicular to local down. On yaw
@@ -238,11 +242,10 @@ falls behind the requested frequency. A section uses gyro intervals from
 interval's Nyquist frequency. This lets lower harmonics remain active
 through a short missed slot while a higher harmonic bypasses that edge.
 Longer gaps, disarming, estimator resets and Pico evidence resets clear
-the filter state. The control task catches up the notch on up to four
-fresh gyro edges in sample order after a late tick. It uses the newest
-estimate for the rate PID and restarts notch history across an estimator
-or Pico reset and when enabling the filter. Filtered rates feed the shared rate
-PIDs. Attitude propagation, the safety monitor, manoeuvre tracking and
+the filter state. The control task advances the notch on up to four
+fresh gyro edges after a late tick, before each edge updates measurement
+feedback. Filtered rates feed the shared rate PIDs. Attitude propagation,
+the safety monitor, manoeuvre tracking and
 autotune use the original rates.
 Pico converts electrical speed to mechanical RPM using seven pole pairs.
 Confirm this matches the installed motor before correlating gyro frequencies.

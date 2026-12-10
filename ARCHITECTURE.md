@@ -238,10 +238,10 @@ consume the ICM estimate. The worker publishes a compact, coherent control
 snapshot before mirroring it into the general sensor state for telemetry.
 The handoff also retains the four most recent unread gyro samples, in
 order. The 500 Hz loop takes the snapshot after its other input reads.
-The notch can advance through earlier fresh gyro timestamps when several
-arrive between control ticks. The PID uses the newest estimate for its
-single update. Expiry, estimator resets, and unavailable RPM evidence
-still affect the corresponding control and filter freshness gates.
+The notch, derivative and feedback slew monitor advance through earlier
+fresh gyro timestamps when several arrive between control ticks. The
+newest gyro and attitude drive the tick's single controller output.
+Expiry and estimator or filter source resets clear measurement history.
 The handoff can withdraw the estimate during a telemetry lock miss.
 Its short critical sections only transfer the bounded snapshot and rates.
 See ALGORITHMS.md for freshness and rate shaping.

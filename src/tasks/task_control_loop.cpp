@@ -466,22 +466,21 @@ void Task_ControlLoop(void* pv) {
         const uint32_t gyroStamp = in.imu_ok ? in.control_gyro_stamp_us : 0;
         bool filterRates = false;
         rotation::Vector rates = rawRates;
+        static uint32_t previousGeneration = 0;
+        bool continuousRates = gyroStamp && imu.generation == previousGeneration;
+        previousGeneration = imu.generation;
 #ifdef SROT_ICM_NOTCH_SOURCES
         static attitude::RpmNotchBank<kNotchCount> notch;
         static uint16_t previousEpoch = 0;
         filterRates = in.armed && in.imu_ok && in.mode != FlightMode::AUTOTUNE &&
                                  (!in.autotune || in.mode == FlightMode::SURFACE);
-        static uint32_t previousGeneration = 0;
         static bool filterWasEnabled = false;
-        const bool sameSource = in.rpm_evidence_epoch == previousEpoch &&
-                                imu.generation == previousGeneration;
-        const bool replayRates = filterRates && filterWasEnabled && sameSource;
-        if (!filterRates || !sameSource) {
-            notch = {};
-        }
+        const bool sameFilter = filterRates == filterWasEnabled &&
+            (!filterRates || in.rpm_evidence_epoch == previousEpoch);
+        continuousRates = continuousRates && sameFilter;
+        if (!filterRates || !continuousRates) notch = {};
         filterWasEnabled = filterRates;
         previousEpoch = in.rpm_evidence_epoch;
-        previousGeneration = imu.generation;
         constexpr uint32_t frameTransitUs =
             (sizeof(tl_rpm_evidence_t)*10000000u + PICO_LINK_BAUD-1)/PICO_LINK_BAUD;
         const bool demandFresh = in.rpm_output_stamp_ms &&
@@ -495,33 +494,40 @@ void Task_ControlLoop(void* pv) {
             }
         }
 #endif
-#if defined(SROT_ICM_NOTCH_SOURCES) || defined(SROT_ICM_VIBRATION_LOG)
-        // A late control tick can see several gyro edges. Advance the notch
-        // through fresh earlier rates, then run the controller once on the
-        // newest attitude and rate below. An estimator or RPM restart and
-        // a filter-enable transition all stop replay.
+        // A late control tick can see several gyro edges. Advance measurement
+        // filters in sample order and run the controller once on the newest
+        // attitude and rate. Source changes clear the measurement history.
+        icm_control_sample::RateSample earlier[icm_control_sample::historySize];
+        unsigned earlierCount = 0;
         const uint32_t nowUs = micros();
         for (unsigned i = 0; gyroStamp && i < icm.count; ++i) {
             const auto& edge = icm.history[i];
             if (edge.stamp_us == gyroStamp ||
                 nowUs-edge.stamp_us >= inertial::Attitude::gyroMaxAgeUs) continue;
-#ifdef SROT_ICM_NOTCH_SOURCES
-            if (replayRates) rates = notch.update(edge.rates, edge.stamp_us, hz);
-#endif
+            rotation::Vector replayed = edge.rates;
 #ifdef SROT_ICM_VIBRATION_LOG
             uint8_t filterStatus = 0;
-#ifdef SROT_ICM_NOTCH_SOURCES
-            if (replayRates) filterStatus = notch.filterStatus();
 #endif
-            sd_log::queueIcmFilter(edge.stamp_us, edge.rates, filterStatus ? rates : edge.rates,
+#ifdef SROT_ICM_NOTCH_SOURCES
+            if (filterRates && continuousRates) {
+                replayed = notch.update(edge.rates, edge.stamp_us, hz);
+#ifdef SROT_ICM_VIBRATION_LOG
+                filterStatus = notch.filterStatus();
+#endif
+            }
+#endif
+            if (continuousRates) earlier[earlierCount++] = {replayed, edge.stamp_us};
+#ifdef SROT_ICM_VIBRATION_LOG
+            sd_log::queueIcmFilter(edge.stamp_us, edge.rates, replayed,
                                    static_cast<uint8_t>(in.mode), in.armed, filterStatus);
 #endif
         }
-#endif
 #ifdef SROT_ICM_NOTCH_SOURCES
-        rates = notch.update(rawRates, gyroStamp, hz);
+        if (filterRates) rates = notch.update(rawRates, gyroStamp, hz);
 #endif
-        attitude::setMeasurement(in.attitude, gyroStamp, filterRates ? &rates : nullptr);
+        if (!continuousRates) attitude::resetRateMeasurement();
+        attitude::setMeasurement(in.attitude, gyroStamp, filterRates ? &rates : nullptr,
+                                 earlier, earlierCount);
 #ifdef SROT_ICM_VIBRATION_LOG
         uint8_t filterStatus = 0;
 #ifdef SROT_ICM_NOTCH_SOURCES

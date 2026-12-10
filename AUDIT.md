@@ -1,5 +1,21 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Retain ICM derivative and slew history across late ticks
+
+The controller now processes multiple fresh edges from the bounded
+handoff in order. A late tick still publishes only one output and advances
+the command and integral once. Estimator generation changes and notch
+enable or Pico epoch transitions reseed measurement feedback. Duplicate,
+older and expired edges do not advance it.
+
+A native replay used 5,499 recorded stationary ICM samples from the
+output-isolated Torpedo 7 capture and simulated a late control tick on
+481 scored updates. Using only the newest sample differed from per-edge
+feedback by 0.00239 RMS normalized torque at those late updates and
+0.01156 peak across all scored updates. Replaying the earlier sample
+matched the per-edge feedback output in this test. The comparison
+isolates P+D and slew feedback, with I and command shaping excluded.
+
 ## 2026-12-10 — Per-axis allocation feedback to the flight PIDs
 
 Depth and attitude now use the signed request before frame reversal to

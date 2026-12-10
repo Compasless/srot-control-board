@@ -58,10 +58,15 @@ static uint64_t esp_timer_get_time() { return uint64_t(millis()) * 1000; }
 namespace attitude {
 static uint32_t measurementStamp = 0;
 static unsigned measurementUpdates = 0;
-void setMeasurement(rotation::Quaternion, uint32_t stamp, const rotation::Vector*) {
+static unsigned measurementResets = 0;
+static std::vector<icm_control_sample::RateSample> measurementHistory;
+void setMeasurement(rotation::Quaternion, uint32_t stamp, const rotation::Vector*,
+                    const icm_control_sample::RateSample* earlier, unsigned count) {
     measurementStamp = stamp;
+    measurementHistory.assign(earlier, earlier + count);
     ++measurementUpdates;
 }
+void resetRateMeasurement() { ++measurementResets; }
 }
 
 namespace sd_log {
@@ -74,7 +79,8 @@ void queueIcmFilter(uint32_t stamp, rotation::Vector before, rotation::Vector af
 }
 }
 
-static void applyHistory(const icm_control_sample::Input& icm, uint16_t epoch, bool rpmFresh = true) {
+static void applyHistory(const icm_control_sample::Input& icm, uint16_t epoch,
+                         bool rpmFresh = true, bool armed = true) {
     const auto& imu = icm.sample;
     struct {
         float gx, gy, gz;
@@ -90,6 +96,7 @@ static void applyHistory(const icm_control_sample::Input& icm, uint16_t epoch, b
     in.gx = imu.rates.x;
     in.gy = imu.rates.y;
     in.gz = imu.rates.z;
+    in.armed = armed;
     in.attitude = imu.attitude;
     in.control_gyro_stamp_us = imu.stamp_us;
     in.rpm_evidence_epoch = epoch;
@@ -121,6 +128,8 @@ static void verifyRateReplay() {
     assert(sd_log::log[0].stamp == oldest && sd_log::log[0].status == 1);
     assert(sd_log::log[1].stamp == micros() && sd_log::log[1].status == 1);
     assert(attitude::measurementStamp == micros());
+    assert(attitude::measurementHistory.size() == 1);
+    assert(attitude::measurementHistory[0].stamp_us == oldest);
 
     host_millis += 10;
     sample.stamp_us = micros()-5000;
@@ -128,8 +137,10 @@ static void verifyRateReplay() {
     sample.stamp_us = micros();
     publish(sample);
     sd_log::log.clear();
+    const unsigned previousResets = attitude::measurementResets;
     applyHistory(take(), 2); // New Pico epoch bypasses replay and reseeds.
     assert(sd_log::log.size() == 2 && sd_log::log[0].status == 0 && sd_log::log[1].status == 0);
+    assert(attitude::measurementResets == previousResets + 1 && attitude::measurementHistory.empty());
 
     host_millis += 30;
     sample.stamp_us = micros()-25000;
@@ -139,6 +150,7 @@ static void verifyRateReplay() {
     sd_log::log.clear();
     applyHistory(take(), 2);
     assert(sd_log::log.size() == 1 && sd_log::log[0].stamp == micros());
+    assert(attitude::measurementHistory.empty()); // Held edges outlive neither gyro nor filter freshness.
 
     auto nextEdge = [&](bool rpmFresh) {
         host_millis += 5;
@@ -153,6 +165,20 @@ static void verifyRateReplay() {
     for (unsigned i = 0; i < 30; ++i) nextEdge(false);
     assert(sd_log::log.back().status == 0); // Armed but without usable RPM.
     assert(nextEdge(true) == 1);
+
+    host_millis += 5;
+    sample.stamp_us = micros();
+    publish(sample);
+    applyHistory(take(), 2, true, false); // Enter bypass.
+    host_millis += 10;
+    sample.stamp_us = micros()-5000;
+    sample.rates = {.2f,-.1f,.05f};
+    publish(sample);
+    sample.stamp_us = micros();
+    publish(sample);
+    applyHistory(take(), 2, true, false);
+    assert(attitude::measurementHistory.size() == 1);
+    assert(attitude::measurementHistory[0].rates.x == .2f);
 }
 
 int main() {

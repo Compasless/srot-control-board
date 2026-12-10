@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cmath>
 #include "control/attitude_control.h"
+#include "control/icm_control_sample.h"
 #include "control/inertial_attitude.h"
 #include "control/rpm_notch.h"
 #include "control/pid.h"
@@ -11,6 +12,62 @@ using inertial::ArmState;
 Params g_params{};
 using rotation::Quaternion;
 using rotation::Vector;
+
+static void verifyFeedbackHistory() {
+    using icm_control_sample::RateSample;
+    constexpr float tick = .002f;
+    constexpr uint32_t start = 0xffffdb00u; // Replay across the micros() wrap.
+    const RateSample firstTwo[]{
+        {{.25f,0,0}, start+4500u},
+        {{-.23f,0,0}, start+9900u},
+    };
+    const uint32_t last = start+15200u;
+
+    g_params = Params{};
+    g_params.rat_rll_d = .02f;
+    g_params.rat_rll_fltd = 30;
+    g_params.rat_rll_smax = 4;
+    auto begin = [&] {
+        attitude::reset();
+        attitude::setMeasurement({}, start);
+        attitude::rateAxis(0, 0, 0, tick);
+    };
+    begin();
+    for (const auto& sample : firstTwo) {
+        attitude::setMeasurement({}, sample.stamp_us);
+        attitude::rateAxis(0, 0, sample.rates.x, tick);
+    }
+    attitude::setMeasurement({}, last);
+    const float individual = attitude::rateAxis(0, 0, .08f, tick);
+    const float scale = attitude::rateFeedbackScale().x;
+    assert(scale < 1);
+    begin();
+    attitude::setMeasurement({}, last, nullptr, firstTwo, 2);
+    const float batched = attitude::rateAxis(0, 0, .08f, tick);
+    assert(std::fabs(batched-individual) < 1e-6f && attitude::rateFeedbackScale().x == scale);
+    // A held stamp cannot replay the batch or differentiate a changed value.
+    attitude::setMeasurement({}, last, nullptr, firstTwo, 2);
+    assert(attitude::rateAxis(0, 0, .08f, tick) == batched);
+    begin();
+    attitude::setMeasurement({}, last);
+    const float skipped = attitude::rateAxis(0, 0, .08f, tick);
+    assert(std::fabs(skipped-individual) > .01f && attitude::rateFeedbackScale().x == 1);
+
+    g_params.rat_rll_i = .5f;
+    g_params.rat_rll_imax = 1;
+    g_params.rat_rll_fltt = 0;
+    begin();
+    attitude::setMeasurement({}, last, nullptr, firstTwo, 2);
+    attitude::rateAxis(0, .5f, .08f, tick);
+    assert(std::fabs(attitude::rateIntegralOutput(0) - .5f*(.5f-.08f)*tick) < 1e-7f);
+    const float integral = attitude::rateIntegralOutput(0);
+    attitude::resetRateMeasurement();
+    attitude::setMeasurement({}, last+5000);
+    assert(std::fabs(attitude::rateAxis(0, .08f, .08f, tick)-integral) < 1e-6f);
+    assert(attitude::rateFeedbackScale().x == 1);
+    g_params = Params{};
+    attitude::reset();
+}
 
 static void verifyFeedbackLimits() {
     PID capped;
@@ -202,6 +259,7 @@ static void verifyBiasSeedWithVibration() {
 }
 
 int main() {
+    verifyFeedbackHistory();
     verifyFeedbackLimits();
     verifyEnabledFeedbackInAcro();
     verifyAngleBraking();

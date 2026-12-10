@@ -90,6 +90,44 @@ public:
     // Below this the axis counts as cut. Not 1.0: a scale of 0.999 is arithmetic.
     static constexpr float AUTHORITY_CUT = 0.98f;
 
+    // Advance measurement-side state without stepping the target or integrator.
+    // With sensor timestamps, a duplicate or older observation has no effect.
+    void observeMeasurement(float measurement, float dt, uint32_t measurement_us) {
+        if (!isfinite(measurement) || !isfinite(dt) || !(dt > 0.0f)) return;
+        const uint32_t interval = measurement_us-_measurement_us;
+        if (measurement_us && _measurement_us && int32_t(interval) <= 0) return;
+        const bool continuous = _measurementReady && (!measurement_us ||
+            (_measurement_us && interval <= ICM_GYRO_FRESHNESS_US));
+        const float sample_dt = measurement_us && continuous ? interval*1e-6f : dt;
+        const float d_raw = continuous ? -(measurement-_prev_meas)/sample_dt : 0;
+        const float fc = _fltd >= 0.0f ? _fltd : (float)PID_D_FILT_HZ;
+        if (continuous && fc > 0.0f) {
+            const float rc = 1.0f / (2.0f * (float)M_PI * fc);
+            const float a = sample_dt/(sample_dt+rc);
+            _deriv += a*(d_raw-_deriv);
+        } else {
+            _deriv = d_raw;
+        }
+#ifdef SROT_ICM_CONTROL
+        observeFeedback(-_kp * measurement + _kd * _deriv, sample_dt, continuous);
+#endif
+        _prev_meas = measurement;
+        _measurement_us = measurement_us;
+        _measurementReady = true;
+    }
+
+    void resetMeasurement() {
+        _prev_meas = 0;
+        _deriv = 0;
+        _measurement_us = 0;
+        _measurementReady = false;
+#ifdef SROT_ICM_CONTROL
+        _feedbackReady = false;
+        _positiveSlew = _negativeSlew = 0.0f;
+        _feedbackScale = 1.0f;
+#endif
+    }
+
     // Feedforward participates in output saturation and allocation anti-windup.
     // Derivative is taken on the measurement (no setpoint-kick).
     float update(float setpoint, float measurement, float dt, float feedforward = 0.0f,
@@ -116,27 +154,7 @@ public:
 
         const float err = setpoint - measurement;
 
-        // --- filtered derivative-on-measurement -------------------------------
-        if (!measurement_us || measurement_us != _measurement_us) {
-            const uint32_t interval = measurement_us-_measurement_us;
-            const bool continuous = !_first && (!measurement_us ||
-                (_measurement_us && interval <= 20000u));
-            const float sample_dt = measurement_us && continuous ? interval*1e-6f : dt;
-            const float d_raw = continuous ? -(measurement-_prev_meas)/sample_dt : 0;
-            const float fc = _fltd >= 0.0f ? _fltd : (float)PID_D_FILT_HZ;
-            if (continuous && fc > 0.0f) {
-                const float rc = 1.0f / (2.0f * (float)M_PI * fc);
-                const float a = sample_dt/(sample_dt+rc);
-                _deriv += a*(d_raw-_deriv);
-            } else {
-                _deriv = d_raw;
-            }
-#ifdef SROT_ICM_CONTROL
-            observeFeedback(-_kp * measurement + _kd * _deriv, sample_dt, continuous);
-#endif
-            _prev_meas = measurement;
-            _measurement_us = measurement_us;
-        }
+        observeMeasurement(measurement, dt, measurement_us);
         _first = false;
 
         // --- conditional integration (anti-windup) ----------------------------
@@ -189,13 +207,9 @@ public:
     }
 
     void reset() {
-        _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0;
-        setAuthority(1.0f); _measurement_us = 0;
-#ifdef SROT_ICM_CONTROL
-        _feedbackReady = false;
-        _positiveSlew = _negativeSlew = 0.0f;
-        _feedbackScale = 1.0f;
-#endif
+        _integ = 0; _first = true; _sp_f = 0;
+        setAuthority(1.0f);
+        resetMeasurement();
     }
 
     // Retain the error*time diagnostic API while storing weighted output effort.
@@ -269,6 +283,7 @@ private:
     float _fltd  = -1.0f;          // <0 = use PID_D_FILT_HZ
     float _fltt  = 0.0f;           // 0 = target filter off
     bool  _first = true;
+    bool  _measurementReady = false;
     float _authority = 1.0f;       // fraction of the last output the allocation delivered
     int8_t _limitedDirection = 0;  // sign of the previous curtailed body-axis demand
     bool _allocationUnavailable = false;
