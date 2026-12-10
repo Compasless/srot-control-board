@@ -16,8 +16,8 @@ struct Sample {
     float depth_m = 0;    // positive down, relative to the surface reference
 };
 
-// Init the MS5837 in 30BA (Bar30) mode on Wire. Returns false if not connected.
-bool begin();
+// Schedule 30BA initialization on Wire. The first poll issues RESET.
+void begin();
 
 // Advance one conversion or recovery step per sensor tick.
 // SAMPLE: `out` holds a new reading (pressure, temperature, and depth against
@@ -36,9 +36,21 @@ float depthAt(float surface_mbar);
 // REFUSES those modes. That is deliberate: fabricated depth on a loop that has never run
 // closed is the worse failure.
 bool healthy();
-// 0 healthy | 1 jitter | 2 read failures | 3 not initialised. Published as BARO_HEALTH so an
-// intermittent unhealthy spell is readable after the fact instead of only in the moment.
+// 0 healthy | 1 jitter | 2 read failures | 3 awaiting initialisation/sample.
 uint8_t healthReason();
+
+// BARO_INIT augments health reason 3 and preserves the legacy codes.
+enum class InitStatus : uint8_t {
+    READY = 0,
+    WAITING = 1,
+    RESET_IO = 2,
+    PROM_IO = 3,
+    PROM_SHORT = 4,
+    PROM_INVALID = 5,
+    PRESSURE_INVALID = 6,
+};
+InitStatus initStatus();
+const char* initStatusText();
 
 // Raw calibration PROM word i (0..6), unscaled, for diagnostics. Log these before concluding
 // a sensor is bad — it distinguishes a genuinely corrupt PROM from a CRC implementation bug.

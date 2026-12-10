@@ -1,5 +1,19 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Bar30 startup and recovery diagnostics
+
+The sensor task now runs the same staged PROM sequence for cold startup
+and recovery, with three quick attempts before the existing two-second
+retry cadence. A valid PROM alone leaves depth unavailable. The first
+plausible pressure conversion restores health. Repeated implausible
+conversions also enter recovery.
+
+The simulated standard and OSR 8192 drivers distinguished reset I²C
+errors, PROM command errors, short PROM reads, invalid CRC and implausible
+pressure. Both recovered without delays inside the sensor task. Bondor
+displays these details from optional `BARO_INIT` when the legacy health
+code is 3. The installed sensor's failure has yet to be classified.
+
 ## 2026-12-10 — Bar30 jitter check during steady depth changes
 
 The standard Bar30 profile rejected a clean 0.50 m/s depth ramp. The

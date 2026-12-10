@@ -7,7 +7,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 root = HERE.parents[1]
-scenarios = ("steady", "bus_error", "recovery", "rollover", "smooth_motion", "jitter_faults")
+scenarios = ("steady", "bus_error", "recovery", "rollover", "smooth_motion", "jitter_faults", "startup_faults")
 for profile in ("standard", "osr8192"):
     with tempfile.TemporaryDirectory(prefix="hengla-bar30-") as directory:
         binary = Path(directory) / ("bar30_poll.exe" if sys.platform == "win32" else "bar30_poll")

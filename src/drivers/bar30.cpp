@@ -17,14 +17,17 @@
 namespace bar30 {
 
 static MS5837 s_ms(&Wire);
-static bool s_ok = false;
+static bool s_calibrated = false;
+static bool s_has_sample = false;
+static InitStatus s_init_status = InitStatus::WAITING;
 
 // Consecutive failed reads. `healthy()` used to be a boot-time constant — s_ok was set once
 // in begin() and never cleared — which made `s.baro_valid` decorative: a sensor that stopped
 // answering mid-flight still reported itself healthy for ever, and the depth guards that
 // consume that flag never fired.
 static uint8_t  s_fail_n = 0;
-static uint32_t s_last_retry_ms = 0;
+static uint32_t s_next_reset_ms = 0;
+static uint8_t s_boot_attempts = 0;
 static bool     s_reset_pending = false;
 
 // A sensor that has failed this many reads in a row is not a sensor any more.
@@ -34,6 +37,7 @@ static const uint8_t  FAIL_UNHEALTHY = 3;
 // the sensor task into a busy re-probe loop (same shape as lora_mission::poll()'s re-probe).
 static const uint8_t  FAIL_RETRY     = 10;
 static const uint32_t RETRY_GAP_MS   = 2000;
+static constexpr uint32_t BOOT_RETRY_GAP_MS = 20;
 
 // Plausibility bands. DELIBERATELY WIDE: these gate `baro_valid`, and `baro_valid` gates
 // DEPTH_HOLD / AUTO / PATTERN — so a band that is too tight does not degrade the reading,
@@ -126,34 +130,6 @@ static bool jitterCheck(float press, uint32_t stamp_ms) {
     return s_jitter_bad;
 }
 
-static bool tryBegin() {
-    // MS5837_TYPE_30 = Bar30 (30 bar) variant.
-    // begin() -> reset() now enforces the post-RESET PROM delay AND validates the PROM CRC,
-    // so a corrupt coefficient set fails here instead of being flown on.
-    if (!s_ms.begin(MS5837_TYPE_30)) return false;
-    // Fresh water ~0.99802; salt water ~1.029 (kg/L). Adjust for the pool.
-    s_ms.setDensity(WATER_DENSITY_G_CM3);
-    return true;
-}
-
-bool begin() {
-    // Retry, because the failure this guards against is a RACE and a race can be lost twice.
-    // Three attempts with a gap: if the PROM read is being disturbed by something transient
-    // (bus contention at boot, a slow power rail), the next attempt usually wins. If the PROM
-    // is genuinely corrupt or the sensor is absent, all three fail and we report absent —
-    // which is the honest answer and the one that keeps DEPTH_HOLD refused.
-    s_ok = false;
-    s_reset_pending = false;
-    for (uint8_t attempt = 0; attempt < 3 && !s_ok; ++attempt) {
-        if (attempt) delay(20);
-        s_ok = tryBegin();
-    }
-    s_fail_n = 0;
-    jitterReset();
-    s_last_retry_ms = millis();
-    return s_ok;
-}
-
 static bool publishSample(Sample& out, float surface_mbar, bool& implausible, uint32_t stamp_ms) {
     const float press = s_ms.getPressure();
     const float temp  = s_ms.getTemperature();
@@ -167,7 +143,6 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible, ui
     if (!isfinite(press) || !isfinite(temp) || !isfinite(depth) ||
         temp  < TEMP_MIN_C   || temp  > TEMP_MAX_C ||
         press < PRESS_MIN_MB || press > PRESS_MAX_MB) {
-        if (s_fail_n < 255) ++s_fail_n;
         implausible = true;
         return false;
     }
@@ -185,6 +160,8 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible, ui
     out.temp_c        = temp;
     out.depth_m       = depth;
     s_fail_n = 0;
+    s_has_sample = true;
+    s_init_status = InitStatus::READY;
     return true;
 }
 
@@ -213,36 +190,70 @@ static uint32_t s_sample_ms = 0;    // pressure conversion start for wall-clock 
 static uint32_t s_next_ms = 0;      // earliest start of the next sample
 static uint32_t s_d1 = 0;
 
+void begin() {
+    s_calibrated = false;
+    s_has_sample = false;
+    s_reset_pending = false;
+    s_step = Step::IDLE;
+    s_fail_n = 0;
+    s_boot_attempts = 3;
+    s_next_reset_ms = millis();
+    s_init_status = InitStatus::WAITING;
+    jitterReset();
+}
+
 static Poll failStep(uint32_t now) {
     s_step = Step::IDLE;
     s_next_ms = now + FAIL_BACKOFF_MS;
     if (s_fail_n < 255) ++s_fail_n;
-    if (s_fail_n >= FAIL_RETRY) s_ok = false;
+    if (!s_has_sample) s_init_status = InitStatus::PRESSURE_INVALID;
+    if (s_fail_n >= FAIL_RETRY) {
+        s_calibrated = false;
+        s_has_sample = false;
+        s_next_reset_ms = now;
+        s_init_status = InitStatus::PRESSURE_INVALID;
+    }
+    return Poll::FAILED;
+}
+
+static Poll resetFailed(uint32_t now, InitStatus reason) {
+    s_reset_pending = false;
+    s_init_status = reason;
+    s_next_reset_ms = now + (s_boot_attempts ? BOOT_RETRY_GAP_MS : RETRY_GAP_MS);
     return Poll::FAILED;
 }
 
 static Poll pollRecovery(uint32_t now) {
     if (!s_reset_pending) {
-        if (now - s_last_retry_ms < RETRY_GAP_MS) return Poll::FAILED;
-        s_last_retry_ms = now;
+        if ((int32_t)(now - s_next_reset_ms) < 0) return Poll::PENDING;
+        if (s_boot_attempts) --s_boot_attempts;
         s_reset_pending = s_ms.startReset(MS5837_TYPE_30);
-        return s_reset_pending ? Poll::PENDING : Poll::FAILED;
+        return s_reset_pending ? Poll::PENDING : resetFailed(now, InitStatus::RESET_IO);
     }
 
     const auto reset = s_ms.pollReset();
     if (reset == MS5837::ResetStatus::Pending) return Poll::PENDING;
     s_reset_pending = false;
-    if (reset == MS5837::ResetStatus::Failed) return Poll::FAILED;
+    if (reset == MS5837::ResetStatus::Failed) {
+        const int error = s_ms.getLastError();
+        const auto reason = error == MS5837_ERROR_CRC ? InitStatus::PROM_INVALID :
+                            error == MS5837_ERROR_REQUEST ? InitStatus::PROM_SHORT : InitStatus::PROM_IO;
+        return resetFailed(now, reason);
+    }
 
     s_ms.setDensity(WATER_DENSITY_G_CM3);
     s_fail_n = 0;
-    s_ok = true;
+    s_boot_attempts = 0;
+    s_next_ms = now;
+    jitterReset();
+    s_calibrated = true;
+    s_init_status = InitStatus::WAITING;
     return Poll::PENDING;
 }
 
 Poll poll(Sample& out, float surface_mbar) {
     const uint32_t now = millis();
-    if (!s_ok) return pollRecovery(now);
+    if (!s_calibrated) return pollRecovery(now);
 
     const uint32_t wait = MS5837::conversionMillis(OSR_BITS);
     switch (s_step) {
@@ -272,24 +283,38 @@ Poll poll(Sample& out, float surface_mbar) {
 
     bool implausible = false;
     if (publishSample(out, surface_mbar, implausible, s_sample_ms)) return Poll::SAMPLE;
-    if (implausible) s_next_ms = now + FAIL_BACKOFF_MS;
-    return Poll::FAILED;
+    return implausible ? failStep(now) : Poll::FAILED;
 }
 
 float depthAt(float surface_mbar) { return s_ms.getDepth(surface_mbar); }
 
-bool healthy() { return s_ok && s_fail_n < FAIL_UNHEALTHY && !s_jitter_bad; }
+bool healthy() { return healthReason() == 0; }
 
 // WHY it is unhealthy, not just that it is. Three distinct faults produced one identical
 // "No depth sensor" message, so an intermittent failure at the water was undiagnosable:
 // the operator saw a perfectly good depth number beside a no-sensor error and had no way to
 // tell which of the three had fired. Published as BARO_HEALTH.
-//   0 healthy | 1 jitter (varying too much) | 2 read failures | 3 not initialised/implausible
+// No depth becomes healthy again until a fresh conversion passes validation.
 uint8_t healthReason() {
-    if (!s_ok)                        return 3;
+    if (!s_calibrated || !s_has_sample) return 3;
     if (s_fail_n >= FAIL_UNHEALTHY)   return 2;
     if (s_jitter_bad)                 return 1;
     return 0;
+}
+
+InitStatus initStatus() { return s_init_status; }
+
+const char* initStatusText() {
+    switch (initStatus()) {
+    case InitStatus::READY:            return "Bar30 ready";
+    case InitStatus::WAITING:          return "Bar30 awaiting pressure";
+    case InitStatus::RESET_IO:         return "Bar30 reset I2C error";
+    case InitStatus::PROM_IO:          return "Bar30 PROM I2C error";
+    case InitStatus::PROM_SHORT:       return "Bar30 PROM short read";
+    case InitStatus::PROM_INVALID:     return "Bar30 PROM CRC or contents invalid";
+    case InitStatus::PRESSURE_INVALID: return "Bar30 no valid pressure";
+    }
+    return "Bar30 status unavailable";
 }
 
 bool jittery() { return s_jitter_bad; }

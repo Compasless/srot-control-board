@@ -25,7 +25,6 @@ extern volatile uint32_t g_stack_hw[6];   // [1] = this task's stack high-water
 
 void Task_SensorRead(void* pv) {
     const TickType_t period = pdMS_TO_TICKS(1000 / TASK_SENSOR_HZ);
-    TickType_t last = xTaskGetTickCount();
     uint32_t stk_cnt = 0;
 
     analog_mon::begin();
@@ -38,8 +37,8 @@ void Task_SensorRead(void* pv) {
     // Request short transactions. The legacy IDF driver's bus recovery can exceed this.
     Wire.setTimeOut(4);
     uint32_t bnoMaxUs = 0, baroMaxUs = 0;
-    last = xTaskGetTickCount();
 #endif
+    TickType_t last = xTaskGetTickCount();
 
     bno085::Sample imu;
     bar30::Sample  baro;
@@ -322,9 +321,8 @@ void Task_SensorRead(void* pv) {
             }
             // OUTSIDE the `if (baro_new)`: health must be able to go FALSE without a
             // successful read, or the flag can only ever be cleared by the very event that
-            // is failing to happen. `healthy()` is now a live consecutive-failure model, not
-            // the boot-time constant it used to be, so this is the point where a sensor that
-            // has stopped answering actually withdraws depth from the rest of the stack.
+            // is failing to happen. Driver health also requires a valid pressure conversion
+            // after the last successful PROM load.
             s.baro_valid = bar30::healthy();
             // Battery source (0=off, 1=local ADC, 2=ESP-NOW aux). There is one
             // local battery-voltage ADC (BATT_VOLT); the 2nd battery is ESP-NOW.

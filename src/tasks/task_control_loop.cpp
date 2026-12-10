@@ -750,8 +750,10 @@ void Task_ControlLoop(void* pv) {
                              (double)bar30::jitterP2P());
                 } else if (why == 2) {
                     snprintf(b, sizeof(b), "Depth refused: baro read failures");
+                } else if (why == 3) {
+                    snprintf(b, sizeof(b), "Depth refused: %s", bar30::initStatusText());
                 } else {
-                    snprintf(b, sizeof(b), "Depth refused: baro not initialised");
+                    snprintf(b, sizeof(b), "Depth refused: baro sample stale");
                 }
                 mav_stream::queueStatusText(MAV_SEVERITY_ERROR, b);
             }

@@ -60,8 +60,52 @@ static Run tick(uint32_t ms, float down_m_s = 0, float noise_mbar = 0) {
 
 int main(int argc, char** argv) {
     const std::string scenario = argc > 1 ? argv[1] : "steady";
+    using bar30::InitStatus;
     sensor();
-    assert(bar30::begin());
+    bar30::begin();
+    assert(host_delay_calls == 0 && g_fake.transactions == 0);
+    assert(bar30::healthReason() == 3 && bar30::initStatus() == InitStatus::WAITING);
+    if (scenario == "startup_faults") {
+        g_fake.reject_reset = true;
+        const auto reset = tick(100);
+        assert(reset.failed == 3 && reset.samples == 0 && reset.max_tx == 1);
+        assert(bar30::initStatus() == InitStatus::RESET_IO && bar30::healthReason() == 3);
+        assert(tick(1000).max_tx == 0); // All three quick startup attempts have been used.
+
+        g_fake.reject_reset = false;
+        g_fake.reject_prom = true;
+        const auto promIo = tick(2100);
+        assert(promIo.samples == 0 && bar30::initStatus() == InitStatus::PROM_IO);
+        g_fake.reject_prom = false;
+        g_fake.short_prom = true;
+        const auto shortProm = tick(2100);
+        assert(shortProm.samples == 0 && bar30::initStatus() == InitStatus::PROM_SHORT);
+        g_fake.short_prom = false;
+        g_fake.prom[0] ^= 0x1000;
+        const auto crc = tick(2100);
+        assert(crc.samples == 0 && bar30::initStatus() == InitStatus::PROM_INVALID);
+
+        sensor();
+        g_fake.d1 = 3500000;
+        const auto invalid = tick(2200);
+        assert(invalid.samples == 0 && bar30::healthReason() == 3);
+        assert(bar30::initStatus() == InitStatus::PRESSURE_INVALID);
+        const unsigned resets = g_fake.reset_commands;
+        assert(tick(5500).samples == 0 && g_fake.reset_commands > resets);
+        assert(bar30::healthReason() == 3);
+        sensor();
+        assert(tick(800).samples >= 1 && bar30::healthy());
+        assert(bar30::initStatus() == InitStatus::READY && host_delay_calls == 0);
+        puts("startup_faults: reset, PROM I/O, short PROM, CRC, implausible pressure, and recovery PASS");
+        return 0;
+    }
+    const auto calibrated = tick(34);
+    assert(calibrated.samples == 0 && calibrated.failed == 0 && calibrated.max_tx <= 2);
+    assert(g_fake.transactions == 15); // RESET and seven PROM command/request pairs.
+    assert(bar30::healthReason() == 3 && bar30::initStatus() == InitStatus::WAITING);
+    const auto startup = tick(100);
+    assert(startup.samples > 0 && startup.failed == 0 && startup.delays == 0);
+    assert(bar30::healthy() && bar30::initStatus() == InitStatus::READY);
     if (scenario == "steady") {
         Run r = tick(2000);
         // Both OSRs leave conversion waits between calls, with at most a fetch and start.
@@ -102,6 +146,7 @@ int main(int argc, char** argv) {
         const Run corrupt = tick(2200);
         assert(corrupt.samples == 0 && !bar30::healthy());
         assert(corrupt.delays == 0 && corrupt.max_tx <= 3);
+        assert(bar30::initStatus() == InitStatus::PROM_INVALID);
 
         g_fake.prom[0] ^= 0x1000;
         const Run recovered = tick(2500);

@@ -14,6 +14,8 @@ smooth_motion accepts ascent and descent at 0.50 m/s with a small pressure
               ripple and a clock wrap during motion.
 jitter_faults rejects a pressure jump during motion, alternating noise, a
               fast ramp, a gap in the trend window and noise over a tuned limit.
+startup_faults simulates a reset I2C error, a failed PROM command, a short
+               PROM response, bad CRC, implausible pressure and recovery.
 
 Both variants run in the command-lineage CI and on native Windows with g++.
 

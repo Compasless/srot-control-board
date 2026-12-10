@@ -1562,8 +1562,9 @@ void update(uint32_t now) {
         // WHY the baro is (un)healthy, not just that depth vanished. Ungated for the same
         // reason BARO_P2P is: its whole job is to explain a withdrawal, so gating it on the
         // health it reports would hide it exactly when it matters.
-        // 0 healthy | 1 jitter | 2 read failures | 3 not initialised
+        // 0 healthy | 1 jitter | 2 read failures | 3 awaiting initialisation/sample
         sendNamed(now, "BARO_HEALTH", (float)bar30::healthReason());
+        sendNamed(now, "BARO_INIT", static_cast<float>(bar30::initStatus()));
         // COMP_SEEN: has the CONFIGURED companion (FS_GCS_SYSID/COMPID) been heard since
         // boot? 0 = never, 1 = yes.
         //

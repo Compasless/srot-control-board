@@ -249,8 +249,11 @@ RPM speed control and RPM-based thrust-trim learning are inhibited in the
 ICM-control build. The optional gyro notch consumes RPM evidence exclusively
 as a frequency hint.
 
-All ESP32 profiles advance pressure conversions and runtime PROM recovery across
-sensor ticks. The standard profile retains OSR 256 at a wall-clock 20 Hz.
+All ESP32 profiles advance Bar30 startup, recovery and pressure conversions
+across sensor ticks. Boot sends one reset, then starts reading one PROM word
+per tick after the reload delay. Depth becomes healthy after the first valid
+pressure conversion following a CRC-checked calibration load. The standard
+profile retains OSR 256 at a wall-clock 20 Hz.
 The optional `esp32-bar30-osr8192` profile uses continuous OSR 8192 conversions.
 Neither path waits for conversion completion inside a sensor tick. I2C transaction
 latency and timing alongside the IMU still require installed-hardware checks.

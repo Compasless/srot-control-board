@@ -167,16 +167,31 @@ must record this firmware change alongside its gain snapshot.
 
 ## Pressure scheduling update
 
-Standard and high-resolution firmware now advance Bar30 conversions and runtime
-PROM recovery across sensor ticks. Standard OSR 256 retains 20 Hz sampling.
+Standard and high-resolution firmware advance Bar30 conversions and
+startup/recovery PROM reads across sensor ticks. Standard OSR 256 retains 20 Hz sampling.
 Pressure/depth units and stale-data admission are unchanged. The sensor task
 reuses the accepted sample when auto-zero commits, avoiding a second conversion.
-Use `BARO_HEALT` (0 healthy, 1 jitter, 2 read failures, 3 uninitialised) to
+Use `BARO_HEALT` (0 healthy, 1 jitter, 2 read failures, 3 awaiting
+initialization or a valid sample) to
 interpret the board's pressure fault state. `BARO_P2P` publishes the raw
 peak-to-peak pressure in mbar, including any steady depth change. A healthy
 window can exceed `BARO_JIT_MAX` in this raw diagnostic when the bounded
 trend correction keeps the residual within the limit. Bondor uses the
 reported fault code for its pressure warning.
+
+When `BARO_HEALT=3`, the optional `BARO_INIT` named value gives details over
+direct MAVLink. A missing detail still leaves the pressure unavailable.
+
+| `BARO_INIT` | Meaning |
+|---|---|
+| 0 | Valid pressure received after calibration load |
+| 1 | Awaiting pressure |
+| 2 | I²C error while sending sensor RESET |
+| 3 | I²C error while requesting a calibration PROM word |
+| 4 | Incomplete calibration PROM word received |
+| 5 | Invalid PROM CRC or blank calibration contents |
+| 6 | Pressure conversion failed or yielded an implausible sample |
+
 The original pressure-lockup finding is tracked in control-board issue #60.
 Installed shared-bus timing and paired IMU-gap traces remain acceptance work.
 
