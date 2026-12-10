@@ -124,8 +124,8 @@ images. They do not establish reliable coexistence on the bus.
 
 With the same 8 ms read budget and the ordinary BNO polling path, the ICM
 passed acquisition for 73.54 s while the BNO produced 677 complete
-SCALED_IMU2 frames. Bar30 stayed healthy and the ICM recorded no transfer
-errors in the measurement window. The BNO tilt receipt age sampled every
+SCALED_IMU2 frames. The ICM recorded no transfer errors in the measurement
+window. Bar30 reported uninitialised. The BNO tilt receipt age sampled every
 five seconds was 6–20 ms, with one reading at 62 ms. The observer remained
 invalid with the illustrative
 zero mount. In the stationary pose, the measured gravity directions had a
@@ -149,8 +149,8 @@ requirement and let collection span brief reference delays, with fresh BNO
 agreement required to seed. The observer was ready at 8.124 s, lost readiness
 during the 36.81 ms startup gap, then recovered disarmed at 18.124 s.
 Attitude and the BNO reference stayed ready for the remaining 106 s of
-telemetry. Bar30 remained healthy in the capture and the BNO produced 1084
-complete diagnostic frames. Joint qualification failed the boot-wide gap
+telemetry. The BNO produced 1084 complete diagnostic frames. Bar30 reported
+uninitialised. Joint qualification failed the boot-wide gap
 limit. The installed production image was restored.
 
 The best timed bus-clear trial still exceeded the 20 ms limit. Combined

@@ -15,6 +15,51 @@
 #include "drivers/bno085.h"     // calConfigOk() — is dynamic cal actually running?
 #include "drivers/analog_mon.h" // voltMultLooksStale() — PM1_VMULT units-change warning
 
+#ifdef SROT_ICM_USB_LOG
+#if !defined(SROT_ICM_CONTROL) || !defined(SROT_ICM_VIBRATION_LOG) || !defined(SROT_USB_1MBAUD)
+#error "SROT_ICM_USB_LOG requires the ICM controller, vibration logging and 1 Mbaud USB"
+#endif
+#include "drivers/sd_log.h"
+
+static void sendIcmUsbLog(uint32_t now) {
+    static constexpr uint8_t magic[] = {'S', 'R', 'O', 'T', 'I', 'C', 'M', '2'};
+    static constexpr unsigned batchSize = 3;
+    static uint8_t payload[MAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN]{};
+    static unsigned pending = 0;
+    static uint32_t lastRpmMs = 0;
+    static_assert(sizeof(magic) + batchSize * sizeof(sd_log::IcmRecord) == sizeof(payload),
+                  "ICM batch must fit the MAVLink TUNNEL payload");
+
+    // Keep this lower priority than command replies and normal telemetry.
+    // On UART backpressure keep one pending packet, then stop for this tick.
+    for (unsigned frame = 0; frame < 3; ++frame) {
+        if (!pending) {
+            sd_log::IcmRecord records[batchSize];
+            if (now - lastRpmMs >= 50) {
+                StateLock lock(g_state.mtx_thrusters, 0);
+                if (lock.ok()) {
+                    records[pending++] = sd_log::rpmSnapshot(g_state.thrusters);
+                    lastRpmMs = now;
+                }
+            }
+            pending += sd_log::drainIcmUsb(records + pending, batchSize - pending);
+            if (!pending) return;
+            memcpy(payload, magic, sizeof(magic));
+            memcpy(payload + sizeof(magic), records, pending * sizeof(records[0]));
+            memset(payload + sizeof(magic) + pending * sizeof(records[0]), 0,
+                   (batchSize - pending) * sizeof(records[0]));
+        }
+        mavlink_message_t msg;
+        // TUNNEL is outside the LoRa tap's message allowlist.
+        mavlink_msg_tunnel_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg, 0, 0,
+                               MAV_TUNNEL_PAYLOAD_TYPE_UNKNOWN,
+                               sizeof(magic) + pending * sizeof(sd_log::IcmRecord), payload);
+        if (!mav::tx(msg)) return;
+        pending = 0;
+    }
+}
+#endif
+
 #ifdef SROT_VISION_SPEED_BENCH
 #include "comms/vision_speed_bench.h"
 #include <esp_timer.h>
@@ -89,51 +134,6 @@ static void reportBenchVelocity(uint32_t now_ms) {
                                     s_speed_bench.x, s_speed_bench.y,
                                     s_speed_bench.receive_age_us / 1000.0f);
         if (mav::tx(msg)) last_reported_sample = s_speed_bench.accepted;
-    }
-}
-#endif
-
-#ifdef SROT_ICM_USB_LOG
-#if !defined(SROT_ICM_CONTROL) || !defined(SROT_ICM_VIBRATION_LOG) || !defined(SROT_USB_1MBAUD)
-#error "SROT_ICM_USB_LOG requires the ICM controller, vibration logging and 1 Mbaud USB"
-#endif
-#include "drivers/sd_log.h"
-
-static void sendIcmUsbLog(uint32_t now) {
-    static constexpr uint8_t magic[] = {'S', 'R', 'O', 'T', 'I', 'C', 'M', '2'};
-    static constexpr unsigned batchSize = 3;
-    static uint8_t payload[MAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN]{};
-    static unsigned pending = 0;
-    static uint32_t lastRpmMs = 0;
-    static_assert(sizeof(magic) + batchSize * sizeof(sd_log::IcmRecord) == sizeof(payload),
-                  "ICM batch must fit the MAVLink TUNNEL payload");
-
-    // Keep this lower priority than command replies and normal telemetry.
-    // On UART backpressure keep one pending packet, then stop for this tick.
-    for (unsigned frame = 0; frame < 3; ++frame) {
-        if (!pending) {
-            sd_log::IcmRecord records[batchSize];
-            if (now - lastRpmMs >= 50) {
-                StateLock lock(g_state.mtx_thrusters, 0);
-                if (lock.ok()) {
-                    records[pending++] = sd_log::rpmSnapshot(g_state.thrusters);
-                    lastRpmMs = now;
-                }
-            }
-            pending += sd_log::drainIcmUsb(records + pending, batchSize - pending);
-            if (!pending) return;
-            memcpy(payload, magic, sizeof(magic));
-            memcpy(payload + sizeof(magic), records, pending * sizeof(records[0]));
-            memset(payload + sizeof(magic) + pending * sizeof(records[0]), 0,
-                   (batchSize - pending) * sizeof(records[0]));
-        }
-        mavlink_message_t msg;
-        // TUNNEL is outside the LoRa tap's message allowlist.
-        mavlink_msg_tunnel_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg, 0, 0,
-                               MAV_TUNNEL_PAYLOAD_TYPE_UNKNOWN,
-                               sizeof(magic) + pending * sizeof(sd_log::IcmRecord), payload);
-        if (!mav::tx(msg)) return;
-        pending = 0;
     }
 }
 #endif
