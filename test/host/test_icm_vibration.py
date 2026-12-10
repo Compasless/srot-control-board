@@ -76,17 +76,20 @@ class VibrationTest(unittest.TestCase):
 
 
 class FilterTest(unittest.TestCase):
-    def recording(self, missing=False, bypassed=False):
+    def recording(self, missing=False, bypassed=False, irregular=False):
         rows = []
         for i in range(1601):
-            if missing and i == 250:
+            if (missing and i == 250) or (irregular and i % 65 == 32):
                 continue
-            t = i / 200
+            jitter_us = int(400 * math.sin(i * .7)) if irregular else 0
+            stamp = i * 5000 + jitter_us
+            t = stamp / 1e6
             phase = math.tau * 3 * t
             harmonic = math.cos(math.tau * 40 * t)
             before = math.cos(phase) + 2 * harmonic
             after = math.cos(phase - math.radians(18)) + .2 * harmonic
-            rows.append(struct.pack("<QIBBBB6f", 4000 + i * 5000, i + 1, 4,
+            sequence = len(rows) + 1 if irregular else i + 1
+            rows.append(struct.pack("<QIBBBB6f", 4000 + stamp, sequence, 4,
                                     int(not bypassed), 1, int(not bypassed),
                                     before, 0, 0, before if bypassed else after, 0, 0))
         return b"SROTICM3\x28\x00" + b"".join(rows)
@@ -102,6 +105,14 @@ class FilterTest(unittest.TestCase):
         self.assertEqual(roll["vibration"]["peak_input_hz"], 40)
         self.assertAlmostEqual(roll["vibration"]["gain_db"], -20, delta=.02)
         self.assertIsNone(report["axes"]["pitch"]["motion"]["peak_phase_deg"])
+
+    def test_sparse_control_samples_keep_phase_and_attenuation_measurable(self):
+        report = analyze_filter(self.recording(irregular=True))
+        self.assertEqual(report["usable_windows"], 4)
+        self.assertEqual(report["filter_records_missing"], 0)
+        roll = report["axes"]["roll"]
+        self.assertAlmostEqual(roll["motion"]["peak_phase_deg"], -18, delta=1)
+        self.assertAlmostEqual(roll["vibration"]["gain_db"], -20, delta=1)
 
     def test_matches_acquisition_stamps_independently_of_queue_loss(self):
         blob = self.recording(missing=True)

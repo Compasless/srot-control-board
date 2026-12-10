@@ -245,8 +245,9 @@ amplitudes and loads.
 
 Use `python tools/icm_vibration.py capture.bin --filter-response` on a
 SROTICM3 capture with the RPM notch selected under load. It compares paired
-gyro input and output in continuous two-second windows and excludes
-bypass, sequence gaps, and mode changes within a window. It reports
+gyro input and output over two-second windows using the observed sample
+times. Each window requires at least 95% sample coverage and no interval
+over 12.5 ms. Bypass, sequence gaps, and mode changes invalidate a window. It reports
 output/input power in dB over the 1–7 Hz motion band and the 8–70 Hz
 vibration band. At the strongest input frequency in each band it reports
 phase only when at least three windows provide coherent evidence. A

@@ -16,6 +16,9 @@ filter span contains 13,420 acquisition samples, of which 211 have no
 filter pair. This difference measures the samples that the control task
 did not record. It includes any skips in the latest-sample handoff or
 invalid measurement periods, so it cannot be treated as USB loss.
+The measured timestamps yield 33 two-second windows that satisfy the
+95% coverage and 12.5 ms gap limits for analysis. These windows were
+counted from timing alone because the run had no active filtering.
 The notch was bypassed while disarmed, and all input and output vectors
 were identical. Phase and vibration attenuation still require loaded data.
 

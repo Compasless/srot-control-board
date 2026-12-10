@@ -190,27 +190,33 @@ def analyze_filter(blob):
     if np.any(bypass["axes"][:, :3] != bypass["axes"][:, 3:]):
         raise ValueError("Bypassed filter records must have identical input and output")
 
-    # Two-second windows resolve slow body motion as well as propulsive harmonics.
-    # Resample paired measurements together, and exclude any window that contains
-    # a recording gap, a stale gyro interval, a mode change or an unfiltered edge.
+    # Evaluate the transform at the observed gyro timestamps. A missing control
+    # sample is left out of both signals, avoiding interpolation across the notch.
     window_us = 2 * WINDOW_US
-    grid_offset = np.arange(2 * RATE) * (WINDOW_US // RATE)
-    window = np.hanning(len(grid_offset))
-    frequency = np.fft.rfftfreq(len(window), 1 / RATE)
+    minimum_samples = 380  # 95% of the nominal 400 samples per window.
+    maximum_gap_us = 12_500  # One normal 5 ms slot may be missed, with timing margin.
+    frequency = np.arange(1, 70.5, 0.5)
     power = np.zeros((len(frequency), 6))
     cross = np.zeros((len(frequency), 3), complex)
     used_windows = 0
     for start in range(int(stamps[0]), int(stamps[-1]) - window_us + 1, window_us):
-        grid = start + grid_offset
-        first = np.searchsorted(stamps, start, side="right") - 1
-        last = np.searchsorted(stamps, grid[-1], side="left") + 1
+        first = np.searchsorted(stamps, start)
+        last = np.searchsorted(stamps, start + window_us)
         span = pairs[first:last]
-        if (np.any(span["valid"] == 0) or np.any(span["drive"] != span["drive"][0])
-                or np.any(gaps[first:last-1] > MAX_SAMPLE_GAP_US) or np.any(seq[first:last-1] != 1)):
+        if (len(span) < minimum_samples
+                or stamps[first] - start > maximum_gap_us
+                or start + window_us - stamps[last-1] > maximum_gap_us
+                or np.any(gaps[first:last-1] > maximum_gap_us)
+                or np.any(seq[first:last-1] != 1)
+                or np.any(span["valid"] == 0)
+                or np.any(span["drive"] != span["drive"][0])):
             continue
-        rates = np.stack([np.interp(grid, stamps[first:last], channel)
-                          for channel in span["axes"].T], axis=1)
-        spectrum = np.fft.rfft((rates - rates.mean(axis=0)) * window[:, None], axis=0)
+        time = (stamps[first:last] - start) / WINDOW_US
+        # Weight by the span represented by each observation on the uneven grid.
+        taper = (0.5 - 0.5 * np.cos(np.pi * time)) * np.gradient(time)
+        centered = span["axes"] - np.average(span["axes"], axis=0, weights=taper)
+        basis = np.exp(-2j * np.pi * frequency[:, None] * time)
+        spectrum = basis @ (centered * taper[:, None] / taper.sum())
         power += np.abs(spectrum)**2
         cross += spectrum[:, 3:] * spectrum[:, :3].conj()
         used_windows += 1
