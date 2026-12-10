@@ -124,7 +124,7 @@ Add `-DSROT_ICM_OUTPUT_ISOLATED` for controller bench validation. The
 firmware refuses arming, asserts Pico e-stop, and sends disabled outputs
 with zero commands. It also skips saving BNO085 calibration. CI builds
 `esp32-icm-control-check` with this gate, illustrative zero mounting angles,
-the notch code, and `SROT_ICM_VIBRATION_LOG`. Bench checks of the installed mount need the
+a four-section notch bank, and `SROT_ICM_VIBRATION_LOG`. Bench checks of the installed mount need the
 measured angles.
 
 With `SROT_ICM_VIBRATION_LOG`, the SD task writes a matching `icmNNN.bin`

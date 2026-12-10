@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include "control/rotation.h"
 #include "thruster_link_proto.h"
@@ -12,7 +13,7 @@ inline float motorHarmonicHz(const tl_rpm_sample_t& sample, uint64_t receivedUs,
     if (!receivedUs || nowUs < receivedUs || nowUs-receivedUs >= maxAgeUs ||
         sample.age_us >= maxAgeUs || transitUs >= maxAgeUs ||
         nowUs-receivedUs+sample.age_us+transitUs >= maxAgeUs ||
-        (sample.flags & (TL_ST_RPM_VALID | TL_ST_REVERSING)) != TL_ST_RPM_VALID) return 0;
+        (sample.flags & (TL_ST_RPM_VALID | TL_ST_REVERSING | TL_ST_STARTING)) != TL_ST_RPM_VALID) return 0;
     return sample.magnitude*float(order)/60.f;
 }
 
@@ -20,7 +21,12 @@ inline float motorHarmonicHz(const tl_rpm_sample_t& sample, uint64_t receivedUs,
 // RPM fades back to the original signal.
 class RpmNotch {
 public:
-    rotation::Vector update(rotation::Vector sample, uint32_t stamp, float hz) {
+    static constexpr float minHz = 8.f;
+    static constexpr float maxHz = 70.f;
+
+    static bool inBand(float hz) { return std::isfinite(hz) && hz >= minHz && hz <= maxHz; }
+
+    rotation::Vector update(rotation::Vector sample, uint32_t stamp, float hz, float damping = 1.f/3) {
         if (stamp && stamp == stamp_) return output_;
         const uint32_t interval = stamp-stamp_;
         const bool continuous = stamp && stamp_ && interval >= 4000 && interval <= 6000;
@@ -29,8 +35,7 @@ public:
             frequency_ = blend_ = 0;
             return output_ = sample;
         }
-        const bool usable = std::isfinite(hz) && hz >= 8 && hz <= 70;
-        constexpr float damping = 1.f/3; // Q=3
+        const bool usable = inBand(hz);
         const float dt = interval*1e-6f;
         if (usable && !frequency_) {
             frequency_ = hz;
@@ -63,5 +68,63 @@ private:
     uint32_t stamp_ = 0;
     float frequency_ = 0, blend_ = 0;
     rotation::Vector bandState_, lowState_, previousSample_, output_;
+};
+
+struct NotchSource {
+    unsigned motor; // 1-based output channel
+    unsigned order;
+};
+
+template<size_t N>
+constexpr bool uniqueNotchSource(const NotchSource (&sources)[N], size_t index, size_t prior = 0) {
+    return prior == index ||
+           ((sources[index].motor != sources[prior].motor ||
+             sources[index].order != sources[prior].order) &&
+            uniqueNotchSource(sources, index, prior + 1));
+}
+
+template<size_t N>
+constexpr bool validNotchSources(const NotchSource (&sources)[N], size_t i = 0) {
+    return N >= 1 && N <= 4 &&
+           (i == N || (sources[i].motor >= 1 && sources[i].motor <= TL_NUM_THRUSTERS &&
+                       sources[i].order >= 1 && sources[i].order <= 5 &&
+                       uniqueNotchSource(sources, i) && validNotchSources(sources, i + 1)));
+}
+
+// Fixed source order keeps each section's state with its motor and harmonic.
+// Nearby centres fade to one section so a shared line doesn't pile up phase lag.
+template<size_t N>
+class RpmNotchBank {
+public:
+    rotation::Vector update(rotation::Vector sample, uint32_t stamp, const float (&hz)[N]) {
+        if (stamp && stamp == stamp_) return output_;
+        stamp_ = stamp;
+        constexpr float damping = N == 1 ? 1.f/3 : .2f; // Q=3 single, Q=5 in a bank
+        float selected[N]{};
+        for (size_t i = 0; i < N; ++i) {
+            const bool usable = RpmNotch::inBand(hz[i]);
+            if (usable) {
+                selected[i] = hz[i];
+                for (size_t j = 0; j < i; ++j) {
+                    if (!selected[j]) continue;
+                    const float separation = std::fabs(selected[j] - hz[i]);
+                    const float overlap = damping*.5f*std::fmin(selected[j], hz[i]);
+                    // A little hysteresis avoids repeated enable/disable at the boundary.
+                    if (separation <= overlap*(merged_[i] ? 1.35f : 1.f)) {
+                        selected[i] = 0;
+                        break;
+                    }
+                }
+            }
+            merged_[i] = usable && !selected[i];
+            sample = stages_[i].update(sample, stamp, selected[i], damping);
+        }
+        return output_ = sample;
+    }
+private:
+    RpmNotch stages_[N]{};
+    bool merged_[N]{};
+    uint32_t stamp_ = 0;
+    rotation::Vector output_;
 };
 } // namespace attitude

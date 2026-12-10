@@ -170,18 +170,25 @@ with measured and commanded rates at or below 0.1 rad/s. PATTERN heading
 and level holds after the turn use the quaternion attitude path.
 
 Once a loaded spectrum correlates with particular ESC evidence, the local
-control build can specify `SROT_ICM_NOTCH_MOTOR` (1–8) and
-`SROT_ICM_NOTCH_ORDER` (1–5). The centre frequency is order × mechanical RPM
-÷ 60. The optional filter uses RPM magnitude from an active, driven ESC.
-It rejects reversing or faulted motors and evidence 50 ms old, including
-sample age on the Pico, serial transit, and time since receipt. A
-trapezoidal notch uses the measured gyro interval to place the centre
-within 8–70 Hz. The centre slews, and filtering fades out when RPM
-expires or the centre falls behind the requested frequency. Gyro gaps,
-disarming, and Pico evidence resets clear filter state. Filtered rates
-feed the shared rate PIDs. Attitude propagation, the safety monitor,
-manoeuvre tracking, and autotune use the original rates.
-The notch is disabled unless both selections are explicitly provided.
+control build can specify up to four distinct motor and harmonic pairs
+with `SROT_ICM_NOTCH_SOURCES`. For example, PlatformIO accepts
+`-D SROT_ICM_NOTCH_SOURCES={5,2},{6,1}`. Motor numbers are 1–8 and harmonic
+orders are 1–5. The single-source `SROT_ICM_NOTCH_MOTOR` and
+`SROT_ICM_NOTCH_ORDER` flags are also supported. A build with neither
+selection runs without RPM filtering.
+
+Each requested centre is order × mechanical RPM ÷ 60. The filter accepts
+RPM from active, driven ESCs and rejects startup, reversal, faults and
+evidence 50 ms old. The age includes time on the Pico, serial transit and
+time since receipt. Each trapezoidal notch uses the measured gyro interval
+and has a slewed centre within 8–70 Hz. The single-source Q is 3. A bank
+uses narrower Q=5 sections to limit added phase lag. Nearby requests
+share the first section in build-list order, with hysteresis at the
+overlap boundary. A section fades out when its RPM expires or its centre
+falls behind the requested frequency. Gyro gaps, disarming and Pico
+evidence resets clear filter state. Filtered rates feed the shared rate
+PIDs. Attitude propagation, the safety monitor, manoeuvre tracking and
+autotune use the original rates.
 Pico converts electrical speed to mechanical RPM using seven pole pairs.
 Confirm this matches the installed motor before correlating gyro frequencies.
 
@@ -190,8 +197,9 @@ Use `SROT_ICM_VIBRATION_LOG` and analyze the SD capture with
 looks for peaks in 1-second windows where exactly one motor was driven,
 RPM stayed fresh, and the gyro record was continuous. A candidate must
 track the predicted frequency across several speed plateaus. The report
-also shows gaps and missing records. Confirm the candidate under normal
-combined thrust before selecting build flags.
+also shows gaps and missing records. Confirm each candidate under normal
+combined thrust and check phase lag near the control bandwidth before
+selecting the build flags.
 
 ### Standard profile
 

@@ -14,7 +14,7 @@
 #ifdef SROT_ICM_CONTROL
 #include "control/inertial_attitude.h"
 #endif
-#ifdef SROT_ICM_NOTCH_MOTOR
+#ifdef SROT_ICM_NOTCH_SOURCES
 #include "control/rpm_notch.h"
 #endif
 #include "control/depth_control.h"
@@ -30,8 +30,15 @@
 #include "comms/params.h"
 #include "comms/mav_commands.h"
 #include "comms/mav_stream.h"   // queueStatusText: Core-1-safe disarm/failsafe notices
-#ifdef SROT_DISTANCE_CONTROL
+#if defined(SROT_DISTANCE_CONTROL) || defined(SROT_ICM_NOTCH_SOURCES)
 #include <esp_timer.h>
+#endif
+
+#ifdef SROT_ICM_NOTCH_SOURCES
+static constexpr attitude::NotchSource kNotchSources[]{SROT_ICM_NOTCH_SOURCES};
+static_assert(attitude::validNotchSources(kNotchSources),
+              "Configure up to four distinct {motor, harmonic} notch sources");
+static constexpr size_t kNotchCount = sizeof(kNotchSources)/sizeof(*kNotchSources);
 #endif
 
 // The translation demand actually handed to the mixer this tick, in the same
@@ -88,11 +95,11 @@ struct LoopIn {
     int16_t    rpm[NUM_THRUSTERS];
     uint32_t   rpm_stamp_ms[NUM_THRUSTERS];
     bool       pico_recovery_pending;
-#ifdef SROT_ICM_NOTCH_MOTOR
+#ifdef SROT_ICM_NOTCH_SOURCES
     uint64_t rpm_receipt_us;
     uint32_t rpm_output_stamp_ms;
     uint16_t rpm_evidence_epoch;
-    tl_rpm_sample_t notch_rpm;
+    tl_rpm_sample_t notch_rpm[kNotchCount];
 #endif
     uint32_t   pico_recovery_seq;
     // AUTO-mode move command (from Task_MAVLink)
@@ -217,22 +224,23 @@ static void readInputs(LoopIn& in) {
             in.test_throttle = g_state.thrusters.test_throttle;
             in.test_expire   = g_state.thrusters.test_expire_ms;
             in.pico_recovery_pending = g_state.thrusters.pico_recovery_pending;
-#ifdef SROT_ICM_NOTCH_MOTOR
-            constexpr unsigned notchMotor = SROT_ICM_NOTCH_MOTOR-1;
-            constexpr uint8_t motorBit = 1u << notchMotor;
+#ifdef SROT_ICM_NOTCH_SOURCES
             const auto& thrusters = g_state.thrusters;
-            const int16_t duty = thrusters.throttle[notchMotor];
-            const bool usableMotor = (mixer::activeOutputMask() & motorBit) &&
-                (thrusters.esc_present & motorBit) && !(thrusters.esc_fault & motorBit) &&
-                !(thrusters.esc_status[notchMotor] & TL_ST_STARTING) &&
-                duty >= DSHOT_THROTTLE_MIN && duty <= DSHOT_THROTTLE_MAX &&
-                duty != mixer::dutyToDshot(0.0f);
-            in.rpm_receipt_us = usableMotor && thrusters.link_ok && thrusters.armed &&
+            const uint8_t eligible = mixer::activeOutputMask() & thrusters.esc_present & ~thrusters.esc_fault;
+            const int16_t neutral = mixer::dutyToDshot(0.0f);
+            in.rpm_receipt_us = thrusters.link_ok && thrusters.armed && !thrusters.kill_inhibit &&
                 thrusters.output_valid && !thrusters.test_override &&
                 !thrusters.pico_recovery_pending ? thrusters.rpm_evidence_stamp_us : 0;
             in.rpm_output_stamp_ms = thrusters.output_stamp_ms;
             in.rpm_evidence_epoch = thrusters.rpm_evidence_epoch;
-            in.notch_rpm = thrusters.rpm_evidence.sample[notchMotor];
+            for (size_t i = 0; i < kNotchCount; ++i) {
+                const unsigned motor = kNotchSources[i].motor - 1;
+                const int16_t duty = thrusters.throttle[motor];
+                const bool usable = (eligible & (1u << motor)) &&
+                    !(thrusters.esc_status[motor] & (TL_ST_STARTING | TL_ST_REVERSING)) &&
+                    duty >= DSHOT_THROTTLE_MIN && duty <= DSHOT_THROTTLE_MAX && duty != neutral;
+                in.notch_rpm[i] = usable ? thrusters.rpm_evidence.sample[motor] : tl_rpm_sample_t{};
+            }
 #endif
             in.pico_recovery_seq = g_state.thrusters.pico_recovery_seq;
             for (int i = 0; i < NUM_THRUSTERS; ++i) {
@@ -424,8 +432,8 @@ void Task_ControlLoop(void* pv) {
 #ifdef SROT_ICM_CONTROL
         in.imu_ok = in.imu_ok && in.control_gyro_stamp_us &&
                     micros()-in.control_gyro_stamp_us < inertial::Attitude::gyroMaxAgeUs;
-#ifdef SROT_ICM_NOTCH_MOTOR
-        static attitude::RpmNotch notch;
+#ifdef SROT_ICM_NOTCH_SOURCES
+        static attitude::RpmNotchBank<kNotchCount> notch;
         static uint16_t previousEpoch = 0;
         const bool filterRates = in.armed && in.imu_ok && in.mode != FlightMode::AUTOTUNE &&
                                  (!in.autotune || in.mode == FlightMode::SURFACE);
@@ -437,9 +445,14 @@ void Task_ControlLoop(void* pv) {
             (sizeof(tl_rpm_evidence_t)*10000000u + PICO_LINK_BAUD-1)/PICO_LINK_BAUD;
         const bool demandFresh = in.rpm_output_stamp_ms &&
                                  millis()-in.rpm_output_stamp_ms < CTRL_OUTPUT_MAX_AGE_MS;
-        const float hz = demandFresh && filterRates ?
-            attitude::motorHarmonicHz(in.notch_rpm, in.rpm_receipt_us, esp_timer_get_time(),
-                                      SROT_ICM_NOTCH_ORDER, frameTransitUs) : 0;
+        float hz[kNotchCount]{};
+        if (demandFresh && filterRates && in.rpm_receipt_us) {
+            const uint64_t nowUs = esp_timer_get_time();
+            for (size_t i = 0; i < kNotchCount; ++i) {
+                hz[i] = attitude::motorHarmonicHz(in.notch_rpm[i], in.rpm_receipt_us, nowUs,
+                                                 kNotchSources[i].order, frameTransitUs);
+            }
+        }
         const auto rates = notch.update({in.gx,in.gy,in.gz},
                                        in.imu_ok ? in.control_gyro_stamp_us : 0, hz);
         attitude::setMeasurement(in.attitude, in.imu_ok ? in.control_gyro_stamp_us : 0,

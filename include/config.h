@@ -249,6 +249,13 @@
     SROT_ICM_NOTCH_MOTOR < 1 || SROT_ICM_NOTCH_MOTOR > 8 || SROT_ICM_NOTCH_ORDER < 1 || SROT_ICM_NOTCH_ORDER > 5
 #error "The qualified ICM notch needs control, motor 1-8 and harmonic order 1-5"
 #endif
+#if defined(SROT_ICM_NOTCH_SOURCES)
+#error "Select either the single ICM notch or an ICM notch source list"
+#endif
+#define SROT_ICM_NOTCH_SOURCES {SROT_ICM_NOTCH_MOTOR,SROT_ICM_NOTCH_ORDER}
+#endif
+#if defined(SROT_ICM_NOTCH_SOURCES) && !defined(SROT_ICM_CONTROL)
+#error "ICM notch sources need ICM control"
 #endif
 
 // ESP32 <-> Pico 2 link (UART2; pins are freed former-DShot GPIOs, non-strapping).

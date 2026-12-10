@@ -150,6 +150,67 @@ int main() {
     assert(attitude::motorHarmonicHz(motor,receipt,receipt,2,930) == 0);
     motor.flags = TL_ST_DIR_TRACKED;
     assert(attitude::motorHarmonicHz(motor,receipt,receipt,2,930) == 0);
+    motor.flags = TL_ST_RPM_VALID | TL_ST_STARTING;
+    assert(attitude::motorHarmonicHz(motor,receipt,receipt,2,930) == 0);
+
+    constexpr attitude::NotchSource sourceList[]{{5,2}, {6,1}, {5,1}, {7,2}};
+    constexpr attitude::NotchSource duplicates[]{{5,2}, {5,2}};
+    constexpr attitude::NotchSource outOfRange[]{{9,1}};
+    static_assert(attitude::validNotchSources(sourceList));
+    static_assert(!attitude::validNotchSources(duplicates));
+    static_assert(!attitude::validNotchSources(outOfRange));
+    attitude::RpmNotchBank<4> bank;
+    attitude::RpmNotchBank<2> overlapping;
+    attitude::RpmNotch oneSection;
+    float centres[] = {26, 44, 61, 17};
+    float closeCentres[] = {44, 45};
+    float bankError = 0;
+    for (unsigned i = 1; i <= 1000; ++i) {
+        const uint32_t sampleStamp = i*5000;
+        const float phase = 6.2831853f*i/200;
+        const float manoeuvre = .2f*std::sin(2*phase);
+        const Vector sample{manoeuvre + .5f*std::sin(26*phase) + std::sin(44*phase) +
+                            .7f*std::sin(61*phase) + .4f*std::sin(17*phase), .3f, 0};
+        const auto filtered = bank.update(sample, sampleStamp, centres);
+        assert(bank.update({}, sampleStamp, centres).x == filtered.x);
+        assert(std::fabs(filtered.y-.3f) < .001f);
+        if (i > 200) bankError += (filtered.x-manoeuvre)*(filtered.x-manoeuvre);
+        // Closely spaced RPM sources share the first section.
+        const auto shared = overlapping.update(sample, sampleStamp, closeCentres);
+        const auto single = oneSection.update(sample, sampleStamp, 44, .2f);
+        assert(std::fabs(shared.x-single.x) < 1e-6f);
+    }
+    assert(std::sqrt(bankError/800) < .012f);
+
+    centres[0] = 0; // RPM expires on one ESC while the other two are still driven.
+    float retained = 0, remaining = 0;
+    for (unsigned i = 1001; i <= 1400; ++i) {
+        const float phase = 6.2831853f*i/200;
+        const auto filtered = bank.update({std::sin(44*phase)+std::sin(61*phase),
+                                           std::sin(26*phase), 0}, i*5000, centres);
+        if (i > 1200) {
+            retained += filtered.y*std::sin(26*phase);
+            remaining += filtered.x*filtered.x;
+        }
+    }
+    assert(retained > 95 && std::sqrt(remaining/200) < .006f);
+    assert(bank.update({.7f,0,0}, 1404*5000, centres).x == .7f);
+
+    // Bound the phase and amplitude through four low, distinct notches.
+    attitude::RpmNotchBank<4> lowBank;
+    const float lowCentres[]{8, 10, 12, 15};
+    float inPhase = 0, quadrature = 0;
+    for (unsigned i = 1; i <= 1000; ++i) {
+        const float phase = 6.2831853f*2*i/200;
+        const float sine = std::sin(phase);
+        const float filtered = lowBank.update({sine,0,0}, i*5000, lowCentres).x;
+        if (i > 200) {
+            inPhase += filtered*sine;
+            quadrature += filtered*std::cos(phase);
+        }
+    }
+    assert(std::hypot(inPhase, quadrature)/400 > .99f);
+    assert(std::fabs(std::atan2(quadrature, inPhase)) < .17f);
 
     g_params.ang_rll_p = g_params.ang_pit_p = g_params.ang_yaw_p = 4;
     g_params.rat_rll_p = g_params.rat_pit_p = g_params.rat_yaw_p = 1;
