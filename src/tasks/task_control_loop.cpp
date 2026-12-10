@@ -516,7 +516,11 @@ void Task_ControlLoop(void* pv) {
 #endif
             }
 #endif
-            if (continuousRates) earlier[earlierCount++] = {replayed, edge.stamp_us};
+            if (continuousRates) {
+                auto& sample = earlier[earlierCount++];
+                sample.rates = replayed;
+                sample.stamp_us = edge.stamp_us;
+            }
 #ifdef SROT_ICM_VIBRATION_LOG
             sd_log::queueIcmFilter(edge.stamp_us, edge.rates, replayed,
                                    static_cast<uint8_t>(in.mode), in.armed, filterStatus);
