@@ -19,6 +19,8 @@ and verified after each output-inhibited run.
 | Software-driven open-drain I2C0 on the installed pins | 197.56 | 37.28 ms | 0 |
 | 100 kHz BNO transactions, 400 kHz ICM and Bar30 transactions | 183.91 | 764.26 ms | 9 |
 | 400 kHz, reset only after data-ready stops and status read succeeds | 189.90 | 622.70 ms | 0 |
+| 400 kHz, clock-aware bus clear and retry on the next ICM edge | 198.23 | 239.09 ms | 0 |
+| Same bus clear, plus ready-gated BNO HAL and line tracing | 195.40 | 393.55 ms | 0 |
 
 The BNO-paused run qualifies raw acquisition only. The software-driven bus
 produced no usable BNO telemetry, and its peak ICM sample gap still exceeded
@@ -26,9 +28,18 @@ the limit. Packet dispatch is corrected in normal firmware. The transport
 variants were temporary bench builds. In the reset-guard capture, seven
 stall probes timed out while both SDA and SCL read low. The controller
 continued to record data-ready edges. The pin readings establish the bus
-state at the probe and leave the source of the low levels unconfirmed.
-Combined qualification still requires
-fresh ICM samples and an accepted BNO tilt reference through the same run.
+state at the probe. In the later line-tracing run, the ESP32 disconnected
+its I2C peripheral from the pads and released both open-drain outputs before
+checking the lines. Both inputs still read low after a 450 microsecond wait
+in 424 of the first 508 clear attempts. Attempts can repeat during the same
+outage. This leaves the source of the low levels unconfirmed. A passive
+capture of SCL, SDA and BNO H_INTN through a stall can identify the transaction
+that starts it, using the installed wiring.
+
+The best timed bus-clear trial still exceeded the 20 ms limit. Combined
+qualification requires fresh ICM samples and an accepted BNO tilt reference
+through the same run. The temporary image used a placeholder ICM mount
+rotation. For production, measure the mount before closed-loop qualification.
 
 ## 2026-12-10 — BNO085 reconnect panic
 
