@@ -26,7 +26,7 @@ cases = {
                   'control/stunt.cpp', 'control/pattern.cpp', 'control/movement.cpp'],
     'icm_output_isolated': [],
     'icm_driver': [],
-    'icm_worker': [],
+    'icm_worker': ['control/icm_control_sample.cpp'],
     'i2c_boot_recovery': [],
     'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
@@ -285,9 +285,15 @@ for name, modules in cases.items():
             source=(root/'src/tasks/task_icm_read.cpp').read_text()
             start=source.index('        const uint32_t estimateNow = micros();')
             (Path(d)/'icm_worker_health.inc').write_text(source[start:source.index('        const bool holdover',start)])
+            start=source.index('        controlSample.stamp_us = ')
+            (Path(d)/'icm_control_sample.inc').write_text(source[start:source.index('\n#else',start)])
             start=source.index('                const uint32_t nowUs = micros();')
             end=source.index('            }\n        }\n        const TickType_t now',start)
             (Path(d)/'icm_worker_publish.inc').write_text(source[start:end])
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('        const rotation::Vector rawRates')
+            end=source.index('\n#endif\n        const int kill_state', start)
+            (Path(d)/'icm_rate_history.inc').write_text(source[start:end])
         if name in ('calibration_reports', 'calibration_reports_mongla7'):
             commands=(root/'src/comms/mav_commands.cpp').read_text()
             base=commands.index('static uint8_t disarmedGate(')

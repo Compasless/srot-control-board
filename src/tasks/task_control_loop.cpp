@@ -12,6 +12,7 @@
 #include "control/arming.h"
 #include "control/attitude_control.h"
 #ifdef SROT_ICM_CONTROL
+#include "control/icm_control_sample.h"
 #include "control/inertial_attitude.h"
 #endif
 #if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
@@ -172,8 +173,19 @@ static void readInputs(LoopIn& in) {
         StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(2));
         if (lk.ok()) {
             const SensorState& s = g_state.sensors;
+#ifndef SROT_ICM_CONTROL
             in.roll = s.roll; in.pitch = s.pitch; in.yaw = s.yaw;
             in.gx = s.gyro.x; in.gy = s.gyro.y; in.gz = s.gyro.z;
+            in.imu_ok = s.imuFresh(millis());
+            in.imu_attitude_stamp_ms = s.imu_attitude_stamp_ms;
+            in.imu_gyro_stamp_ms = s.imu_gyro_stamp_ms;
+            in.imu_ever_valid = s.imu_ever_valid;
+#ifdef SROT_FUSED_DISTANCE
+            in.imu_linear_stamp_ms = s.imu_linear_stamp_ms;
+            in.imu_generation = s.imu_generation;
+            in.linear_accel = s.lin_accel;
+#endif
+#endif
             in.depth = s.depth_m;
             in.kill = s.kill_switch;
             in.kill_valid = s.aux_valid;
@@ -186,24 +198,13 @@ static void readInputs(LoopIn& in) {
             in.depth_ok = s.baro_valid && (s.baro_stamp_ms != 0) &&
                           isfinite(s.depth_m) && (millis() - s.baro_stamp_ms < DEPTH_STALE_MS);
             in.depth_stamp_ms = s.baro_stamp_ms;
-            in.imu_ok   = s.imuFresh(millis());
-            in.imu_attitude_stamp_ms = s.imu_attitude_stamp_ms;
-            in.imu_gyro_stamp_ms = s.imu_gyro_stamp_ms;
 #ifdef SROT_ICM_CONTROL
-            in.attitude = {s.quat_w, {s.quat_x,s.quat_y,s.quat_z}};
-            in.control_gyro_stamp_us = s.control_gyro_stamp_us;
             in.bno_angles = s.bno_angles;
             in.bno_gyro = s.bno_gyro;
             in.bno_attitude_stamp_ms = s.bno_attitude_stamp_ms;
             in.bno_gyro_stamp_ms = s.bno_gyro_stamp_ms;
             in.bno_valid = s.bno_valid;
 #endif
-#ifdef SROT_FUSED_DISTANCE
-            in.imu_linear_stamp_ms = s.imu_linear_stamp_ms;
-            in.imu_generation = s.imu_generation;
-            in.linear_accel = s.lin_accel;
-#endif
-            in.imu_ever_valid = s.imu_ever_valid;
             in.grav_x = s.gravity.x; in.grav_y = s.gravity.y; in.grav_z = s.gravity.z;
             in.mx = s.mag.x; in.my = s.mag.y; in.mz = s.mag.z;
             in.gravity_stamp_ms = s.imu_gravity_stamp_ms;
@@ -430,6 +431,23 @@ void Task_ControlLoop(void* pv) {
 
     for (;;) {
         readInputs(in);
+#ifdef SROT_ICM_CONTROL
+        // Take the latest coherent estimate after the slower state snapshots.
+        const auto icm = icm_control_sample::take();
+        const auto& imu = icm.sample;
+        in.attitude = imu.attitude;
+        in.roll = imu.angles.x; in.pitch = imu.angles.y; in.yaw = imu.angles.z;
+        in.gx = imu.rates.x; in.gy = imu.rates.y; in.gz = imu.rates.z;
+        in.control_gyro_stamp_us = imu.stamp_us;
+        in.imu_attitude_stamp_ms = in.imu_gyro_stamp_ms = imu.stamp_ms;
+        in.imu_ok = imu.stamp_us != 0;
+        in.imu_ever_valid = imu.ever_valid;
+#ifdef SROT_FUSED_DISTANCE
+        in.imu_linear_stamp_ms = imu.holdover ? 0 : imu.stamp_ms;
+        in.imu_generation = imu.generation;
+        in.linear_accel = {imu.linear.x, imu.linear.y, imu.linear.z};
+#endif
+#endif
         in.imu_ok = in.imu_ok && in.imu_attitude_stamp_ms && in.imu_gyro_stamp_ms &&
             millis() - in.imu_attitude_stamp_ms < IMU_STALE_MS &&
             millis() - in.imu_gyro_stamp_ms < IMU_STALE_MS;
@@ -445,10 +463,17 @@ void Task_ControlLoop(void* pv) {
         static uint16_t previousEpoch = 0;
         filterRates = in.armed && in.imu_ok && in.mode != FlightMode::AUTOTUNE &&
                                  (!in.autotune || in.mode == FlightMode::SURFACE);
-        if (!filterRates || in.rpm_evidence_epoch != previousEpoch) {
+        static uint32_t previousGeneration = 0;
+        static bool filterWasEnabled = false;
+        const bool sameSource = in.rpm_evidence_epoch == previousEpoch &&
+                                imu.generation == previousGeneration;
+        const bool replayRates = filterRates && filterWasEnabled && sameSource;
+        if (!filterRates || !sameSource) {
             notch = {};
         }
+        filterWasEnabled = filterRates;
         previousEpoch = in.rpm_evidence_epoch;
+        previousGeneration = imu.generation;
         constexpr uint32_t frameTransitUs =
             (sizeof(tl_rpm_evidence_t)*10000000u + PICO_LINK_BAUD-1)/PICO_LINK_BAUD;
         const bool demandFresh = in.rpm_output_stamp_ms &&
@@ -461,6 +486,29 @@ void Task_ControlLoop(void* pv) {
                                                  kNotchSources[i].order, frameTransitUs);
             }
         }
+#elif defined(SROT_ICM_VIBRATION_LOG)
+        constexpr bool replayRates = false;
+#endif
+#if defined(SROT_ICM_NOTCH_SOURCES) || defined(SROT_ICM_VIBRATION_LOG)
+        // A late control tick can see several gyro edges. Advance the notch
+        // through fresh earlier rates, then run the controller once on the
+        // newest attitude and rate below. An estimator or RPM restart and
+        // a filter-enable transition all stop replay.
+        const uint32_t nowUs = micros();
+        for (unsigned i = 0; gyroStamp && i < icm.count; ++i) {
+            const auto& edge = icm.history[i];
+            if (edge.stamp_us == gyroStamp ||
+                nowUs-edge.stamp_us >= inertial::Attitude::gyroMaxAgeUs) continue;
+#ifdef SROT_ICM_NOTCH_SOURCES
+            if (replayRates) rates = notch.update(edge.rates, edge.stamp_us, hz);
+#endif
+#ifdef SROT_ICM_VIBRATION_LOG
+            sd_log::queueIcmFilter(edge.stamp_us, edge.rates, replayRates ? rates : edge.rates,
+                                   static_cast<uint8_t>(in.mode), in.armed, replayRates);
+#endif
+        }
+#endif
+#ifdef SROT_ICM_NOTCH_SOURCES
         rates = notch.update(rawRates, gyroStamp, hz);
 #endif
         attitude::setMeasurement(in.attitude, gyroStamp, filterRates ? &rates : nullptr);

@@ -224,7 +224,11 @@ falls behind the requested frequency. A section uses gyro intervals from
 1.5 to 12 ms and restarts if its centre reaches 94% of the current
 interval's Nyquist frequency. This lets lower harmonics remain active
 through a short missed slot while a higher harmonic bypasses that edge.
-Longer gaps, disarming and Pico evidence resets clear the filter state. Filtered rates feed the shared rate
+Longer gaps, disarming, estimator resets and Pico evidence resets clear
+the filter state. The control task catches up the notch on up to four
+fresh gyro edges in sample order after a late tick. It uses the newest
+estimate for the rate PID and restarts notch history across an estimator
+or Pico reset and when enabling the filter. Filtered rates feed the shared rate
 PIDs. Attitude propagation, the safety monitor, manoeuvre tracking and
 autotune use the original rates.
 Pico converts electrical speed to mechanical RPM using seven pole pairs.

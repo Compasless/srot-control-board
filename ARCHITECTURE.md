@@ -171,8 +171,9 @@ excludes inactive, overridden, stale-sensor and unpublished output
 ticks. The flag represents the firmware's requested control path.
 Actual ESC response is separately observable in the RPM records.
 
-A filter record pairs the body rates entering and leaving the RPM notch at
-each fresh gyro edge consumed by the control task. Both vectors use the
+A filter record pairs the body rates entering and leaving the RPM notch
+at each fresh gyro edge taken from the ICM handoff. The log can include
+earlier samples used to advance the notch before the latest PID input. Both vectors use the
 same gyro timestamp. A flag identifies when the controller selects the
 notch path, which may pass the input through while RPM evidence is unusable.
 A separate sequence exposes capture drops. Disarmed records contain the
@@ -198,7 +199,17 @@ matched by host receipt time. The ICM can provide brief tilt holdover during
 quiet conditions when the BNO reference lapses. Arming and acceleration aiding
 require a recent independent tilt reference. The existing BNO calibration routines and SCALED_IMU2 retain
 their BNO measurements. The controller, ATTITUDE stream and fused DIST path
-consume the ICM estimate. See ALGORITHMS.md for freshness and rate shaping.
+consume the ICM estimate. The worker publishes a compact, coherent control
+snapshot before mirroring it into the general sensor state for telemetry.
+The handoff also retains the four most recent unread gyro samples, in
+order. The 500 Hz loop takes the snapshot after its other input reads.
+The notch can advance through earlier fresh gyro timestamps when several
+arrive between control ticks. The PID uses the newest estimate for its
+single update. Expiry, estimator resets, and unavailable RPM evidence
+still affect the corresponding control and filter freshness gates.
+The handoff can withdraw the estimate during a telemetry lock miss.
+Its short critical sections only transfer the bounded snapshot and rates.
+See ALGORITHMS.md for freshness and rate shaping.
 RPM speed control and RPM-based thrust-trim learning are inhibited in the
 ICM-control build. The optional gyro notch consumes RPM evidence exclusively
 as a frequency hint.

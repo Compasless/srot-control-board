@@ -8,6 +8,7 @@
 #ifdef SROT_ICM_CONTROL
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_stream.h"
+#include "control/icm_control_sample.h"
 #include "control/inertial_attitude.h"
 #include "control/mixer.h"
 #endif
@@ -28,6 +29,7 @@ void Task_IcmRead(void*) {
     static inertial::Attitude estimate;
     SensorState::IcmTiltReference bno;
     rotation::Vector angles;
+    icm_control_sample::Sample controlSample;
     float previousLevelRoll = 0, previousLevelPitch = 0, previousYawOffset = 0;
     bool reportedHoldover = false;
     bool previousFullyReady = false;
@@ -111,6 +113,19 @@ void Task_IcmRead(void*) {
             mav_stream::queueStatusText(MAV_SEVERITY_INFO, "BNO tilt reference restored");
         }
         reportedHoldover = holdover;
+
+        controlSample.stamp_us = estimateFresh ? estimate.stamp() : 0;
+        controlSample.stamp_ms = estimateFresh ? millis()-(estimateNow-estimate.stamp())/1000 : 0;
+        controlSample.generation = estimate.generation();
+        controlSample.holdover = holdover;
+        if (estimateFresh) {
+            controlSample.attitude = estimate.attitude();
+            controlSample.angles = angles;
+            controlSample.rates = estimate.rate();
+            controlSample.linear = estimate.linear();
+            controlSample.ever_valid = true;
+        }
+        icm_control_sample::publish(controlSample);
 #else
         (void)newSample;
 #endif
@@ -139,24 +154,25 @@ void Task_IcmRead(void*) {
                     if (age > s.icm_max_age_us) s.icm_max_age_us = age;
                 }
 #ifdef SROT_ICM_CONTROL
-                const bool usable = estimate.fresh(nowUs);
-                const uint32_t stamp = usable ? millis()-(nowUs-estimate.stamp())/1000 : 0;
+                const uint32_t stamp = controlSample.stamp_ms;
                 s.imu_stamp_ms = s.imu_attitude_stamp_ms = s.imu_gyro_stamp_ms = stamp;
-                s.icm_holdover = usable && !estimate.referenceFresh(nowUs);
+                s.icm_holdover = controlSample.holdover;
                 s.imu_linear_stamp_ms = s.icm_holdover ? 0 : stamp;
-                s.imu_generation = estimate.generation();
+                s.imu_generation = controlSample.generation;
                 s.icm_control_losses = controlLosses;
-                s.imu_valid = usable;
-                s.control_gyro_stamp_us = usable ? estimate.stamp() : 0;
-                if (usable) {
-                    const auto q = estimate.attitude();
-                    const auto rate = estimate.rate();
-                    const auto linear = estimate.linear();
+                s.imu_valid = controlSample.stamp_us != 0;
+                s.control_gyro_stamp_us = controlSample.stamp_us;
+                s.imu_ever_valid = controlSample.ever_valid;
+                if (s.imu_valid) {
+                    const auto& q = controlSample.attitude;
+                    const auto& rate = controlSample.rates;
+                    const auto& linear = controlSample.linear;
                     s.quat_w = q.w; s.quat_x = q.v.x; s.quat_y = q.v.y; s.quat_z = q.v.z;
-                    s.roll = angles.x; s.pitch = angles.y; s.yaw = angles.z;
+                    s.roll = controlSample.angles.x;
+                    s.pitch = controlSample.angles.y;
+                    s.yaw = controlSample.angles.z;
                     s.gyro = {rate.x, rate.y, rate.z};
                     s.lin_accel = {linear.x, linear.y, linear.z};
-                    s.imu_ever_valid = true;
                 }
 #endif
             }

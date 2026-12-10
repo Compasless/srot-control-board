@@ -1,5 +1,28 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Ordered ICM handoff to the control task
+
+A dedicated control snapshot allows the ICM worker to publish or withdraw
+the estimate while the general sensor-state mutex is busy. A latest-only
+snapshot still skipped 133 of 7,989 and 123 of 7,983 acquired gyro samples
+in the 20–60 s interval across two starts. The earlier shared-state build
+skipped 128 of 7,993 in the same interval.
+
+The handoff now retains the four most recent unread gyro edges. The notch
+uses valid earlier edges to advance its state and the PID uses the newest
+estimate once per control tick. The host regression exercises ordered
+replay, stale-edge rejection, invalidation, and restart isolation.
+
+A 75 s output-isolated capture with the existing shared bus wiring and
+provisional 180-degree pitch rotation had a filter record for all 13,664
+raw acquisitions in the valid filter span. In the same 20–60 s interval
+it matched all 7,961 acquired samples. USB sequences were continuous.
+The acquisition averaged 199.10 Hz in the final 53.5 s window, with 87
+missed data-ready edges before the handoff and zero I2C transfer errors.
+The longest accepted gyro interval was 10.947 ms, and the ICM estimate
+and BNO tilt reference stayed ready throughout the measurement window.
+The output-isolated run checked the handoff and filter bypass.
+
 ## 2026-12-10 — Paired RPM notch measurement
 
 An 80 s output-isolated SROTICM3 USB capture on the installed wiring used
