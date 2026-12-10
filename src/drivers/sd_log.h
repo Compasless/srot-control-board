@@ -64,7 +64,11 @@ void queueIcm(const icm42605::Sample& sample, uint32_t sequence);
 void queueIcmControl(IcmRecord& record);
 #endif
 IcmRecord rpmSnapshot(const ThrusterState& thrusters);
+#ifdef SROT_ICM_USB_LOG
+unsigned drainIcmUsb(IcmRecord* records, unsigned capacity);
+#else
 bool writeIcmBatch(const IcmRecord& rpm);
+#endif
 bool icmHealthy();
 } // namespace sd_log
 #endif

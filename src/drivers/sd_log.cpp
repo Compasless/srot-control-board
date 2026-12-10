@@ -25,8 +25,10 @@ static uint32_t s_since_flush = 0;
 static const char MAGIC[8] = { 'S', 'R', 'O', 'T', 'L', 'O', 'G', '1' };
 
 #ifdef SROT_ICM_VIBRATION_LOG
+#ifndef SROT_ICM_USB_LOG
 static File s_icm_file;
 static std::atomic<bool> s_icm_ready{false};
+#endif
 // One ring per producer so logging never makes either real-time task wait.
 template<uint32_t Capacity>
 class IcmQueue {
@@ -62,12 +64,12 @@ bool begin(SPIClass* spi) {
 
     // Find the next free log file name.
     char path[16];
-#ifdef SROT_ICM_VIBRATION_LOG
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
     char icm_path[16];
 #endif
     for (int i = 0; i < 1000; ++i) {
         snprintf(path, sizeof(path), "/log%03d.bin", i);
-#ifdef SROT_ICM_VIBRATION_LOG
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
         snprintf(icm_path, sizeof(icm_path), "/icm%03d.bin", i);
         if (!SD.exists(path) && !SD.exists(icm_path)) break;
         if (i == 999) return false;
@@ -82,7 +84,7 @@ bool begin(SPIClass* spi) {
     s_file.write((const uint8_t*)MAGIC, sizeof(MAGIC));
     s_file.write((const uint8_t*)&recsz, sizeof(recsz));
     s_file.flush();
-#ifdef SROT_ICM_VIBRATION_LOG
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
     s_icm_file = SD.open(icm_path, FILE_WRITE);
     if (s_icm_file) {
 #ifdef SROT_ICM_CONTROL
@@ -110,7 +112,7 @@ void logRecord(const Record& r) {
 
 void flush() {
     if (s_ok) s_file.flush();
-#ifdef SROT_ICM_VIBRATION_LOG
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
     if (icmHealthy()) s_icm_file.flush();
 #endif
 }
@@ -118,7 +120,13 @@ void flush() {
 bool healthy() { return s_ok; }
 
 #ifdef SROT_ICM_VIBRATION_LOG
-bool icmHealthy() { return s_icm_ready.load(std::memory_order_acquire); }
+bool icmHealthy() {
+#ifdef SROT_ICM_USB_LOG
+    return true;
+#else
+    return s_icm_ready.load(std::memory_order_acquire);
+#endif
+}
 
 void queueIcm(const icm42605::Sample& sample, uint32_t sequence) {
     if (!icmHealthy()) return;
@@ -173,6 +181,12 @@ IcmRecord rpmSnapshot(const ThrusterState& thr) {
     return record;
 }
 
+#ifdef SROT_ICM_USB_LOG
+unsigned drainIcmUsb(IcmRecord* records, unsigned capacity) {
+    const unsigned count = s_control.drain(records, capacity);
+    return count + s_imu.drain(records + count, capacity - count);
+}
+#else
 bool writeIcmBatch(const IcmRecord& rpm) {
     if (!icmHealthy()) return false;
     // Limit SD work per pass. The gyro drops logging records on a full ring and
@@ -204,6 +218,7 @@ bool writeIcmBatch(const IcmRecord& rpm) {
     }
     return true;
 }
+#endif
 #endif
 
 }  // namespace sd_log

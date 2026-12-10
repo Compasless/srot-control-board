@@ -1,5 +1,22 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Direct USB acquisition log on the shared IMU bus
+
+The output-isolated USB build captured 75 s with the same I2C wiring.
+It recorded 14,097 gyro samples at 200.49 Hz, controller records at
+95.47 Hz, and 1,478 RPM snapshots at 19.95 Hz. No gyro or control
+record sequences were missing. The longest accepted gyro interval was
+10.123 ms. The last 53.5 s at steady state had 12 missed data-ready
+edges, no on-wire ICM errors and no sensor restarts. The capture contained
+75 MAVLink heartbeats and 703 BNO diagnostic frames. One BNO library
+startup address-probe message appeared as plain text on the USB serial
+port. No drive or armed flags appeared in the log. This profile used
+illustrative mount angles and did not qualify the fused controller.
+
+The Bar30 reported health code 3 and sent no pressure frames. The saved
+shared-bus captures immediately below and their restored standard firmware
+captures also show code 3, which means uninitialised.
+
 ## 2026-12-10 — Navigation I2C transfer budgeting
 
 The shared-bus driver now reserves enough time to send the command before
@@ -32,8 +49,8 @@ either boot and no on-wire burst errors in either measurement window.
 | 1 | 78.5 s | 199.99 | 10.72 ms | 59 of 15758 |
 | 2 | 48.5 s | 199.92 | 10.39 ms | 39 of 9735 |
 
-Bar30 remained healthy and BNO diagnostic frames continued during both runs.
-These bench results cover stationary restart timing. Mount calibration,
+BNO diagnostic frames continued during both runs. These bench results
+cover stationary restart timing. Mount calibration,
 cold power cycles of the full sensor rail, and under-load control remain
 to be measured. The ESP32 was restored and verified after testing.
 

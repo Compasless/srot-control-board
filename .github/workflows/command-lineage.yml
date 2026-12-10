@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [esp32doit-devkit-v1, esp32-rmt, esp32-mongla7-fused-distance, esp32-icm-bench, esp32-icm-control-check, pico]
+        environment: [esp32doit-devkit-v1, esp32-rmt, esp32-mongla7-fused-distance, esp32-icm-bench, esp32-icm-control-check, esp32-icm-usb-check, pico]
     env:
       PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
       FIRMWARE_ENVIRONMENT: ${{ matrix.environment }}
@@ -72,6 +72,11 @@ jobs:
         run: |
           "$RUNNER_TEMP/pio-venv/bin/python" -m pip install --disable-pip-version-check numpy==2.4.4
           PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/pio-venv/bin/python" test/host/test_icm_vibration.py
+      - name: Verify SROTICM2 USB capture against MAVLink 2 frames
+        if: matrix.environment == 'esp32-icm-usb-check'
+        run: |
+          "$RUNNER_TEMP/pio-venv/bin/python" -m pip install --disable-pip-version-check pymavlink==2.4.49
+          PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/pio-venv/bin/python" test/host/test_icm_usb_capture.py
       - name: Verify linked drivers and backend
         run: |
           if [ "$FIRMWARE_ENVIRONMENT" = pico ]; then
@@ -92,6 +97,7 @@ jobs:
           required = {'pico': ('__pico_build_note', 'BidirDShotX1::'),
                       'esp32-icm-bench': ('thruster_link::send(', 'Task_IcmRead(void*)'),
                       'esp32-icm-control-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'sd_log::writeIcmBatch('),
+                      'esp32-icm-usb-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'sd_log::drainIcmUsb('),
                       'esp32-rmt': ('dshot_out::begin()', 'rmt_write_items')}.get(sys.argv[2], ('thruster_link::send(',))
           missing = [symbol for symbol in required if symbol not in symbols]
           if missing:

@@ -171,6 +171,19 @@ excludes inactive, overridden, stale-sensor and unpublished output
 ticks. The flag represents the firmware's requested control path.
 Actual ESC response is separately observable in the RPM records.
 
+The output-isolated `esp32-icm-usb-check` build streams the same SROTICM2
+records directly to a PC at 1 Mbaud, so commissioning can proceed without
+an SD card. It keeps the usual MAVLink telemetry and uses an opaque MAVLink
+2 TUNNEL payload with a `SROTICM2` signature and up to three records.
+The USB stream is excluded from the LoRa tap. The host capture is passive
+and needs exclusive access to the USB serial port. Use
+`python tools/icm_usb_capture.py COM9 capture.bin --seconds 60 --disarmed`
+with pyserial and pymavlink, then analyze `capture.bin` with
+`tools/icm_vibration.py`. The capture requires an ICM USB profile and the
+standard firmware still uses 115200 baud. The isolated profile refuses
+arming, so it can verify sample coverage and timestamps. Loaded RPM and
+rate-tracking validation requires a separate run on qualified control firmware.
+
 The ICM-control path uses stationary gyro bias calibration and ICM quaternion
 propagation. The BNO085 seeds attitude and contributes tilt corrections
 matched by host receipt time. The ICM can provide brief tilt holdover during

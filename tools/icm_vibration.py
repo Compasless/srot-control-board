@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyze vibration or controller rate tracking from a SROT ICM SD log."""
+"""Analyze vibration or controller rate tracking from a SROT ICM log."""
 
 import argparse
 import json
@@ -175,7 +175,7 @@ def analyze_tracking(blob):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("log", type=Path, help="icmNNN.bin from the SROT SD card")
+    parser.add_argument("log", type=Path, help="SROTICM1 or SROTICM2 capture file")
     parser.add_argument("--tracking", action="store_true",
                         help="report rate tracking and allocator limiting by mode")
     args = parser.parse_args()

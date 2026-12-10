@@ -227,7 +227,7 @@ autotune use the original rates.
 Pico converts electrical speed to mechanical RPM using seven pole pairs.
 Confirm this matches the installed motor before correlating gyro frequencies.
 
-Use `SROT_ICM_VIBRATION_LOG` and analyze the SD capture with
+Use `SROT_ICM_VIBRATION_LOG` and analyze the SD or direct USB capture with
 `python tools/icm_vibration.py icmNNN.bin` (NumPy required). The report
 looks for peaks in 1-second windows where exactly one motor was driven,
 RPM stayed fresh, and the gyro record was continuous. A candidate must

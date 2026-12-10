@@ -208,7 +208,7 @@ void Task_LoRa_SD(void* pv) {
     lora_mission::begin(&vspi);
     lora_mission::setUplinkHandler(onLoraUplink);
     sd_log::begin(&vspi);
-#ifdef SROT_ICM_VIBRATION_LOG
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
     if (!sd_log::icmHealthy())
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "ICM high-rate SD log unavailable");
 #endif
@@ -366,7 +366,7 @@ void Task_LoRa_SD(void* pv) {
         if (sd_log::healthy() && now - log_last >= 50) {
             log_last = now;
             sd_log::Record rec{};
-#ifdef SROT_ICM_VIBRATION_LOG
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
             sd_log::IcmRecord rpm{};
 #endif
             rec.t_ms = now;
@@ -385,7 +385,7 @@ void Task_LoRa_SD(void* pv) {
                 if (lk.ok()) {
                     for (int i = 0; i < 8; ++i) rec.thr[i] = g_state.thrusters.throttle[i];
                     rec.armed = g_state.thrusters.armed ? 1 : 0;
-#ifdef SROT_ICM_VIBRATION_LOG
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
                     if (sd_log::icmHealthy()) rpm = sd_log::rpmSnapshot(g_state.thrusters);
 #endif
                 }
@@ -395,7 +395,7 @@ void Task_LoRa_SD(void* pv) {
                 if (lk.ok()) rec.mode = (uint8_t)g_state.control.mode;
             }
             sd_log::logRecord(rec);
-#ifdef SROT_ICM_VIBRATION_LOG
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
             if (sd_log::icmHealthy() && !sd_log::writeIcmBatch(rpm))
                 mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "ICM high-rate SD log stopped");
 #endif
