@@ -58,7 +58,7 @@ public:
             // stillness. Check the BNO frame whenever a fresh report exists,
             // and require a fresh agreement both to start and to seed tilt.
             if (armState == ArmState::Armed || !gravityLike || !latestReference_.stamp ||
-                rate > .045f || (refRecent && !agreesWithRef)) {
+                rate > seedPeakRate || (refRecent && !agreesWithRef)) {
                 resetBiasSeed();
                 return false;
             }
@@ -75,12 +75,28 @@ public:
                 resetBiasSeed();
                 return false;
             }
+            if (!count_ && agreesWithRef) seedReference_ = ref;
+            // Check body rotation on the independent reference. Quaternion
+            // sign flips are equivalent, so compare the absolute dot product.
+            if (agreesWithRef &&
+                std::fabs(seedReference_.w*ref.w + seedReference_.v.dot(ref.v)) < seedReferenceDot) {
+                resetBiasSeed();
+                return false;
+            }
             if (count_ < biasSampleCount) {
                 biasSum_ = biasSum_ + gyro;
+                biasSumSq_ += gyro.dot(gyro);
                 ++count_;
             }
             if (count_ < biasSampleCount || !agreesWithRef) return false;
-            bias_ = biasSum_*(1.f/biasSampleCount);
+            const Vector mean = biasSum_*(1.f/biasSampleCount);
+            const float meanSq = mean.dot(mean);
+            const float variance = biasSumSq_/biasSampleCount - meanSq;
+            if (meanSq > seedMeanLimit*seedMeanLimit || variance > seedRmsLimit*seedRmsLimit) {
+                resetBiasSeed();
+                return false;
+            }
+            bias_ = mean;
             attitude_ = ref;
             initialized_ = true;
             lastBnoTilt_ = stamp;
@@ -155,6 +171,10 @@ public:
 private:
     static constexpr unsigned biasSampleCount = 200;
     static constexpr uint32_t seedMaxReferenceSilenceUs = 100000;
+    static constexpr float seedPeakRate = .10f;    // reject abrupt motion immediately
+    static constexpr float seedMeanLimit = .045f;  // rad/s, maximum bias
+    static constexpr float seedRmsLimit = .045f;   // rad/s, max gyro residual RMS
+    static constexpr float seedReferenceDot = .99995f; // about 1.15 degrees
     static constexpr uint32_t referenceMaxAgeUs = 500000;
     static constexpr uint32_t quietTimeUs = 500000;
     static constexpr uint32_t holdoverMaxUs = 8000000;
@@ -162,6 +182,7 @@ private:
 
     void resetBiasSeed() {
         biasSum_ = {};
+        biasSumSq_ = 0;
         count_ = 0;
         lastSeedAgreement_ = lastDisarmed_ = 0;
     }
@@ -212,7 +233,8 @@ private:
     uint32_t quietSince_ = 0, lastSeedAgreement_ = 0, lastDisarmed_ = 0;
     bool initialized_ = false, gravityHoldover_ = false;
     float gravityCorrectionUsed_ = 0;
-    Quaternion attitude_;
+    Quaternion attitude_, seedReference_;
+    float biasSumSq_ = 0;
     Vector biasSum_, bias_, rate_, linear_, previousDown_;
 };
 } // namespace inertial

@@ -168,11 +168,45 @@ static void verifyShapedModelFeedforward() {
     attitude::reset();
 }
 
+static void verifyBiasSeedWithVibration() {
+    const Vector gravity{0,0,-inertial::Attitude::gravity};
+    const Vector bias{.007f,-.011f,-.0045f};
+    for (unsigned kind = 0; kind < 5; ++kind) {
+        inertial::Attitude estimator;
+        for (unsigned i = 0; i < 480; ++i) {
+            const uint32_t stamp = 100000 + 5000*i;
+            const float t = .005f*i;
+            const float wave = sinf(float(2*M_PI)*40.41f*t);
+            const Vector vibration{.045f*wave,.011f*wave,.0006f*wave};
+            Vector gyro = bias + vibration;
+            Quaternion reference;
+            if (kind == 1) { // A real slow yaw, including a wrapped quaternion sign.
+                gyro = gyro + Vector{0,0,.035f};
+                reference = Quaternion::fromVector({0,0,.035f*t});
+            } else if (kind == 2) { // A large constant reading exceeds the bias bound.
+                gyro = {.06f,0,0};
+            } else if (kind == 3) { // Broadband disturbance exceeds the window scatter bound.
+                gyro = {i % 2 ? -.066f : .066f,0,0};
+            } else if (kind == 4 && i % 170 == 150) { // A small average hides repeated motion spikes.
+                gyro = {.15f,0,0};
+            }
+            if (i % 2) reference = {-reference.w, reference.v*(-1)};
+            const bool ready = estimator.advance(stamp,gyro,gravity,stamp,reference,ArmState::Disarmed,true);
+            if (kind != 0 || i < 199) assert(!ready);
+            if (kind == 0 && i == 199) {
+                assert(ready && estimator.referenceFresh(stamp));
+                assert((gyro-estimator.rate()-bias).norm() < .001f);
+            }
+        }
+    }
+}
+
 int main() {
     verifyFeedbackLimits();
     verifyEnabledFeedbackInAcro();
     verifyAngleBraking();
     verifyShapedModelFeedforward();
+    verifyBiasSeedWithVibration();
     // Quaternion sign ambiguity and coupled tilt/yaw at a steep pitch.
     const Quaternion attitude = Quaternion::fromEuler(.2f,.9f,3.13f);
     const Quaternion target = Quaternion::fromEuler(-.3f,.6f,-3.13f);

@@ -48,6 +48,7 @@ cases = {
     'arming': ['control/arming.cpp'],
     'arming_icm_bench': ['control/arming.cpp'],
     'arming_icm_control': ['control/arming.cpp'],
+    'arming_icm_torpedo7': ['control/arming.cpp'],
     'arming_icm_isolated': ['control/arming.cpp'],
     'arming_rmt': ['control/arming.cpp'],
     'stunt': ['control/stunt.cpp', 'control/attitude_control.cpp'],
@@ -462,17 +463,19 @@ for name, modules in cases.items():
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
         if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated',
-                    'arming_icm_control', 'arming_icm_isolated', 'persistence_icm'):
+                    'arming_icm_control', 'arming_icm_torpedo7', 'arming_icm_isolated', 'persistence_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name in ('icm_output_isolated', 'arming_icm_isolated'):
             cmd.insert(1, '-DSROT_ICM_OUTPUT_ISOLATED')
+        if name == 'arming_icm_torpedo7':
+            cmd.insert(1, '-DSROT_ICM_TORPEDO7_MOUNT')
         if name == 'icm_control':
             cmd.insert(1, '-DSROT_ICM_VIBRATION_LOG')
         if name == 'arming_rmt':
             cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
             cmd.insert(1, '-DTHRUSTER_BACKEND=0')
-        if name in ('arming_icm_bench', 'arming_icm_control', 'arming_icm_isolated'):
+        if name in ('arming_icm_bench', 'arming_icm_control', 'arming_icm_torpedo7', 'arming_icm_isolated'):
             cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
         if name == 'arming_icm_bench':
             cmd.insert(1, '-DSROT_ICM42605')
@@ -489,7 +492,9 @@ for name, modules in cases.items():
         if name == 'authority_mongla7':
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
         # Legacy fixtures link no allocator and select the legacy build explicitly.
-        if name in ('torpedo7', 'motor_tune_mongla7', 'authority_mongla7', 'calibration_reports_mongla7'):
+        if name == 'arming_icm_torpedo7':
+            cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
+        elif name in ('torpedo7', 'motor_tune_mongla7', 'authority_mongla7', 'calibration_reports_mongla7'):
             cmd.insert(1, '-DSROT_TEST_GEOMETRIC_DEFAULT=1')
         else:
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=0')

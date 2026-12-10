@@ -53,6 +53,13 @@ bool canArm(const char** reason) {
         if (why) { if (reason) *reason = why; return false; }
     }
 
+#ifdef SROT_ICM_TORPEDO7_MOUNT
+    if (mixer::activeFrameClass() != frames::CLASS_TORPEDO7) {
+        if (reason) *reason = "ICM Torpedo 7 profile requires active frame 4";
+        return false;
+    }
+#endif
+
 #if THRUSTER_BACKEND == THRUSTER_PICO
     uint8_t esc_present = 0, esc_fault = 0, esc_starting = 0;
     {

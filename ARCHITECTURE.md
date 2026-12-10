@@ -137,6 +137,16 @@ For an assisted capture, hold one position and run
 Repeat for each distinct pose and pass all six JSON files to `fit`.
 Add `--baud 1000000` when capturing from the direct USB check profile.
 
+The current Torpedo 7 hull's measured rotation is built into
+`esp32-icm-torpedo7` and its disarmed USB companion
+`esp32-icm-torpedo7-usb-check`. The six-pose fit used eight stationary samples
+per direction and had a worst residual of 2.82 degrees. The angles apply to
+this mounting. Repeat the fit and the motion checks after moving the sensor.
+The propulsion commissioning profile requires active frame 4 at arming,
+keeps USB at 115200 baud, and records ICM rate and ESC evidence to SD when
+available. It sends open-loop DShot demand. The first runs under load provide
+the motor-harmonic evidence for selecting RPM notch sources.
+
 For an output-isolated control build, extend `esp32-icm-bench` in a local
 PlatformIO config and inherit its build flags. Add `-DSROT_ICM_CONTROL`
 and `-DSROT_ICM_ROLL_DEG=<measured>`, `-DSROT_ICM_PITCH_DEG=<measured>`,

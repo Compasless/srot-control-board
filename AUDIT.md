@@ -1,5 +1,22 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — ICM mount and estimator startup
+
+The installed Torpedo 7 mount fit all six stationary directions with a
+worst residual of 2.82 degrees. The measured transform is roll −179.6515°,
+pitch −0.7837°, yaw −178.6830° in Z-Y-X order from chip to body. The
+initial measured-angle bench run received 5,119 ICM edges and 255 BNO
+snapshots without ICM I/O errors or missed edges, but had no usable ICM
+estimate during its 34-second capture. The board later reported ready.
+
+The stationary capture had a dominant 40.4 Hz gyro component. An
+actual-source replay used all 5,119 raw edges with a stationary BNO
+orientation supplied at each edge. The previous seed rule never
+initialized. The windowed rule initialized after 0.991 s from the first
+edge and remained ready. The injected reference in this replay isolates
+the gyro startup gate. Real BNO timing and motion verification require
+the output-isolated bench profile.
+
 ## 2026-12-10 — Depth integral effort ceiling
 
 The migration to output-unit PID ceilings left depth with full heave

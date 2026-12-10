@@ -129,13 +129,17 @@ The commissioning controller allows the BNO085 to finish its initial
 exchange before enabling ICM sampling on I2C0. It starts raw acquisition
 after up to 12 seconds even if the BNO tilt is unavailable.
 
-The observer estimates gyro bias from 200 stationary ICM samples with a
-confirmed disarmed state. A fresh, agreeing BNO tilt starts collection and
-must be present when seeding the quaternion. The stillness window can span
-short reference delays. A missed arming snapshot pauses collection without
-using the unverified sample. After 20 ms without confirmed disarm, the observer clears the seed.
-Arming, reference invalidation, disagreement, 100 ms without tilt agreement,
-motion, or an ICM discontinuity also clears it.
+The observer estimates gyro bias from 200 ICM samples with a confirmed
+disarmed state. A fresh, agreeing BNO tilt starts collection and must be
+present when seeding the quaternion. Each gyro sample must be below
+0.10 rad/s. Over the window the mean rate and RMS residual must each stay
+at or below 0.045 rad/s, and the independent BNO attitude must remain
+within about 1.15 degrees of its starting orientation. The window tests
+admit bounded vibration and reject slow hull rotation during bias seeding.
+A missed arming snapshot pauses collection without using the unverified
+sample. After 20 ms without confirmed disarm, the observer clears the seed.
+Arming, disagreement, 100 ms without tilt agreement, motion, or an ICM
+discontinuity also clears it.
 Each new ICM sample propagates the estimate using the edge-to-edge interval.
 In both ICM profiles the BNO rotation and gyro report rates are 100 Hz to
 share the bus. The I2C SH-2 library lacks host-clock capture timestamps, so

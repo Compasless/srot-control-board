@@ -623,6 +623,9 @@
 #ifndef SROT_ENABLE_GEOMETRIC_FRAMES
 #define SROT_ENABLE_GEOMETRIC_FRAMES 1
 #endif
+#if defined(SROT_ICM_TORPEDO7_MOUNT) && (!defined(SROT_ICM_CONTROL) || !SROT_ENABLE_GEOMETRIC_FRAMES)
+#error "The measured Torpedo 7 ICM mount requires ICM control and geometric frames"
+#endif
 #define DEF_FRAME_CLASS         0.0f
 #define DEF_ALLOC_PRIO          0.0f
 

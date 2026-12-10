@@ -41,6 +41,14 @@ int main() {
     }
     return 0;
 #endif
+#ifdef SROT_ICM_TORPEDO7_MOUNT
+    for (float checks : {0.0f, 1.0f}) {
+        g_params.arming_check = checks;
+        assert(!arming::canArm(&reason) && !strcmp(reason, "ICM Torpedo 7 profile requires active frame 4"));
+    }
+    active_frame = frames::CLASS_TORPEDO7;
+    g_params.arming_check = 1;
+#endif
 #ifdef SROT_ICM_CONTROL
     g_params.arming_check = 0;
     assert(!arming::canArm(&reason) && !strcmp(reason, "ICM attitude unavailable"));
@@ -120,6 +128,9 @@ int main() {
     assert(!arming::canArm(&reason));
     g_state.thrusters.pico_identity_stamp_ms = host_millis;
     for (int frame : {frames::CLASS_LEGACY_VECTORED8, frames::CLASS_MONGLA5, frames::CLASS_MONGLA7, frames::CLASS_TORPEDO7}) {
+#ifdef SROT_ICM_TORPEDO7_MOUNT
+        if (frame != frames::CLASS_TORPEDO7) continue;
+#endif
         active_frame = frame;
         g_state.thrusters.esc_fault = 0;
         const auto* geometry = frames::get(frame);
