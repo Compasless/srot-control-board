@@ -277,6 +277,8 @@ controller remembers the direction of the request before FRAME_REVERSE.
 On the next tick, integration toward a clipped direction can unwind an
 opposite-sign integral to zero. Tracking error away from the clipped
 direction can integrate normally, subject to the PID output limits.
+When the allocator reports zero authority, as during Pico recovery, the
+integral can only move toward zero.
 
 ### Standard profile
 

@@ -65,9 +65,11 @@ public:
     void setAuthority(float delivered) {
         _authority = isfinite(delivered) ? constrain(delivered, 0.0f, 1.0f) : 1.0f;
         _limitedDirection = 0;
+        _allocationUnavailable = false;
     }
     void setDirectionalAuthority(float delivered, float requested) {
         setAuthority(delivered);
+        _allocationUnavailable = _authority == 0.0f;
         if (_authority < AUTHORITY_CUT && isfinite(requested)) {
             _limitedDirection = (requested > 0.0f) - (requested < 0.0f);
         }
@@ -134,8 +136,10 @@ public:
             float next = constrain(_integ + _ki * err * dt, -_imax, _imax);
             // In the direction the previous allocation clipped, allow existing
             // opposite-sign integral to unwind as far as zero.
-            if ((_limitedDirection > 0 && next > _integ) ||
-                (_limitedDirection < 0 && next < _integ)) {
+            if (_allocationUnavailable) {
+                next = constrain(next, fminf(0.0f, _integ), fmaxf(0.0f, _integ));
+            } else if ((_limitedDirection > 0 && next > _integ) ||
+                       (_limitedDirection < 0 && next < _integ)) {
                 const float limit = _integ * _limitedDirection < 0.0f ? 0.0f : _integ;
                 next = _limitedDirection > 0 ? fminf(next, limit) : fmaxf(next, limit);
             }
@@ -148,7 +152,7 @@ public:
     }
 
     void reset() { _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0;
-                   _authority = 1.0f; _limitedDirection = 0; _measurement_us = 0; }
+                   setAuthority(1.0f); _measurement_us = 0; }
 
     // Retain the error*time diagnostic API while storing weighted output effort.
     float integral() const {
@@ -195,4 +199,5 @@ private:
     bool  _first = true;
     float _authority = 1.0f;       // fraction of the last output the allocation delivered
     int8_t _limitedDirection = 0;  // sign of the previous curtailed body-axis demand
+    bool _allocationUnavailable = false;
 };

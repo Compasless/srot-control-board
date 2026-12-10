@@ -465,6 +465,11 @@ int main() {
         directional.update(sign, 0, tick);
         assert(directional.integralOutput()*sign > 0);
         directional.setDirectionalAuthority(0, sign*.4f);
+        directional.update(-sign*2, 0, tick);
+        assert(directional.integralOutput() == 0);
+        directional.update(-sign*2, 0, tick);
+        directional.update(sign*2, 0, tick);
+        assert(directional.integralOutput() == 0);
         directional.reset();
         directional.update(sign, 0, tick);
         assert(directional.integralOutput()*sign > 0);
