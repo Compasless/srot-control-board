@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find gyro peaks that track Bluejay RPM in a SROTICM1 SD log."""
+"""Analyze vibration or controller rate tracking from a SROT ICM SD log."""
 
 import argparse
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-HEADER = b"SROTICM1\x28\x00"
+HEADERS = (b"SROTICM1\x28\x00", b"SROTICM2\x28\x00")
 RECORD = np.dtype({
     "names": ["stamp", "seq", "kind", "valid", "drive", "armed", "axes", "rpm", "age"],
     "formats": ["<u8", "<u4", "u1", "u1", "u1", "u1", ("<f4", 6), ("<u2", 8), ("u1", 8)],
@@ -21,13 +21,20 @@ MAX_RPM_REPORT_GAP_US = 75_000
 PEAK_TOLERANCE_HZ = 2
 
 
+def read_records(blob):
+    header_size = len(HEADERS[0])
+    if not blob.startswith(HEADERS):
+        raise ValueError("Expected a SROTICM1 or SROTICM2 log with 40-byte records")
+    total, trailing = divmod(len(blob) - header_size, RECORD.itemsize)
+    records = np.frombuffer(blob, dtype=RECORD, offset=header_size, count=total)
+    max_kind = 3 if blob.startswith(HEADERS[1]) else 2
+    if np.any((records["kind"] < 1) | (records["kind"] > max_kind)):
+        raise ValueError("Unknown record type in SROT ICM log")
+    return records, trailing
+
+
 def analyze(blob):
-    if not blob.startswith(HEADER):
-        raise ValueError("Expected a SROTICM1 log with 40-byte records")
-    total, trailing = divmod(len(blob) - len(HEADER), RECORD.itemsize)
-    records = np.frombuffer(blob, dtype=RECORD, offset=len(HEADER), count=total)
-    if np.any((records["kind"] != 1) & (records["kind"] != 2)):
-        raise ValueError("Unknown record type in SROTICM1 stream")
+    records, trailing = read_records(blob)
     gyro = records[records["kind"] == 1]
     rpm = records[records["kind"] == 2]
     t = gyro["stamp"].astype(np.int64)
@@ -41,7 +48,7 @@ def analyze(blob):
         raise ValueError("Invalid ICM sample indices or non-finite sensor values")
     if (np.any(rpm["valid"] & ~rpm["drive"]) or np.any(rpm["armed"] > 1) or
             np.any(rpm["age"] > 50) or np.any(rpm["rpm"] > 32000)):
-        raise ValueError("Invalid ESC data in SROTICM1 stream")
+        raise ValueError("Invalid ESC data in SROT ICM log")
 
     coverage = {
         "gyro_samples": len(gyro),
@@ -120,16 +127,65 @@ def analyze(blob):
     return {"coverage": coverage, "candidates": candidates}
 
 
+def analyze_tracking(blob):
+    records, trailing = read_records(blob)
+    control = records[records["kind"] == 3]
+    stamp = control["stamp"].astype(np.int64)
+    gaps = np.diff(stamp)
+    seq = np.diff(control["seq"])
+    if len(control) < 2:
+        raise ValueError("Need at least two SROTICM2 controller records")
+    if (np.any(stamp <= 0) or np.any(gaps <= 0) or np.any(seq == 0) or np.any(seq > 0x7fffffff)
+            or np.any(control["armed"] > 1) or np.any(control["valid"] > 7)
+            or np.any(~np.isfinite(control["axes"]))):
+        raise ValueError("Invalid or unordered SROTICM2 controller records")
+
+    # CONTROL records share the header slots but use them for limit bits, mode,
+    # and validity of the rate-controller command and measurement.
+    tracked = control[control["armed"] == 1]
+    result = []
+    for mode in np.unique(tracked["drive"]):
+        subset = tracked[tracked["drive"] == mode]
+        references = np.rad2deg(subset["axes"][:, :3].astype(float))
+        measurement = np.rad2deg(subset["axes"][:, 3:].astype(float))
+        report = {"mode": int(mode), "tracked_samples": len(subset), "axes": {}}
+        for i, axis in enumerate(("roll", "pitch", "yaw")):
+            limited = (subset["valid"] & (1 << i)) != 0
+            error = np.abs(references[:, i] - measurement[:, i])
+            unrestricted = error[~limited]
+            report["axes"][axis] = {
+                "target_rms_deg_s": round(float(np.sqrt(np.mean(references[:, i]**2))), 3),
+                "tracking_rms_deg_s": round(float(np.sqrt(np.mean(error**2))), 3),
+                "tracking_p95_deg_s": round(float(np.percentile(error, 95)), 3),
+                "allocation_limited_samples": int(np.count_nonzero(limited)),
+                "unlimited_rms_deg_s": (
+                    round(float(np.sqrt(np.mean(unrestricted**2))), 3) if len(unrestricted) else None
+                ),
+            }
+        result.append(report)
+    return {
+        "controller_records": len(control),
+        "untracked_records": len(control) - len(tracked),
+        "controller_records_missing": int(np.sum(seq, dtype=np.uint64)) - len(seq),
+        "max_controller_gap_ms": float(max(gaps)/1000),
+        "trailing_bytes": trailing,
+        "modes": result,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path, help="icmNNN.bin from the SROT SD card")
+    parser.add_argument("--tracking", action="store_true",
+                        help="report rate tracking and allocator limiting by mode")
     args = parser.parse_args()
     try:
-        report = analyze(args.log.read_bytes())
+        data = args.log.read_bytes()
+        report = analyze_tracking(data) if args.tracking else analyze(data)
     except (OSError, ValueError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2, allow_nan=False))
-    return int(not report["candidates"])
+    return int(not report["modes" if args.tracking else "candidates"])
 
 
 if __name__ == "__main__":

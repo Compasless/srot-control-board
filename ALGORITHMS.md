@@ -208,6 +208,13 @@ also shows gaps and missing records. Confirm each candidate under normal
 combined thrust and check phase lag near the control bandwidth before
 selecting the build flags.
 
+Run `python tools/icm_vibration.py icmNNN.bin --tracking` on a SROTICM2
+capture to see rate error by mode and axis. The report includes the
+commanded RMS rate, RMS and 95th percentile tracking error, counts of
+allocator-limited samples, and RMS error during samples with full
+allocator authority. Compare runs over equivalent manoeuvres, command
+amplitudes and loads.
+
 ### Standard profile
 
 Two nested loops per axis. **Outer (angle) loop** turns an angle error into a desired rate;

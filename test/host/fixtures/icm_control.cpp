@@ -218,13 +218,18 @@ int main() {
     float r,p,y;
     attitude::reset();
     attitude::setMeasurement({},50000);
+    Vector loggedTarget;
+    assert(!attitude::trackingTarget(loggedTarget));
     attitude::stabilize(1,0,0,0,0,0,0,0,0,.002f,r,p,y);
     assert(std::fabs(r-.006f) < 1e-6f && std::fabs(p)+std::fabs(y) < 1e-6f);
+    assert(attitude::trackingTarget(loggedTarget) && std::fabs(loggedTarget.x-r) < 1e-6f);
     attitude::setMeasurement({},55000);
+    assert(!attitude::trackingTarget(loggedTarget));
     attitude::stabilize(1,0,0,0,0,0,0,0,0,.002f,r,p,y);
     assert(std::fabs(r-.012f) < 1e-6f);
 
     attitude::reset();
+    assert(!attitude::trackingTarget(loggedTarget));
     attitude::setMeasurement(Quaternion::fromEuler(0,.9f,3.13f),60000);
     attitude::holdYaw(-3.13f);
     attitude::stabilize(0,1,0,0,.9f,3.13f,0,0,0,.002f,r,p,y);

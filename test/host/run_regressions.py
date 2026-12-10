@@ -446,6 +446,8 @@ for name, modules in cases.items():
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name in ('icm_output_isolated', 'arming_icm_isolated'):
             cmd.insert(1, '-DSROT_ICM_OUTPUT_ISOLATED')
+        if name == 'icm_control':
+            cmd.insert(1, '-DSROT_ICM_VIBRATION_LOG')
         if name == 'arming_rmt':
             cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
             cmd.insert(1, '-DTHRUSTER_BACKEND=0')

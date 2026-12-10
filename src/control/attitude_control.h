@@ -28,6 +28,10 @@ void reset();
 // Optional filtered rates are copied for the inner PID only.
 void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates = nullptr);
+#ifdef SROT_ICM_VIBRATION_LOG
+// The rate command computed for the current control tick, before the PID target filter.
+bool trackingTarget(rotation::Vector& target);
+#endif
 // Preserve the rate PIDs and shaped commands during an armed mode handoff.
 void handoff();
 float headingRate(rotation::Vector bodyRates);

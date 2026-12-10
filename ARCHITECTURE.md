@@ -128,7 +128,7 @@ a four-section notch bank, and `SROT_ICM_VIBRATION_LOG`. Bench checks of the ins
 measured angles.
 
 With `SROT_ICM_VIBRATION_LOG`, the SD task writes a matching `icmNNN.bin`
-beside `logNNN.bin`. SROTICM1 records contain every queued ICM data-ready
+beside `logNNN.bin`. The records contain every queued ICM data-ready
 timestamp, raw chip axes, and the accepted sample index. The same file
 contains per-ESC mechanical RPM evidence with observed age and the driven
 output mask at about 20 Hz. Both use the ESP32 boot clock. The ICM task
@@ -137,6 +137,14 @@ indices identify capture loss in the middle of a run. Core 0 keeps its
 existing SD/LoRa scheduling and firmware reports logger startup or write
 failure through STATUSTEXT. Measure slot loss and sensor timing with the
 logger enabled during commissioning.
+
+The ICM control build writes SROTICM2 and adds controller comparisons at
+up to 100 Hz. Each records the shaped body-rate target before the PID
+target filter, the measured body rate before the RPM notch, the mode,
+and the axes limited by the allocation calculation. A tracking flag
+excludes inactive, overridden, stale-sensor and unpublished output
+ticks. The flag represents the firmware's requested control path.
+Actual ESC response is separately observable in the RPM records.
 
 The ICM-control path uses stationary gyro bias calibration and ICM quaternion
 propagation. The BNO085 seeds attitude and contributes tilt corrections

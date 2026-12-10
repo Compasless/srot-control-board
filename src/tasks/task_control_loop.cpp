@@ -14,6 +14,10 @@
 #ifdef SROT_ICM_CONTROL
 #include "control/inertial_attitude.h"
 #endif
+#if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
+#include "control/pid.h"
+#include "drivers/sd_log.h"
+#endif
 #ifdef SROT_ICM_NOTCH_SOURCES
 #include "control/rpm_notch.h"
 #endif
@@ -30,7 +34,7 @@
 #include "comms/params.h"
 #include "comms/mav_commands.h"
 #include "comms/mav_stream.h"   // queueStatusText: Core-1-safe disarm/failsafe notices
-#if defined(SROT_DISTANCE_CONTROL) || defined(SROT_ICM_NOTCH_SOURCES)
+#if defined(SROT_DISTANCE_CONTROL) || defined(SROT_ICM_NOTCH_SOURCES) || defined(SROT_ICM_VIBRATION_LOG)
 #include <esp_timer.h>
 #endif
 
@@ -1241,6 +1245,10 @@ void Task_ControlLoop(void* pv) {
         }
 
         float dem_fwd = 0.0f, dem_lat = 0.0f;   // stays 0 on the test / tune paths
+#if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
+        uint8_t limitedAxes = 0;
+        bool outputPublished = false;
+#endif
         if (kill_inhibit) {
             for (int i = 0; i < NUM_THRUSTERS; ++i) dshot[i] = DSHOT_DISARMED;
         } else if (test_active) {
@@ -1401,6 +1409,11 @@ void Task_ControlLoop(void* pv) {
             if (in.pico_recovery_pending) {
                 delivered.roll = delivered.pitch = delivered.yaw = delivered.heave = 0.0f;
             }
+#if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
+            if (delivered.roll < PID::AUTHORITY_CUT) limitedAxes |= 1;
+            if (delivered.pitch < PID::AUTHORITY_CUT) limitedAxes |= 2;
+            if (delivered.yaw < PID::AUTHORITY_CUT) limitedAxes |= 4;
+#endif
             attitude::setAuthority(delivered.roll, delivered.pitch, delivered.yaw);
             depth::setAuthority(delivered.heave);
             mixer::noteFlightAuthority(delivered);
@@ -1452,6 +1465,9 @@ void Task_ControlLoop(void* pv) {
                 // No first snapshot, or invalid calibration, cannot authorize
                 // output (including armed idle and raw motor-test/tune paths).
                 g_state.thrusters.output_valid = in.direction_snapshot_valid;
+#if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
+                outputPublished = g_state.thrusters.output_valid;
+#endif
 #ifdef SROT_ICM_CONTROL
                 previousRateControl = armed && in.imu_ok && !test_active && !at_active && !mt_active &&
                     !kill_inhibit && !in.pico_recovery_pending && in.direction_snapshot_valid &&
@@ -1460,6 +1476,28 @@ void Task_ControlLoop(void* pv) {
 #endif
             }
         }
+#if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
+        if (sd_log::icmHealthy()) {
+            static uint32_t lastTrackingMs = 0;
+            const uint32_t now = millis();
+            if (now-lastTrackingMs >= 10) {
+                lastTrackingMs = now;
+                sd_log::IcmRecord record{};
+                record.stamp_us = esp_timer_get_time();
+                record.control.mode = static_cast<uint8_t>(in.mode);
+                rotation::Vector target;
+                if (armed && outputPublished && !kill_inhibit && !in.pico_recovery_pending &&
+                    !test_active && !at_active && !mt_active && in.imu_ok &&
+                    micros()-in.control_gyro_stamp_us < ICM_GYRO_FRESHNESS_US &&
+                    attitude::trackingTarget(target)) {
+                    record.control.tracking = 1;
+                    record.control.limited_axes = limitedAxes;
+                    record.rates = {{target.x, target.y, target.z}, {in.gx, in.gy, in.gz}};
+                }
+                sd_log::queueIcmControl(record);
+            }
+        }
+#endif
         {
             StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
             if (lk.ok()) g_state.control.loop_stamp_ms = millis();

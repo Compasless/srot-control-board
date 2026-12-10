@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from icm_vibration import analyze
+from icm_vibration import analyze, analyze_tracking
 
 
 def recording(mixed=False, fixed_peak=False, stale=False, dropped=False):
@@ -46,6 +46,33 @@ class VibrationTest(unittest.TestCase):
         blob[10 + 12] = 9
         with self.assertRaisesRegex(ValueError, "Unknown record type"):
             analyze(blob)
+
+    def test_version_two_keeps_vibration_analysis_and_tracks_each_mode(self):
+        first = recording()
+        control = [
+            struct.pack("<QIBBBB6f", 10_000, 0xffffffff, 3, 0, 1, 1, 1, 0, 0, .5, 0, 0),
+            struct.pack("<QIBBBB6f", 20_000, 0, 3, 1, 1, 1, 1, 0, 0, 0, 0, 0),
+            struct.pack("<QIBBBB6f", 40_000, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        ]
+        blob = b"SROTICM2\x28\x00" + first[10:] + b"".join(control)
+        self.assertEqual(analyze(blob), analyze(first))
+        report = analyze_tracking(blob)
+        self.assertEqual(report["controller_records_missing"], 1)
+        self.assertEqual(report["max_controller_gap_ms"], 20)
+        self.assertEqual(report["untracked_records"], 1)
+        mode, = report["modes"]
+        self.assertEqual(mode["mode"], 1)
+        roll = mode["axes"]["roll"]
+        self.assertAlmostEqual(roll["unlimited_rms_deg_s"], math.degrees(.5), places=3)
+        self.assertEqual(roll["allocation_limited_samples"], 1)
+        self.assertAlmostEqual(roll["tracking_rms_deg_s"], math.degrees(math.sqrt(.625)), places=3)
+
+    def test_tracking_rejects_v1_and_out_of_order_records(self):
+        with self.assertRaisesRegex(ValueError, "Need at least two"):
+            analyze_tracking(recording())
+        control = struct.pack("<QIBBBB6f", 10, 1, 3, 0, 1, 1, *([0] * 6))
+        with self.assertRaisesRegex(ValueError, "unordered"):
+            analyze_tracking(b"SROTICM2\x28\x00" + control + control)
 
 
 if __name__ == "__main__":

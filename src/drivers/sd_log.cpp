@@ -27,10 +27,34 @@ static const char MAGIC[8] = { 'S', 'R', 'O', 'T', 'L', 'O', 'G', '1' };
 #ifdef SROT_ICM_VIBRATION_LOG
 static File s_icm_file;
 static std::atomic<bool> s_icm_ready{false};
-// Single producer on the ICM task and single consumer on the LoRa/SD task.
-static constexpr uint32_t icmCapacity = 128;
-static IcmRecord s_icm_queue[icmCapacity];
-static std::atomic<uint32_t> s_icm_head{0}, s_icm_tail{0};
+// One ring per producer so logging never makes either real-time task wait.
+template<uint32_t Capacity>
+class IcmQueue {
+public:
+    void push(const IcmRecord& record) {
+        const uint32_t head = head_.load(std::memory_order_relaxed);
+        if (head - tail_.load(std::memory_order_acquire) >= Capacity) return;
+        records_[head % Capacity] = record;
+        head_.store(head + 1, std::memory_order_release);
+    }
+
+    unsigned drain(IcmRecord* output, unsigned capacity) {
+        uint32_t tail = tail_.load(std::memory_order_relaxed);
+        const uint32_t head = head_.load(std::memory_order_acquire);
+        unsigned count = 0;
+        while (tail != head && count < capacity) output[count++] = records_[tail++ % Capacity];
+        tail_.store(tail, std::memory_order_release);
+        return count;
+    }
+
+private:
+    IcmRecord records_[Capacity];
+    std::atomic<uint32_t> head_{0}, tail_{0};
+};
+static IcmQueue<128> s_imu;
+#ifdef SROT_ICM_CONTROL
+static IcmQueue<64> s_control;
+#endif
 #endif
 
 bool begin(SPIClass* spi) {
@@ -61,7 +85,11 @@ bool begin(SPIClass* spi) {
 #ifdef SROT_ICM_VIBRATION_LOG
     s_icm_file = SD.open(icm_path, FILE_WRITE);
     if (s_icm_file) {
+#ifdef SROT_ICM_CONTROL
+        static constexpr char icmMagic[] = "SROTICM2";
+#else
         static constexpr char icmMagic[] = "SROTICM1";
+#endif
         constexpr uint16_t size = sizeof(IcmRecord);
         const bool headerOk = s_icm_file.write(reinterpret_cast<const uint8_t*>(icmMagic), 8) == 8 &&
                               s_icm_file.write(reinterpret_cast<const uint8_t*>(&size), sizeof(size)) == sizeof(size);
@@ -94,24 +122,29 @@ bool icmHealthy() { return s_icm_ready.load(std::memory_order_acquire); }
 
 void queueIcm(const icm42605::Sample& sample, uint32_t sequence) {
     if (!icmHealthy()) return;
-    const uint32_t head = s_icm_head.load(std::memory_order_relaxed);
-    if (head - s_icm_tail.load(std::memory_order_acquire) >= icmCapacity) return;
     const uint64_t now = esp_timer_get_time();
     const uint64_t stamp = now - (static_cast<uint32_t>(now) - sample.stamp_us);
-    IcmRecord& record = s_icm_queue[head % icmCapacity];
-    record = {stamp, sequence, IcmRecord::GYRO, 0, 0, 0, {
-        { {sample.gyro.x, sample.gyro.y, sample.gyro.z},
-          {sample.accel.x, sample.accel.y, sample.accel.z} }
-    }};
-    s_icm_head.store(head + 1, std::memory_order_release);
+    IcmRecord record{stamp, sequence, IcmRecord::GYRO, {}, {}};
+    record.imu = {{sample.gyro.x, sample.gyro.y, sample.gyro.z},
+                  {sample.accel.x, sample.accel.y, sample.accel.z}};
+    s_imu.push(record);
 }
+
+#ifdef SROT_ICM_CONTROL
+void queueIcmControl(IcmRecord& record) {
+    static uint32_t sequence = 0;
+    record.seq = ++sequence;
+    record.kind = IcmRecord::CONTROL;
+    s_control.push(record);
+}
+#endif
 
 IcmRecord rpmSnapshot(const ThrusterState& thr) {
     IcmRecord record{};
     record.kind = IcmRecord::RPM;
     record.stamp_us = esp_timer_get_time();
     record.seq = thr.rpm_evidence_epoch;
-    record.armed = thr.armed;
+    record.rpm.armed = thr.armed;
     const uint32_t now = millis();
     if (!thr.armed || !thr.output_valid || thr.kill_inhibit || thr.pico_recovery_pending ||
         !thr.output_stamp_ms || now - thr.output_stamp_ms >= CTRL_OUTPUT_MAX_AGE_MS) return record;
@@ -127,13 +160,13 @@ IcmRecord rpmSnapshot(const ThrusterState& thr) {
         const uint8_t bit = 1u << i;
         if (!(active & bit) || duty < DSHOT_THROTTLE_MIN || duty > DSHOT_THROTTLE_MAX ||
             duty == mixer::dutyToDshot(0.0f)) continue;
-        record.drive_mask |= bit;
+        record.rpm.drive_mask |= bit;
         if (!(available & bit) || (thr.esc_status[i] & TL_ST_STARTING) ||
             !thr.link_ok || !receipt || receipt > record.stamp_us) continue;
         const auto& sample = thr.rpm_evidence.sample[i];
         const uint64_t age = record.stamp_us - receipt + sample.age_us + transitUs;
         if ((sample.flags & rpmFlags) != TL_ST_RPM_VALID || age >= maxRpmAgeUs) continue;
-        record.valid_mask |= bit;
+        record.rpm.valid_mask |= bit;
         record.esc.age_ms[i] = (age + 999) / 1000;
         record.esc.magnitude[i] = sample.magnitude;
     }
@@ -144,12 +177,17 @@ bool writeIcmBatch(const IcmRecord& rpm) {
     if (!icmHealthy()) return false;
     // Limit SD work per pass. The gyro drops logging records on a full ring and
     // keeps controlling. Accepted sample indices reveal any drops on playback.
-    static IcmRecord batch[25];
-    uint32_t tail = s_icm_tail.load(std::memory_order_relaxed);
-    const uint32_t head = s_icm_head.load(std::memory_order_acquire);
-    unsigned count = 0;
-    while (tail != head && count < 24) batch[count++] = s_icm_queue[tail++ % icmCapacity];
-    s_icm_tail.store(tail, std::memory_order_release);
+#ifdef SROT_ICM_CONTROL
+    static constexpr unsigned maxControl = 12;
+#else
+    static constexpr unsigned maxControl = 0;
+#endif
+    static constexpr unsigned maxGyro = 24;
+    static IcmRecord batch[maxGyro + maxControl + 1];
+    unsigned count = s_imu.drain(batch, maxGyro);
+#ifdef SROT_ICM_CONTROL
+    count += s_control.drain(batch+count, maxControl);
+#endif
     if (rpm.stamp_us) batch[count++] = rpm;
     if (!count) return true;
     const size_t size = count * sizeof(IcmRecord);

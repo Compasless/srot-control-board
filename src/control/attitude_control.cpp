@@ -22,11 +22,22 @@ static rotation::Quaternion s_attitude;
 static rotation::Vector s_shaped_rate;
 static float s_filtered_rates[3];
 static bool s_rate_filter_valid;
+#ifdef SROT_ICM_VIBRATION_LOG
+static bool s_target_updated;
+
+bool trackingTarget(rotation::Vector& target) {
+    target = s_shaped_rate;
+    return s_target_updated;
+}
+#endif
 
 void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates) {
     s_attitude = attitude;
     s_gyro_stamp_us = gyroStampUs;
+#ifdef SROT_ICM_VIBRATION_LOG
+    s_target_updated = false;
+#endif
     s_rate_filter_valid = gyroStampUs && filteredRates;
     if (s_rate_filter_valid) {
         s_filtered_rates[0] = filteredRates->x;
@@ -139,6 +150,9 @@ static void commandRates(rotation::Vector target, rotation::Vector feedback, rot
     // Apply one fraction to the vector so a tilted yaw-only command stays
     // about local down throughout a ramp from rest.
     s_shaped_rate = duration > dt ? s_shaped_rate+delta*(dt/duration) : target;
+#ifdef SROT_ICM_VIBRATION_LOG
+    s_target_updated = true;
+#endif
     roll = updateRate(s_rate_roll, 0, s_shaped_rate.x, feedback.x, dt, g_params.rat_rll_ff*s_shaped_rate.x);
     pitch = updateRate(s_rate_pitch, 1, s_shaped_rate.y, feedback.y, dt, g_params.rat_pit_ff*s_shaped_rate.y);
     yaw = updateRate(s_rate_yaw, 2, s_shaped_rate.z, feedback.z, dt, g_params.rat_yaw_ff*s_shaped_rate.z);
@@ -210,6 +224,9 @@ void reset() {
     s_rate_yaw.reset();
 #ifdef SROT_ICM_CONTROL
     s_shaped_rate = {};
+#ifdef SROT_ICM_VIBRATION_LOG
+    s_target_updated = false;
+#endif
     s_braking_for_heading = false;
     s_yaw_release_us = s_yaw_quiet_us = s_yaw_previous_us = 0;
 #endif

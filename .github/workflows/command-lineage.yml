@@ -67,7 +67,7 @@ jobs:
           fi
           sha256sum ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.elf" ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.bin" ".pio/build/$FIRMWARE_ENVIRONMENT/$extra_image" > "$RUNNER_TEMP/command-evidence/image-sha256.txt"
           PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/pio-venv/bin/python" tools/build_manifest.py --profile "$FIRMWARE_ENVIRONMENT" --evidence "$RUNNER_TEMP/command-evidence" --core-dir "$PLATFORMIO_CORE_DIR"
-      - name: Verify offline ICM vibration analysis
+      - name: Verify offline ICM vibration and rate analysis
         if: matrix.environment == 'esp32-icm-control-check'
         run: |
           "$RUNNER_TEMP/pio-venv/bin/python" -m pip install --disable-pip-version-check numpy==2.4.4
@@ -91,7 +91,7 @@ jobs:
           symbols = Path(sys.argv[1]).read_text()
           required = {'pico': ('__pico_build_note', 'BidirDShotX1::'),
                       'esp32-icm-bench': ('thruster_link::send(', 'Task_IcmRead(void*)'),
-                      'esp32-icm-control-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch', 'sd_log::queueIcm(', 'sd_log::writeIcmBatch('),
+                      'esp32-icm-control-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'sd_log::writeIcmBatch('),
                       'esp32-rmt': ('dshot_out::begin()', 'rmt_write_items')}.get(sys.argv[2], ('thruster_link::send(',))
           missing = [symbol for symbol in required if symbol not in symbols]
           if missing:
