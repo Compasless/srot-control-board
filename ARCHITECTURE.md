@@ -142,8 +142,17 @@ PlatformIO config and inherit its build flags. Add `-DSROT_ICM_CONTROL`
 and `-DSROT_ICM_ROLL_DEG=<measured>`, `-DSROT_ICM_PITCH_DEG=<measured>`,
 `-DSROT_ICM_YAW_DEG=<measured>`. They define the Z-Y-X proper rotation
 from the chip axes to the vehicle's forward-right-down body, in degrees.
-Verify all three positive rotations on the hull after applying the measured
-mount. A single gravity pose constrains only two mounting degrees of freedom.
+After applying the measured mount to the output-isolated USB build, use
+`python tools/icm_mount_verify.py capture COM9 roll roll.mav` with the default
+telemetry periods and the estimate fully ready. Start level and still, lower
+the right side smoothly, pause, return to level, and hold still. Repeat with
+`pitch pitch.mav` (nose up first) and `yaw yaw.mav` (nose right first). Use
+about two seconds per motion and one or two seconds still before and after
+the moves. `report roll roll.mav` repeats the analysis offline. The verifier
+pairs the ICM body rates in ATTITUDE with the BNO rates in SCALED_IMU2 from
+the same telemetry snapshot. It requires agreement in both directions and
+checks the independent reference remained ready through each move.
+A single gravity pose constrains only two mounting degrees of freedom.
 `ICM_CTRL=1` indicates usable ICM attitude and rates in this build.
 `ICM_REF=1` also requires a fresh accepted BNO tilt correction.
 `ICM_CTL_LO` counts transitions from both conditions being ready to
