@@ -1,5 +1,26 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — ICM correction between Bar30 depth samples
+
+The ICM controller now uses its earth-down acceleration to correct
+lag in the pressure-derived depth rate. The correction uses the ICM
+sample clock and is conditional on fresh pressure and usable BNO tilt.
+The existing normalized thrust limit and pressure health gates still
+apply. The boundary cases cover repeated and stale inertial samples and
+complete withdrawal of damping when pressure goes stale.
+
+With a simulated 0.8 Hz, 0.15 m/s velocity oscillation, a 16 mm pressure
+tone, and injected 40.4 Hz vibration, the rate RMS error fell from
+0.107 m/s to 0.079 m/s. Without a pressure noise tone the error fell
+from 0.073 to 0.013 m/s. A replay of 6,021 stationary ICM samples
+at fixed simulated pressure yielded 0.00049 m/s RMS of added rate.
+In Mongla's simulated plant, the 2 m depth
+step at the shipped D gain changed peak overshoot by less than 2 mm
+for 8 kg and 13.6 kg variants. At the trial D gain of 0.10 it increased
+overshoot by about 2 cm. These response differences make in-water
+tuning necessary. The latest isolated ESP32 startup had a healthy ICM
+and BNO reference with the Bar30 uninitialised.
+
 ## 2026-12-10 — Bar30 sample-timed depth damping
 
 The depth loop computes damping on the real pressure sample interval and

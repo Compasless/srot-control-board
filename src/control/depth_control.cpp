@@ -3,6 +3,9 @@
 // =============================================================================
 
 #include "control/depth_control.h"
+#ifdef SROT_ICM_CONTROL
+#include "control/depth_rate_aid.h"
+#endif
 #include "control/pid.h"
 #include "comms/params.h"
 
@@ -17,6 +20,12 @@ static constexpr float PRESSURE_RATE_RC = .12f;          // seconds
 static bool s_pressure_timing = false;
 static uint32_t s_pressure_stamp_ms = 0, s_rate_stamp_ms = 0;
 static float s_rate_depth = 0, s_down_rate = 0;
+static bool s_pressure_rate_ready = false;
+#ifdef SROT_ICM_CONTROL
+static RateAid s_rate_aid;
+static uint32_t s_accel_stamp_us = 0;
+static float s_down_accel = 0;
+#endif
 // Last error/output of the REAL controller, for telemetry. Lets the water test confirm the
 // armed loop matches what preview() showed on the bench.
 static float s_last_err = 0, s_last_out = 0;
@@ -34,6 +43,10 @@ void reset(float current_depth) {
     s_pid.reset();
     s_rate_stamp_ms = 0;
     s_down_rate = 0;
+    s_pressure_rate_ready = false;
+#ifdef SROT_ICM_CONTROL
+    s_rate_aid = {};
+#endif
     // A reset controller has no valid error/output until it runs again. Clearing this stops
     // the pre-reset values from being reported as if they described the new state.
     s_last_run_ms = 0;
@@ -49,18 +62,33 @@ float bleedIntegralOutput(float amount) { return s_pid.bleedIntegralOutput(amoun
 
 void setPressureSampleStamp(uint32_t stamp_ms) {
     s_pressure_timing = true;
+    if (!stamp_ms && s_pressure_stamp_ms) {
+        s_rate_stamp_ms = 0;
+        s_pressure_rate_ready = false;
+#ifdef SROT_ICM_CONTROL
+        s_rate_aid = {};
+#endif
+    }
     s_pressure_stamp_ms = stamp_ms;
-    if (!stamp_ms) s_rate_stamp_ms = 0;
 }
+
+#ifdef SROT_ICM_CONTROL
+void setVerticalAcceleration(uint32_t stamp_us, float down_accel) {
+    s_accel_stamp_us = stamp_us;
+    s_down_accel = down_accel;
+}
+#endif
 
 static float pressureRate(float depth_m, uint32_t now_ms) {
     if (!s_pressure_stamp_ms || now_ms-s_pressure_stamp_ms >= PRESSURE_RATE_MAX_GAP_MS ||
         !isfinite(depth_m)) {
         s_rate_stamp_ms = 0;
         s_down_rate = 0;
+        s_pressure_rate_ready = false;
     } else if (s_pressure_stamp_ms != s_rate_stamp_ms) {
         const uint32_t elapsed = s_pressure_stamp_ms-s_rate_stamp_ms;
-        if (s_rate_stamp_ms && elapsed < PRESSURE_RATE_MAX_GAP_MS) {
+        s_pressure_rate_ready = s_rate_stamp_ms && elapsed < PRESSURE_RATE_MAX_GAP_MS;
+        if (s_pressure_rate_ready) {
             const float seconds = elapsed*.001f;
             const float rate = (depth_m-s_rate_depth)/seconds;
             s_down_rate += seconds/(PRESSURE_RATE_RC+seconds)*(rate-s_down_rate);
@@ -70,7 +98,16 @@ static float pressureRate(float depth_m, uint32_t now_ms) {
         s_rate_depth = depth_m;
         s_rate_stamp_ms = s_pressure_stamp_ms;
     }
-    return s_down_rate;
+    float downRate = s_down_rate;
+#ifdef SROT_ICM_CONTROL
+    if (s_pressure_rate_ready) {
+        downRate += s_rate_aid.update(micros(), s_accel_stamp_us, s_down_accel,
+                                     s_down_rate, PRESSURE_RATE_RC);
+    } else {
+        s_rate_aid = {};
+    }
+#endif
+    return downRate;
 }
 
 float update(float stick_throttle, float meas_depth, float dt, float& target_out) {

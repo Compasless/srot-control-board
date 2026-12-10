@@ -424,6 +424,17 @@ participates in the PID's saturation and anti-windup. `DEPTH_D` keeps its
 units and default. Review existing D tuning in water because the damping
 waveform has changed.
 
+The ICM control profile adds a transient correction to the pressure rate.
+The control task rotates gravity-compensated ICM acceleration into earth
+down using the attitude from the same sample. The correction advances
+once per ICM timestamp while the BNO tilt reference is valid. A low-pass
+filters acceleration, slow bias adaptation uses quiet vertical motion,
+and the correction is limited to 0.17 m/s. The correction fades if the
+inertial sample becomes stale or the BNO reference enters holdover.
+A stale or invalid pressure rate clears the correction and withdraws
+damping. Depth error, mode health, and the failsafe ascent continue to use
+the existing pressure-based path.
+
 ### The sign convention, spelled out
 
 Get this backwards and the vehicle dives when told to surface, so it is worth being explicit.

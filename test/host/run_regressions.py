@@ -22,6 +22,7 @@ args = parser.parse_args()
 root = args.source.resolve()
 cases = {
     'icm_control': ['control/attitude_control.cpp'],
+    'depth_rate_aid': ['control/depth_control.cpp'],
     'icm_turns': ['control/attitude_control.cpp', 'control/depth_control.cpp',
                   'control/stunt.cpp', 'control/pattern.cpp', 'control/movement.cpp'],
     'icm_output_isolated': [],
@@ -464,7 +465,7 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
-        if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated',
+        if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated', 'depth_rate_aid',
                     'arming_icm_control', 'arming_icm_torpedo7', 'arming_icm_isolated', 'persistence_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']

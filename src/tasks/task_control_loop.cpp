@@ -609,6 +609,11 @@ void Task_ControlLoop(void* pv) {
         in.depth_ok = in.depth_ok && in.depth_stamp_ms != 0 &&
                       millis()-in.depth_stamp_ms < DEPTH_STALE_MS && isfinite(in.depth);
         depth::setPressureSampleStamp(in.depth_ok ? in.depth_stamp_ms : 0);
+#ifdef SROT_ICM_CONTROL
+        const bool depthAidFresh = in.depth_ok && in.imu_ok && !imu.holdover;
+        depth::setVerticalAcceleration(depthAidFresh ? imu.stamp_us : 0,
+                                      depthAidFresh ? imu.attitude.rotate(imu.linear).z : 0.0f);
+#endif
         if (++stk_cnt >= CONTROL_LOOP_HZ) { stk_cnt = 0; g_stack_hw[2] = uxTaskGetStackHighWaterMark(nullptr); }
 
         // Advance any active calibration routine (it may drive motors via the

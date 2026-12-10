@@ -148,8 +148,8 @@ keeps USB at 115200 baud, and records ICM rate and ESC evidence to SD when
 available. It sends open-loop DShot demand. The first runs under load provide
 the motor-harmonic evidence for selecting RPM notch sources.
 Both profiles subtract the measured chip-axis acceleration offset before
-rotating specific force into the hull frame. This corrects the input to
-ICM tilt checks and the acceleration supplied to fused distance control.
+rotating specific force into the hull frame. This corrects ICM tilt checks,
+fused distance, and the inertial contribution to depth damping.
 Raw ICM samples in diagnostics and logs retain their original values.
 
 For an output-isolated control build, extend `esp32-icm-bench` in a local

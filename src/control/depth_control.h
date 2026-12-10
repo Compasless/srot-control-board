@@ -20,6 +20,11 @@ void reset(float current_depth);
 // Supply the Bar30 receipt timestamp associated with the depth passed to
 // update(). A zero stamp withdraws derivative feedback.
 void setPressureSampleStamp(uint32_t stamp_ms);
+#ifdef SROT_ICM_CONTROL
+// Positive-down, gravity-compensated acceleration from the same ICM sample
+// as the attitude. A zero stamp withdraws the inertial contribution.
+void setVerticalAcceleration(uint32_t stamp_us, float down_accel);
+#endif
 
 // One step. stick_throttle −1..1 (up = ascend). Returns heave demand −1..1 and
 // writes the current target depth to target_out.
