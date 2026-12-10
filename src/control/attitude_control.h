@@ -83,8 +83,13 @@ float rateAxis(int axis, float rate_cmd, float meas_rate, float dt);
 
 // Raw rate-PID integral for diagnostics (0=roll,1=pitch,2=yaw), in error*time.
 // The fraction of each axis the thrust allocation delivered last tick (mixer::Authority).
-// A cut axis may unwind its integrator but not grow it (pid.h).
+// A cut axis may unwind its integrator. ICM control uses the previous
+// allocation's signed request in controller body coordinates.
+#ifdef SROT_ICM_CONTROL
+void setAuthority(float roll, float pitch, float yaw, rotation::Vector requested);
+#else
 void setAuthority(float roll, float pitch, float yaw);
+#endif
 
 float rateIntegral(int axis);
 

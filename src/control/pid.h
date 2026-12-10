@@ -64,6 +64,13 @@ public:
     // controllers), which at 500 Hz is 2 ms.
     void setAuthority(float delivered) {
         _authority = isfinite(delivered) ? constrain(delivered, 0.0f, 1.0f) : 1.0f;
+        _limitedDirection = 0;
+    }
+    void setDirectionalAuthority(float delivered, float requested) {
+        setAuthority(delivered);
+        if (_authority < AUTHORITY_CUT && isfinite(requested)) {
+            _limitedDirection = (requested > 0.0f) - (requested < 0.0f);
+        }
     }
     // Below this the axis counts as cut. Not 1.0: a scale of 0.999 is arithmetic.
     static constexpr float AUTHORITY_CUT = 0.98f;
@@ -71,10 +78,10 @@ public:
     // Feedforward participates in output saturation and allocation anti-windup.
     // Derivative is taken on the measurement (no setpoint-kick).
     float update(float setpoint, float measurement, float dt, float feedforward = 0.0f,
-                 uint32_t measurement_us = 0) {
+                 uint32_t measurement_us = 0, float targetFeedforwardGain = 0.0f) {
         // A non-finite input contributes nothing and must not touch stored state.
         if (!isfinite(setpoint) || !isfinite(measurement) || !isfinite(dt) ||
-            !(dt > 0.0f) || !isfinite(feedforward)) {
+            !(dt > 0.0f) || !isfinite(feedforward) || !isfinite(targetFeedforwardGain)) {
             return 0.0f;
         }
         // Self-heal if state was somehow poisoned (belt-and-braces with the check above).
@@ -90,6 +97,7 @@ public:
             _sp_f = setpoint;
         }
         setpoint = _sp_f;
+        feedforward += targetFeedforwardGain * setpoint;
 
         const float err = setpoint - measurement;
 
@@ -120,10 +128,18 @@ public:
         const float out_unsat = _kp * err + _integ + _kd * _deriv + feedforward;
         const bool  push_high = (out_unsat >=  _outmax) && (err > 0.0f);
         const bool  push_low  = (out_unsat <= -_outmax) && (err < 0.0f);
-        // Cut by the allocation, and this error would raise the output's magnitude.
-        const bool  starved   = (_authority < AUTHORITY_CUT) && (err * out_unsat > 0.0f);
+        // Legacy callers can only infer the direction from the present demand.
+        const bool starved = !_limitedDirection && _authority < AUTHORITY_CUT && err * out_unsat > 0.0f;
         if (!push_high && !push_low && !starved) {
-            _integ = constrain(_integ + _ki * err * dt, -_imax, _imax);
+            float next = constrain(_integ + _ki * err * dt, -_imax, _imax);
+            // In the direction the previous allocation clipped, allow existing
+            // opposite-sign integral to unwind as far as zero.
+            if ((_limitedDirection > 0 && next > _integ) ||
+                (_limitedDirection < 0 && next < _integ)) {
+                const float limit = _integ * _limitedDirection < 0.0f ? 0.0f : _integ;
+                next = _limitedDirection > 0 ? fminf(next, limit) : fmaxf(next, limit);
+            }
+            _integ = next;
         }
 
         const float out = _kp * err + _integ + _kd * _deriv + feedforward;
@@ -132,7 +148,7 @@ public:
     }
 
     void reset() { _integ = 0; _first = true; _prev_meas = 0; _deriv = 0; _sp_f = 0;
-                   _authority = 1.0f; _measurement_us = 0; }
+                   _authority = 1.0f; _limitedDirection = 0; _measurement_us = 0; }
 
     // Retain the error*time diagnostic API while storing weighted output effort.
     float integral() const {
@@ -178,4 +194,5 @@ private:
     float _fltt  = 0.0f;           // 0 = target filter off
     bool  _first = true;
     float _authority = 1.0f;       // fraction of the last output the allocation delivered
+    int8_t _limitedDirection = 0;  // sign of the previous curtailed body-axis demand
 };

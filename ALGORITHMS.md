@@ -268,6 +268,16 @@ an edge that the controller never observed. Use matched runs
 with deliberate excitation in the motion band to evaluate delay and the
 individual ESC harmonic report to decide which vibration peaks to target.
 
+In the ICM rate controller, rate feedforward uses the same shaped and
+target-filtered command as feedback. Existing feedforward gains keep their
+units and steady-state gain. Derivative feedback still follows gyro
+sample timestamps and does not react directly to a target step.
+The allocator reports the fraction of torque delivered, and the ICM
+controller remembers the direction of the request before FRAME_REVERSE.
+On the next tick, integration toward a clipped direction can unwind an
+opposite-sign integral to zero. Tracking error away from the clipped
+direction can integrate normally, subject to the PID output limits.
+
 ### Standard profile
 
 Two nested loops per axis. **Outer (angle) loop** turns an angle error into a desired rate;

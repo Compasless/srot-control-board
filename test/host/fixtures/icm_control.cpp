@@ -430,5 +430,53 @@ int main() {
     attitude::reset();
     yawTick(0,0,NAN);
     assert(r == 0 && attitude::rateIntegralOutput(0) == 0);
-    puts("ICM attitude: holdover, rate shaping, timestamped notch and rate feedback PASS");
+    // Target feedforward shares FLTT with feedback and keeps its steady gain.
+    g_params = Params{};
+    g_params.rat_rll_ff = .5f;
+    g_params.rat_rll_fltt = 5.f;
+    attitude::reset();
+    attitude::acro(0,0,0,0,0,0,tick,r,p,y);
+    assert(r == 0);
+    attitude::acro(.5f,0,0,0,0,0,tick,r,p,y);
+    assert(attitude::trackingTarget(loggedTarget));
+    const float alpha = tick / (tick + 1.f / (2.f * float(M_PI) * 5.f));
+    assert(std::fabs(r - .5f * alpha * loggedTarget.x) < 1e-6f);
+    for (unsigned i = 0; i < 1200; ++i)
+        attitude::acro(.5f,0,0,0,0,0,tick,r,p,y);
+    assert(attitude::trackingTarget(loggedTarget));
+    assert(std::fabs(r - .5f * loggedTarget.x) < 1e-5f);
+
+    // On reversal, saturation of the previous positive effort should not
+    // freeze a negative correction. A negative integral can unwind to zero
+    // against a positive clip and stops there until authority returns.
+    for (const float sign : {-1.f, 1.f}) {
+        PID directional;
+        directional.setGains(0, 1, 0);
+        directional.setFilters(0, 0);
+        directional.setDirectionalAuthority(.25f, sign*.4f);
+        for (unsigned i=0; i<20; ++i)
+            directional.update(sign, 0, tick);
+        assert(directional.integralOutput() == 0);
+        directional.update(-sign, 0, tick, -sign*.2f);
+        assert(directional.integralOutput()*sign < 0);
+        directional.update(sign*2, 0, tick);
+        assert(directional.integralOutput() == 0);
+        directional.setDirectionalAuthority(1, sign*.4f);
+        directional.update(sign, 0, tick);
+        assert(directional.integralOutput()*sign > 0);
+        directional.setDirectionalAuthority(0, sign*.4f);
+        directional.reset();
+        directional.update(sign, 0, tick);
+        assert(directional.integralOutput()*sign > 0);
+    }
+    // Exercise the normal ACRO entry with independent allocation directions.
+    g_params = Params{};
+    g_params.rat_rll_i = g_params.rat_pit_i = g_params.rat_yaw_i = 1;
+    g_params.rat_rll_imax = g_params.rat_pit_imax = g_params.rat_yaw_imax = 1;
+    attitude::reset();
+    attitude::setAuthority(.5f, .5f, 1.f, {1,-1,0});
+    attitude::acro(.5f,.5f,.5f,0,0,0,tick,r,p,y);
+    assert(attitude::rateIntegralOutput(0) == 0);
+    assert(attitude::rateIntegralOutput(1) > 0 && attitude::rateIntegralOutput(2) > 0);
+    puts("ICM attitude: holdover, rate shaping, timestamped notch, filtered feedforward and directional anti-windup PASS");
 }

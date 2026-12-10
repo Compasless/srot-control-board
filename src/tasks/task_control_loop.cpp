@@ -1450,6 +1450,9 @@ void Task_ControlLoop(void* pv) {
             // flipped. Negating earlier (at the setpoints) would invert the pilot's stick but
             // NOT the stabilisation loops, which is the half-fix that leaves a vehicle
             // flyable in MANUAL and divergent in STABILIZE.
+#ifdef SROT_ICM_CONTROL
+            const rotation::Vector requestedTorque{roll, pitch, yaw};
+#endif
             if (g_params.frame_reverse > 0.5f) {
                 roll = -roll; pitch = -pitch; yaw = -yaw;
                 thr  = -thr;  fwd   = -fwd;   lat = -lat;
@@ -1466,7 +1469,11 @@ void Task_ControlLoop(void* pv) {
             if (delivered.pitch < PID::AUTHORITY_CUT) limitedAxes |= 2;
             if (delivered.yaw < PID::AUTHORITY_CUT) limitedAxes |= 4;
 #endif
+#ifdef SROT_ICM_CONTROL
+            attitude::setAuthority(delivered.roll, delivered.pitch, delivered.yaw, requestedTorque);
+#else
             attitude::setAuthority(delivered.roll, delivered.pitch, delivered.yaw);
+#endif
             depth::setAuthority(delivered.heave);
             mixer::noteFlightAuthority(delivered);
             mixer::toDshot(norm, in.dir, armed, dshot);

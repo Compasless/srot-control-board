@@ -67,13 +67,14 @@ static float closingRate(float error, float gain, float rateLimit, float accel) 
 }
 #endif
 
-static inline float updateRate(PID& pid, unsigned axis, float target, float rate, float dt, float ff) {
+static inline float updateRate(PID& pid, unsigned axis, float target, float rate, float dt, float ffGain) {
 #ifdef SROT_ICM_CONTROL
     if (s_rate_filter_valid) rate = s_filtered_rates[axis];
+    return pid.update(target, rate, dt, 0.0f, s_gyro_stamp_us, ffGain);
 #else
     (void)axis;
+    return pid.update(target, rate, dt, ffGain * target, s_gyro_stamp_us);
 #endif
-    return pid.update(target, rate, dt, ff, s_gyro_stamp_us);
 }
 
 // Yaw heading-hold: when the yaw stick is centred we hold this captured heading.
@@ -153,9 +154,9 @@ static void commandRates(rotation::Vector target, rotation::Vector feedback, rot
 #ifdef SROT_ICM_VIBRATION_LOG
     s_target_updated = true;
 #endif
-    roll = updateRate(s_rate_roll, 0, s_shaped_rate.x, feedback.x, dt, g_params.rat_rll_ff*s_shaped_rate.x);
-    pitch = updateRate(s_rate_pitch, 1, s_shaped_rate.y, feedback.y, dt, g_params.rat_pit_ff*s_shaped_rate.y);
-    yaw = updateRate(s_rate_yaw, 2, s_shaped_rate.z, feedback.z, dt, g_params.rat_yaw_ff*s_shaped_rate.z);
+    roll = updateRate(s_rate_roll, 0, s_shaped_rate.x, feedback.x, dt, g_params.rat_rll_ff);
+    pitch = updateRate(s_rate_pitch, 1, s_shaped_rate.y, feedback.y, dt, g_params.rat_pit_ff);
+    yaw = updateRate(s_rate_yaw, 2, s_shaped_rate.z, feedback.z, dt, g_params.rat_yaw_ff);
 }
 
 void AxisTurn::start(Axis axis, float angleRad, float rateRadS) {
@@ -336,9 +337,9 @@ void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
     }
 
     // Inner rate loop → torque, with feedforward (crisper small commands).
-    out_roll  = updateRate(s_rate_roll, 0, des_roll_rate, gx, dt, g_params.rat_rll_ff * des_roll_rate);
-    out_pitch = updateRate(s_rate_pitch, 1, des_pitch_rate, gy, dt, g_params.rat_pit_ff * des_pitch_rate);
-    out_yaw   = updateRate(s_rate_yaw, 2, des_yaw_rate, gz, dt, g_params.rat_yaw_ff * des_yaw_rate);
+    out_roll  = updateRate(s_rate_roll, 0, des_roll_rate, gx, dt, g_params.rat_rll_ff);
+    out_pitch = updateRate(s_rate_pitch, 1, des_pitch_rate, gy, dt, g_params.rat_pit_ff);
+    out_yaw   = updateRate(s_rate_yaw, 2, des_yaw_rate, gz, dt, g_params.rat_yaw_ff);
 #endif
 }
 
@@ -353,17 +354,25 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
 #ifdef SROT_ICM_CONTROL
     commandRates({rr,pr,yr},{gx,gy,gz},bodyAcceleration(),dt,out_roll,out_pitch,out_yaw);
 #else
-    out_roll  = updateRate(s_rate_roll, 0, rr, gx, dt, g_params.rat_rll_ff * rr);
-    out_pitch = updateRate(s_rate_pitch, 1, pr, gy, dt, g_params.rat_pit_ff * pr);
-    out_yaw   = updateRate(s_rate_yaw, 2, yr, gz, dt, g_params.rat_yaw_ff * yr);
+    out_roll  = updateRate(s_rate_roll, 0, rr, gx, dt, g_params.rat_rll_ff);
+    out_pitch = updateRate(s_rate_pitch, 1, pr, gy, dt, g_params.rat_pit_ff);
+    out_yaw   = updateRate(s_rate_yaw, 2, yr, gz, dt, g_params.rat_yaw_ff);
 #endif
 }
 
+#ifdef SROT_ICM_CONTROL
+void setAuthority(float roll, float pitch, float yaw, rotation::Vector requested) {
+    s_rate_roll.setDirectionalAuthority(roll, requested.x);
+    s_rate_pitch.setDirectionalAuthority(pitch, requested.y);
+    s_rate_yaw.setDirectionalAuthority(yaw, requested.z);
+}
+#else
 void setAuthority(float roll, float pitch, float yaw) {
     s_rate_roll.setAuthority(roll);
     s_rate_pitch.setAuthority(pitch);
     s_rate_yaw.setAuthority(yaw);
 }
+#endif
 
 float rateIntegral(int axis) {
     switch (axis) {
