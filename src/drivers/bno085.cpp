@@ -32,6 +32,10 @@ protected:
         _HAL.open = recordOpen;
         transportWrite_ = _HAL.write;
         _HAL.write = writePacket;
+#ifdef SROT_ICM42605
+        transportRead_ = _HAL.read;
+        _HAL.read = readPacket;
+#endif
         const bool ready = Adafruit_BNO08x::_init(sensorId);
         _HAL.open = transportOpen_;
         if (!ready) close();
@@ -43,6 +47,23 @@ private:
         sessionOpen_ = true;
         return transportOpen_(hal);
     }
+
+#ifdef SROT_ICM42605
+    static int readPacket(sh2_Hal_t* hal, uint8_t* data, unsigned len, uint32_t* stamp) {
+        // A 128-byte SHTP chunk takes nearly 3 ms at 400 kHz before bus or
+        // scheduler delays. Only the sensor task uses Wire's timeout, and
+        // the ICM submits its own transactions with a separate deadline.
+        constexpr uint16_t bnoReadTimeoutMs = 8;
+        const uint16_t previous = Wire.getTimeOut();
+        const bool extend = previous < bnoReadTimeoutMs;
+        if (extend) Wire.setTimeOut(bnoReadTimeoutMs);
+        const int received = transportRead_(hal, data, len, stamp);
+        if (extend) Wire.setTimeOut(previous);
+        return received;
+    }
+
+    static int (*transportRead_)(sh2_Hal_t*, uint8_t*, unsigned, uint32_t*);
+#endif
 
     static int writePacket(sh2_Hal_t* hal, uint8_t* data, unsigned len) {
         const int written = transportWrite_(hal, data, len);
@@ -65,6 +86,9 @@ private:
 int (*BnoSession::transportOpen_)(sh2_Hal_t*) = nullptr;
 int (*BnoSession::transportWrite_)(sh2_Hal_t*, uint8_t*, unsigned) = nullptr;
 bool BnoSession::sessionOpen_ = false;
+#ifdef SROT_ICM42605
+int (*BnoSession::transportRead_)(sh2_Hal_t*, uint8_t*, unsigned, uint32_t*) = nullptr;
+#endif
 
 static BnoSession s_bno(PIN_BNO_RESET);
 static bool s_ok = false;

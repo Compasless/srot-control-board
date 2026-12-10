@@ -23,6 +23,9 @@ and verified after each output-inhibited run.
 | Same bus clear, plus ready-gated BNO HAL and line tracing | 195.40 | 393.55 ms | 0 |
 | 400 kHz, tracing transfers around the first low-line timeouts | 198.37 | 234.14 ms | 0 |
 | 400 kHz, TDK ICM interface settings and open-drain boot recovery | 196.20 | 468.41 ms | 0 |
+| TDK settings, BNO ready-gated with packet transfers kept adjacent | 199.84 | 254.07 ms | 0 |
+| Same ready-gated variant with an 8 ms BNO read budget | 200.71 | 9.99 ms | 0 |
+| 8 ms BNO read budget with the normal BNO polling path | 200.72 | 10.10 ms | 0 |
 
 The BNO-paused run qualifies raw acquisition only. The software-driven bus
 produced no usable BNO telemetry, and its peak ICM sample gap still exceeded
@@ -52,6 +55,24 @@ hardware timeout in the sampled fault windows, compared with five in
 the initial trace. A BNO read still timed out with both lines low at
 15.018 s and the ICM gap reached 468.41 ms. This run did not qualify
 the combined controller.
+
+Keeping BNO header and continuation reads adjacent reduced failed ICM
+transfers to 26 over 73.5 s. Increasing the allowed BNO read time to 8 ms
+in that variant produced zero ICM transfer errors over 73.5 s. Neither
+variant produced a complete BNO telemetry frame. The 8 ms trace also
+reported no fresh BNO tilt sample, independently of the diagnostic
+telemetry's gyro and acceleration freshness gates. Both remained bench
+images. They do not establish reliable coexistence on the bus.
+
+With the same 8 ms read budget and the ordinary BNO polling path, the ICM
+passed acquisition for 73.54 s while the BNO produced 677 complete
+SCALED_IMU2 frames. Bar30 stayed healthy and the ICM recorded no transfer
+errors in the measurement window. The BNO tilt receipt age sampled every
+five seconds was 6–20 ms, with one reading at 62 ms. The observer remained
+invalid with the illustrative
+zero mount. In the stationary pose, the measured gravity directions had a
+dot product of approximately -0.997 with that mount setting. A single pose
+cannot establish the full body rotation.
 
 The best timed bus-clear trial still exceeded the 20 ms limit. Combined
 qualification requires fresh ICM samples and an accepted BNO tilt reference

@@ -1,3 +1,4 @@
+#define SROT_ICM42605
 #include <cassert>
 #include <cstdio>
 #include "drivers/bno085.h"
@@ -5,14 +6,20 @@
 struct sh2_Hal_t {
     int (*open)(sh2_Hal_t*);
     int (*write)(sh2_Hal_t*, uint8_t*, unsigned);
+    int (*read)(sh2_Hal_t*, uint8_t*, unsigned, uint32_t*);
 };
 
 enum class Attempt { Ready, NoAck, NoSlot, ProductIdError };
 static Attempt attempt = Attempt::Ready;
 static bool allocated;
 static unsigned opened, closed, probes, polls, reportWrites, transportWrites;
-static int sendResult;
-static int Wire;
+static int sendResult, readResult;
+static uint16_t timeoutDuringRead;
+static struct MockWire {
+    uint16_t timeout = 50;
+    uint16_t getTimeOut() const { return timeout; }
+    void setTimeOut(uint16_t value) { timeout = value; }
+} Wire;
 constexpr int I2C_ADDR_BNO085 = 0x4A;
 constexpr int PIN_BNO_RESET = -1;
 struct sh2_SensorEvent_t { unsigned family; };
@@ -45,7 +52,7 @@ static int sh2_setCalConfig(uint8_t) {
 class Adafruit_BNO08x {
 public:
     explicit Adafruit_BNO08x(int8_t) {}
-    bool begin_I2C(uint8_t, int*) {
+    bool begin_I2C(uint8_t, MockWire*) {
         ++probes;
         if (attempt == Attempt::NoAck) return false;
         _HAL.open = [](sh2_Hal_t*) { return 0; };
@@ -53,7 +60,17 @@ public:
             ++transportWrites;
             return sendResult;
         };
+        _HAL.read = [](sh2_Hal_t*, uint8_t*, unsigned, uint32_t*) {
+            timeoutDuringRead = Wire.getTimeOut();
+            return readResult;
+        };
         return _init(0);
+    }
+
+    int mockRead() {
+        uint8_t packet[5]{};
+        uint32_t time = 0;
+        return _HAL.read(&_HAL, packet, sizeof(packet), &time);
     }
 
     int mockSend() {
@@ -137,6 +154,12 @@ int main() {
     assert(poll(sample) && polls == 4 && opened == 4 && closed == 3);
     assert(sample.attitude_stamp_ms == millis() && sample.gyro_stamp_ms == millis());
     assert(!s_poll_sample);
+    readResult = 5;
+    assert(s_bno.mockRead() == 5 && timeoutDuringRead == 50 && Wire.getTimeOut() == 50);
+    Wire.setTimeOut(4);
+    assert(s_bno.mockRead() == 5 && timeoutDuringRead == 8 && Wire.getTimeOut() == 4);
+    readResult = 0;
+    assert(s_bno.mockRead() == 0 && timeoutDuringRead == 8 && Wire.getTimeOut() == 4);
     sendResult = 0;
     assert(s_bno.mockSend() == SH2_ERR_IO && transportWrites == 1);
     sendResult = 3;

@@ -100,7 +100,10 @@ edges, and only after a successful ICM status read. It leaves the interrupt
 attached during a shared bus outage so acquisition can resume on the next
 successful read. Its dedicated 1 ms service task can acquire samples between
 individual BNO085 and Bar30 transactions.
-ESP-IDF serializes transfers on the shared I²C port. The slower BNO task
+ESP-IDF serializes transfers on the shared I²C port. BNO reads have an
+8 ms minimum transfer budget to accommodate long SHTP chunks. Their
+temporary timeout is restored before the Bar30 can use Wire. The ICM
+keeps its own 4 ms transaction budget. The slower BNO task
 publishes its reference with the original receipt timestamp before any
 synchronous calibration save.
 On the commissioning board, direct reads delivered more fresh samples
