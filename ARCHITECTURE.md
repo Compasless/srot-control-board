@@ -66,6 +66,11 @@ Control and DShot run every **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
 
 ### Sensing
 
+Before initializing each I2C peripheral, startup checks the bus with both GPIO
+outputs released. For a low SDA on a released SCL, it tries up to nine
+open-drain clock pulses, waits for the clock to rise on each pulse, and sends
+a STOP once SDA is released. A line that stays low produces a startup warning.
+
 The BNO085 sensor task processes each SH-2 report in a packet and keeps
 independent receipt times for attitude, rate, gravity, linear acceleration and
 magnetic field. Up to four packets are serviced per task pass. Reports received

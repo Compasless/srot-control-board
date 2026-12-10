@@ -21,6 +21,8 @@ and verified after each output-inhibited run.
 | 400 kHz, reset only after data-ready stops and status read succeeds | 189.90 | 622.70 ms | 0 |
 | 400 kHz, clock-aware bus clear and retry on the next ICM edge | 198.23 | 239.09 ms | 0 |
 | Same bus clear, plus ready-gated BNO HAL and line tracing | 195.40 | 393.55 ms | 0 |
+| 400 kHz, tracing transfers around the first low-line timeouts | 198.37 | 234.14 ms | 0 |
+| 400 kHz, TDK ICM interface settings and open-drain boot recovery | 196.20 | 468.41 ms | 0 |
 
 The BNO-paused run qualifies raw acquisition only. The software-driven bus
 produced no usable BNO telemetry, and its peak ICM sample gap still exceeded
@@ -35,6 +37,21 @@ in 424 of the first 508 clear attempts. Attempts can repeat during the same
 outage. This leaves the source of the low levels unconfirmed. A passive
 capture of SCL, SDA and BNO H_INTN through a stall can identify the transaction
 that starts it, using the installed wiring.
+
+The subsequent transaction trace recorded both a BNO085 receive at 0x4B
+and ICM-42605 transfers at 0x68 timing out after starting with SDA and SCL
+high. The recurring 9.5 s dropout began during a BNO read at boot time
+9.559 s, after three successful ICM reads. Two short ICM timeouts also
+occurred before the BNO driver's 3 s cold-start delay ended. The initiating
+ESP32 transaction is known for those samples. The trace does not identify
+which device drove each line or rule out an electrical interaction.
+
+The follow-up configured and verified TDK's I2C interface fields and
+changed boot recovery to drive only low or release. It recorded no ICM
+hardware timeout in the sampled fault windows, compared with five in
+the initial trace. A BNO read still timed out with both lines low at
+15.018 s and the ICM gap reached 468.41 ms. This run did not qualify
+the combined controller.
 
 The best timed bus-clear trial still exceeded the 20 ms limit. Combined
 qualification requires fresh ICM samples and an accepted BNO tilt reference

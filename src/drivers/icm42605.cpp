@@ -10,6 +10,10 @@ namespace {
 constexpr uint8_t address = 0x68;
 constexpr uint8_t identity = 0x42;
 constexpr uint8_t odr200Hz = 0x07;
+constexpr uint8_t bankSelect = 0x76;
+constexpr uint8_t driveConfig = 0x13;
+constexpr uint8_t interfaceConfig4 = 0x7a; // bank 1
+constexpr uint8_t interfaceConfig6 = 0x7c; // bank 1
 constexpr uint8_t intStatus = 0x2d;
 constexpr uint8_t dataReadyFlag = 1u << 3;
 constexpr TickType_t transactionWait = pdMS_TO_TICKS(4);
@@ -37,6 +41,24 @@ bool write(uint8_t reg, uint8_t value) {
                                    transactionWait) == ESP_OK) return true;
     ++io_errors;
     return false;
+}
+
+bool setField(uint8_t reg, uint8_t mask, uint8_t value) {
+    uint8_t original, updated;
+    if (!read(reg, &original, 1)) return false;
+    if ((original & mask) == value) return true;
+    return write(reg, (original & ~mask) | value) &&
+           read(reg, &updated, 1) && (updated & mask) == value;
+}
+
+bool configureInterface() {
+    // DS-000292 section 12.3. Use I2C with a GPIO interrupt. Disable the
+    // I3C SDR/DDR and optional in-band IRQ modes while keeping I3C_EN set.
+    if (!write(bankSelect, 1)) return false;
+    const bool config = setField(interfaceConfig4, 0x40, 0) &&
+                        setField(interfaceConfig6, 0x1f, 0x10);
+    if (!write(bankSelect, 0) || !config) return false;
+    return setField(driveConfig, 0x3f, 0x09);
 }
 
 uint16_t word(const uint8_t* data) {
@@ -90,13 +112,13 @@ bool service(Sample& sample) {
 
     if (stage == Stage::Probe) {
         uint8_t id;
-        if (read(0x75, &id, 1) && id == identity && write(0x11, 1)) {
+        if (write(bankSelect, 0) && read(0x75, &id, 1) && id == identity && write(0x11, 1)) {
             stage = Stage::Configure;
             due = millis() + 10;
         } else due = now + 100;
     } else if (stage == Stage::Configure) {
         uint8_t config;
-        if (read(0x64, &config, 1) && write(0x64, config & ~0x10) &&
+        if (configureInterface() && read(0x64, &config, 1) && write(0x64, config & ~0x10) &&
             write(0x14, 0x03) &&
             write(0x4f, 0x20 | odr200Hz) && // ±1000 °/s
             write(0x50, 0x20 | odr200Hz) && // ±8 g

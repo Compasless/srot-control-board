@@ -16,7 +16,26 @@ static constexpr int INPUT_PULLDOWN = 3, RISING = 1;
 static void dataReady() {}
 static void attachInterrupt(int, void(*)(), int) { interrupt_attached = true; }
 static void detachInterrupt(int) { interrupt_attached = false; }
-static bool write(uint8_t, uint8_t) { return true; }
+static uint8_t bank, drive, intf4, intf6;
+static bool dropInterfaceWrite, failInterfaceRead;
+static void resetRegisters() {
+    bank = 0;
+    drive = 0x05;
+    intf4 = 0x03;
+    intf6 = 0x5f;
+}
+static bool write(uint8_t reg, uint8_t value) {
+    if (reg == 0x76) bank = value;
+    else if (bank == 1 && reg == 0x7a) intf4 = value;
+    else if (bank == 1 && reg == 0x7c) {
+        if (!dropInterfaceWrite) intf6 = value;
+    } else {
+        assert(bank == 0);
+        if (reg == 0x11 && value == 1) resetRegisters();
+        if (reg == 0x13) drive = value;
+    }
+    return true;
+}
 
 static void edge() {
     ++edges;
@@ -25,8 +44,16 @@ static void edge() {
 
 static bool read(uint8_t reg, uint8_t* bytes, unsigned len) {
     if (len == 1) {
+        if (bank == 1) {
+            if (failInterfaceRead) return false;
+            assert(reg == 0x7a || reg == 0x7c);
+            *bytes = reg == 0x7a ? intf4 : intf6;
+            return true;
+        }
+        assert(bank == 0);
         if (reg == 0x75) *bytes = 0x42;
         else if (reg == 0x64) *bytes = 0x10;
+        else if (reg == 0x13) *bytes = drive;
         else {
             assert(reg == 0x2d);
             ++status_reads;
@@ -50,6 +77,16 @@ static bool read(uint8_t reg, uint8_t* bytes, unsigned len) {
 int main() {
     using namespace icm42605;
     Sample sample;
+    resetRegisters();
+    failInterfaceRead = true;
+    assert(!configureInterface() && bank == 0);
+    failInterfaceRead = false;
+    dropInterfaceWrite = true;
+    assert(!configureInterface() && bank == 0 && intf6 == 0x5f);
+    dropInterfaceWrite = false;
+    intf4 |= 0x40;
+    assert(configureInterface() && bank == 0);
+    assert(intf4 == 0x03 && intf6 == 0x50 && drive == 0x09);
     assert(!readLatest(sample));
     edge();
     assert(readLatest(sample) && sample.stamp_us == 5000);
@@ -84,6 +121,7 @@ int main() {
         assert(!service(sample));
         host_millis += 50;
         assert(!service(sample) && interrupt_attached);
+        assert(bank == 0 && intf4 == 0x03 && intf6 == 0x50 && drive == 0x09);
         host_millis += 5;
         ++edges;
         edge_us = millis()*1000;

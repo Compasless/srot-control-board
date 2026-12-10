@@ -27,6 +27,7 @@ cases = {
     'icm_output_isolated': [],
     'icm_driver': [],
     'icm_worker': [],
+    'i2c_boot_recovery': [],
     'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
     'bno_session': [],
@@ -94,11 +95,11 @@ for name, modules in cases.items():
             source = (root/'src/drivers/icm42605.cpp').read_text()
             start = source.index('constexpr uint8_t identity')
             regs = source[start:source.index('constexpr TickType_t transactionWait',start)]
-            start = source.index('uint16_t word(')
+            start = source.index('bool setField(')
             acquisition = source[start:source.index('} // namespace', start)]
             start = source.index('bool service(Sample& sample)')
             service = source[start:source.index('uint32_t missed()',start)]
-            (Path(d)/'icm_driver.inc').write_text(acquisition + regs + service)
+            (Path(d)/'icm_driver.inc').write_text(regs + acquisition + service)
         if name == 'icm_output_isolated':
             source = (root/'src/drivers/thruster_link.cpp').read_text()
             start = source.index('void begin()')
@@ -116,6 +117,11 @@ for name, modules in cases.items():
             source = (root/'src/drivers/thruster_link.cpp').read_text()
             start = source.index('void send(')
             (Path(d)/'torpedo_send.inc').write_text(source[start:source.index('void sendConfig(', start)])
+        if name == 'i2c_boot_recovery':
+            source = (root / 'src/main.cpp').read_text(encoding='utf-8')
+            start = source.index('static bool waitForI2cClock(')
+            end = source.index('// The single global shared state', start)
+            (Path(d) / 'i2c_boot_recovery.inc').write_text(source[start:end])
         if name == 'baro_zero':
             source = (root/'src/tasks/task_sensor_read.cpp').read_text()
             start = source.index('        if (baro_new) {')

@@ -86,6 +86,11 @@ adds the mag to the fusion.
 
 ### ICM-control commissioning profile
 
+The ICM driver applies TDK's I2C interface settings before starting the
+gyroscope. It disables I3C SDR, DDR and in-band interrupts, sets I2C slew
+rate, verifies the changed fields, and returns to register bank 0.
+[ICM-42605 datasheet, section 12.3](https://www.mouser.com/pdfDocs/DS-ICM-42605v1-2.pdf#page=54)
+
 The ICM driver reads six axes in one burst against the latest data-ready
 edge. It rejects a read if a new edge arrives during the transaction and
 counts edges skipped before the next accepted sample. After a failed burst

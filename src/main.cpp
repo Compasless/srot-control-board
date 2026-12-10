@@ -55,20 +55,53 @@ static const char* resetReasonStr(esp_reset_reason_t r) {
     }
 }
 
-// Free an I2C bus wedged by a slave that was left holding SDA low across a warm reset
-// (EN button / brown-out) — the classic "boots on power-on, freezes on reset" cause.
-// Clock SCL until the slave releases SDA, then issue a STOP. Call BEFORE Wire.begin().
-static void i2cBusRecover(int sda, int scl) {
-    pinMode(scl, OUTPUT); pinMode(sda, INPUT_PULLUP);
-    for (int i = 0; i < 9 && digitalRead(sda) == LOW; ++i) {   // clock a stuck slave out
-        digitalWrite(scl, LOW);  delayMicroseconds(5);
-        digitalWrite(scl, HIGH); delayMicroseconds(5);
+// Board startup has exclusive access to the pins until Wire.begin().
+static bool waitForI2cClock(int scl) {
+    constexpr uint32_t stretchLimitUs = 450;
+    const uint32_t started = micros();
+    while (digitalRead(scl) == LOW) {
+        if (micros() - started >= stretchLimitUs) return false;
+        delayMicroseconds(5);
     }
-    // STOP condition: SDA low→high while SCL is high.
-    pinMode(sda, OUTPUT); digitalWrite(sda, LOW);  delayMicroseconds(5);
-    digitalWrite(scl, HIGH); delayMicroseconds(5);
-    digitalWrite(sda, HIGH); delayMicroseconds(5);
-    pinMode(sda, INPUT); pinMode(scl, INPUT);      // release; Wire.begin() reconfigures them
+    return true;
+}
+
+static bool i2cBusRecover(int sda, int scl) {
+    digitalWrite(sda, HIGH);
+    digitalWrite(scl, HIGH);
+    pinMode(sda, OUTPUT_OPEN_DRAIN | PULLUP);
+    pinMode(scl, OUTPUT_OPEN_DRAIN | PULLUP);
+    delayMicroseconds(5);
+
+    bool clockHigh = waitForI2cClock(scl);
+    if (clockHigh && digitalRead(sda) == LOW) {
+        for (int pulse = 0; pulse < 9 && digitalRead(sda) == LOW; ++pulse) {
+            digitalWrite(scl, LOW);
+            delayMicroseconds(5);
+            digitalWrite(scl, HIGH);
+            clockHigh = waitForI2cClock(scl);
+            if (!clockHigh) break;
+            delayMicroseconds(5);
+        }
+
+        // A STOP requires an observed high SCL. Leave both pins released
+        // if a target keeps them low.
+        if (clockHigh && digitalRead(sda) == HIGH) {
+            digitalWrite(scl, LOW);
+            digitalWrite(sda, LOW);
+            delayMicroseconds(5);
+            digitalWrite(scl, HIGH);
+            clockHigh = waitForI2cClock(scl);
+            delayMicroseconds(5);
+            digitalWrite(sda, HIGH);
+            delayMicroseconds(5);
+        }
+    }
+
+    const bool idle = clockHigh && digitalRead(scl) == HIGH && digitalRead(sda) == HIGH;
+    pinMode(sda, INPUT_PULLUP);
+    pinMode(scl, INPUT_PULLUP);
+    return idle;
 }
 
 // The single global shared state (declared extern in state_types.h).
@@ -113,10 +146,11 @@ void setup() {
     // Arduino default (50 ms) — the BNO085's initial SHTP advertisement is a large
     // multi-hundred-byte read, and a shortened timeout aborts it (begin_I2C fails →
     // no IMU data at all).
-    // Recover either bus if a slave was left holding SDA low across a warm reset
-    // (else begin_I2C/first read wedges → the "EN-reset freeze"). No-op on a clean bus.
-    i2cBusRecover(PIN_I2C0_SDA, PIN_I2C0_SCL);
-    i2cBusRecover(PIN_I2C1_SDA, PIN_I2C1_SCL);
+    // A slave may still hold a line low after a warm reset.
+    if (!i2cBusRecover(PIN_I2C0_SDA, PIN_I2C0_SCL))
+        mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "I2C0 lines held low at startup");
+    if (!i2cBusRecover(PIN_I2C1_SDA, PIN_I2C1_SCL))
+        mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "I2C1 lines held low at startup");
     Wire.begin(PIN_I2C0_SDA, PIN_I2C0_SCL, I2C0_FREQ);
     // Bus1: OLED + PCA9685 expander, standard speed.
     Wire1Bus.begin(PIN_I2C1_SDA, PIN_I2C1_SCL, I2C1_FREQ);
