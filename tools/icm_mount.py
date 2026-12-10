@@ -79,14 +79,44 @@ def rotation_matrix(pairs):
     )
 
 
+def cross(a, b):
+    x, y, z = a
+    u, v, w = b
+    return (y*w-z*v, z*u-x*w, x*v-y*u)
+
+
+def acceleration_offset(means):
+    # A still accelerometer has the same gravity magnitude in every pose.
+    # For an opposing pair, the offset lies on the plane equidistant from
+    # the two measured points even when the hull missed the nominal angle.
+    pairs = (("front_down", "rear_down"), ("right_down", "left_down"),
+             ("bottom_down", "top_down"))
+    normals, offsets = [], []
+    for first, second in pairs:
+        a, b = means[first], means[second]
+        normal = unit(tuple(x-y for x, y in zip(a, b)))
+        normals.append(normal)
+        offsets.append(dot(normal, tuple((x+y)/2 for x, y in zip(a, b))))
+    rows = (cross(normals[1], normals[2]), cross(normals[2], normals[0]),
+            cross(normals[0], normals[1]))
+    volume = dot(normals[0], rows[0])
+    if abs(volume) < .90:
+        raise ValueError("Acceleration offset needs three independent opposing pose pairs")
+    bias = tuple(dot(column, offsets)/volume for column in zip(*rows))
+    if dot(bias, bias) > 1:
+        raise ValueError("Acceleration offset exceeds 1 m/s²")
+    return bias
+
+
 def solve(poses):
     if not isinstance(poses, dict) or set(poses) != set(POSES):
         raise ValueError("Capture must contain all six labeled hull poses")
     means = {pose: pose_mean(poses[pose], pose) for pose in POSES}
-    bias = tuple(sum(axis) / len(means) for axis in zip(*means.values()))
-    # Removing a common acceleration offset avoids mistaking chip bias for
-    # mounting tilt. This offset is reported separately from rotation.
-    pairs = [(unit(tuple(x - b for x, b in zip(means[pose], bias))), target)
+    center = tuple(sum(axis) / len(means) for axis in zip(*means.values()))
+    # Centering keeps a common chip offset from skewing the rotation fit.
+    # The acceleration offset below uses the gravity norm to account for
+    # uneven pose angles rather than assuming the six directions sum to zero.
+    pairs = [(unit(tuple(x - b for x, b in zip(means[pose], center))), target)
              for pose, target in POSES.items()]
     matrix = rotation_matrix(pairs)
     errors = {pose: angular_error(tuple(dot(row, chip) for row in matrix), target)
@@ -102,7 +132,7 @@ def solve(poses):
         roll, yaw = 0.0, math.atan2(-x[1], y[1])
     else:
         roll, yaw = math.atan2(z[1], z[2]), math.atan2(y[0], x[0])
-    return tuple(math.degrees(a) for a in (roll, pitch, yaw)), errors, bias
+    return tuple(math.degrees(a) for a in (roll, pitch, yaw)), errors, acceleration_offset(means)
 
 
 class BenchSamples:
@@ -231,6 +261,8 @@ def main():
     print("Estimated chip-axis acceleration offset (m/s²)", ", ".join(f"{x:.3f}" for x in bias))
     for axis, angle in zip(("ROLL", "PITCH", "YAW"), angles):
         print(f"-D SROT_ICM_{axis}_DEG={angle:.4f}")
+    for axis, value in zip("XYZ", bias):
+        print(f"-D SROT_ICM_ACCEL_BIAS_{axis}={value:.5f}")
 
 
 if __name__ == "__main__":

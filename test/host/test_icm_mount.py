@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from icm_mount import BenchSamples, FIELDS, GRAVITY, POSES, load_poses, solve
+from icm_mount import BenchSamples, FIELDS, GRAVITY, POSES, acceleration_offset, load_poses, solve, unit
 
 
 def matrix(roll, pitch, yaw):
@@ -63,6 +63,28 @@ class MountTest(unittest.TestCase):
         poses.pop("left_down")
         with self.assertRaisesRegex(ValueError, "six labeled"):
             solve(poses)
+
+    def test_offset_fit_with_uneven_pose_angles(self):
+        bias = (.31, -.17, .14)
+        transform = matrix(.37, -.50, .76)
+        poses = {}
+        # Every pose is tilted slightly towards the same direction. Their
+        # mean includes a gravity component even though the true bias is fixed.
+        for pose, body in POSES.items():
+            direction = unit(tuple(x+y for x, y in zip(body, (.04, .01, -.03))))
+            chip = (sum(x*y for x, y in zip(axis, direction)) for axis in zip(*transform))
+            poses[pose] = tuple(GRAVITY * x + y for x, y in zip(chip, bias))
+        center = tuple(sum(axis)/len(poses) for axis in zip(*poses.values()))
+        self.assertGreater(math.dist(center, bias), .25)
+        self.assertLess(math.dist(acceleration_offset(poses), bias), 1e-6)
+        poses["right_down"] = poses["front_down"]
+        poses["left_down"] = poses["rear_down"]
+        with self.assertRaisesRegex(ValueError, "independent opposing"):
+            acceleration_offset(poses)
+        base = {pose: tuple(GRAVITY*a + b for a, b in zip(direction, (1.1, 0, 0)))
+                for pose, direction in POSES.items()}
+        with self.assertRaisesRegex(ValueError, "exceeds 1"):
+            acceleration_offset(base)
 
     def test_combines_independent_pose_captures(self):
         transform = matrix(.2, -.6, 1.2)

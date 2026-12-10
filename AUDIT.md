@@ -1,5 +1,17 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Measured ICM accelerometer offset
+
+Fitting the equal-gravity planes of the six stationary poses gave a chip
+offset of (−0.01665, 0.00386, 0.36354) m/s². The Torpedo 7 ICM builds
+subtract this vector from specific force before the mounting rotation.
+The gravity-magnitude RMS error across the six pose means fell from
+0.213 to 0.041 m/s². Applying the same calibration offline to the separate
+5,119-edge static capture reduced its magnitude RMS error from 0.327 to
+0.068 m/s². These scores isolate acceleration magnitude. Remaining tilt
+misalignment, accelerometer scale and loaded navigation need their own
+checks.
+
 ## 2026-12-10 — ICM mount and estimator startup
 
 The installed Torpedo 7 mount fit all six stationary directions with a

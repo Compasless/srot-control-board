@@ -130,7 +130,8 @@ To measure the mount with the disarmed logging firmware, run
 `python tools/icm_mount.py capture COM9 icm-poses.json` with pyserial and
 pymavlink available. The six prompts refer to the hull's forward-right-down
 body frame. The tool pairs axes from fresh raw samples and reports fit
-residuals, an acceleration-offset estimate, and the mounting build flags.
+residuals, mounting flags, and chip-axis acceleration-offset flags. The
+offset fit uses the equal gravity magnitude across opposing static poses.
 `python tools/icm_mount.py fit icm-poses.json` repeats the fit offline.
 For an assisted capture, hold one position and run
 `python tools/icm_mount.py capture-pose COM9 bottom_down bottom.json`.
@@ -146,6 +147,10 @@ The propulsion commissioning profile requires active frame 4 at arming,
 keeps USB at 115200 baud, and records ICM rate and ESC evidence to SD when
 available. It sends open-loop DShot demand. The first runs under load provide
 the motor-harmonic evidence for selecting RPM notch sources.
+Both profiles subtract the measured chip-axis acceleration offset before
+rotating specific force into the hull frame. This corrects the input to
+ICM tilt checks and the acceleration supplied to fused distance control.
+Raw ICM samples in diagnostics and logs retain their original values.
 
 For an output-isolated control build, extend `esp32-icm-bench` in a local
 PlatformIO config and inherit its build flags. Add `-DSROT_ICM_CONTROL`

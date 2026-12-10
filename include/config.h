@@ -238,6 +238,16 @@
     !defined(SROT_ICM_PITCH_DEG) || !defined(SROT_ICM_YAW_DEG))
 #error "ICM control requires a qualified sensor-to-body mounting rotation"
 #endif
+#if defined(SROT_ICM_ACCEL_BIAS_X) || defined(SROT_ICM_ACCEL_BIAS_Y) || defined(SROT_ICM_ACCEL_BIAS_Z)
+#if !defined(SROT_ICM_CONTROL) || !defined(SROT_ICM_ACCEL_BIAS_X) || \
+    !defined(SROT_ICM_ACCEL_BIAS_Y) || !defined(SROT_ICM_ACCEL_BIAS_Z)
+#error "The ICM accelerometer offset requires control and all three chip axes"
+#endif
+#elif defined(SROT_ICM_CONTROL)
+#define SROT_ICM_ACCEL_BIAS_X 0.0f
+#define SROT_ICM_ACCEL_BIAS_Y 0.0f
+#define SROT_ICM_ACCEL_BIAS_Z 0.0f
+#endif
 #if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM42605)
 #error "SROTICM1 vibration logging needs ICM acquisition"
 #endif

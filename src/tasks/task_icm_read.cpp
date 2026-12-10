@@ -26,6 +26,12 @@ void Task_IcmRead(void*) {
                   SROT_ICM_YAW_DEG >= -180 && SROT_ICM_YAW_DEG <= 180, "ICM mounting rotation out of range");
     const auto mount = rotation::Quaternion::fromEuler(
         radians*SROT_ICM_ROLL_DEG, radians*SROT_ICM_PITCH_DEG, radians*SROT_ICM_YAW_DEG);
+    constexpr float biasX = SROT_ICM_ACCEL_BIAS_X;
+    constexpr float biasY = SROT_ICM_ACCEL_BIAS_Y;
+    constexpr float biasZ = SROT_ICM_ACCEL_BIAS_Z;
+    static_assert(biasX*biasX + biasY*biasY + biasZ*biasZ <= 1.0f,
+                  "ICM accelerometer offset exceeds 1 m/s^2");
+    const rotation::Vector accelBias{biasX, biasY, biasZ};
     static inertial::Attitude estimate;
     SensorState::IcmTiltReference bno;
     rotation::Vector angles;
@@ -97,7 +103,7 @@ void Task_IcmRead(void*) {
             const auto trim = rotation::Quaternion::fromEuler(previousLevelRoll, previousLevelPitch, 0);
             const auto yawReference = rotation::Quaternion::fromVector({0,0,previousYawOffset});
             const auto ref = (yawReference*bno.attitude*trim.inverse()).normalized();
-            if (estimate.advance(icm.stamp_us, mount.rotate(icm.gyro), mount.rotate(icm.accel),
+            if (estimate.advance(icm.stamp_us, mount.rotate(icm.gyro), mount.rotate(icm.accel - accelBias),
                                  bno.stamp_us, ref, armState, propulsionQuiet)) {
                 angles = estimate.attitude().euler();
             }
