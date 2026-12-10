@@ -93,8 +93,10 @@ rate, verifies the changed fields, and returns to register bank 0.
 
 The ICM driver reads six axes in one burst against the latest data-ready
 edge. It rejects a read if a new edge arrives during the transaction and
-counts edges skipped before the next accepted sample. After a failed burst
-it waits for the next conversion before trying another sample. The driver requests
+counts edges skipped before the next accepted sample. A transfer deferred
+before sending a command can retry on another service tick while the same
+edge is less than 4 ms old. After an on-wire failure, acquisition waits for
+the next edge. The driver requests
 reinitialization after 100 ms with neither accepted samples nor data-ready
 edges, and only after a successful ICM status read. It leaves the interrupt
 attached during a shared bus outage so acquisition can resume on the next

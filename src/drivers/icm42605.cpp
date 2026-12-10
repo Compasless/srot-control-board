@@ -17,6 +17,7 @@ constexpr uint8_t interfaceConfig4 = 0x7a; // bank 1
 constexpr uint8_t interfaceConfig6 = 0x7c; // bank 1
 constexpr uint8_t intStatus = 0x2d;
 constexpr uint8_t dataReadyFlag = 1u << 3;
+constexpr uint32_t latestReadStartUs = 4000;
 constexpr TickType_t transactionWait = pdMS_TO_TICKS(4);
 volatile uint32_t edge_us;
 volatile uint32_t edges;
@@ -27,13 +28,21 @@ void IRAM_ATTR dataReady() {
     ++edges;
 }
 
-bool read(uint8_t reg, uint8_t* data, uint8_t size) {
+enum class ReadResult { Complete, Deferred, Failed };
+
+ReadResult readResult(uint8_t reg, uint8_t* data, uint8_t size) {
     // Arduino Wire owns BNO/Bar30 buffers. The ESP-IDF port mutex serializes
     // this independent command buffer with those devices' transactions.
-    if (i2c_master_write_read_device(I2C_NUM_0, address, &reg, 1, data, size,
-                                     transactionWait) == ESP_OK) return true;
+    const auto result = i2c_master_write_read_device(I2C_NUM_0, address, &reg, 1,
+                                                     data, size, transactionWait);
+    if (result == ESP_OK) return ReadResult::Complete;
+    if (result == ESP_ERR_NOT_FINISHED) return ReadResult::Deferred;
     ++io_errors;
-    return false;
+    return ReadResult::Failed;
+}
+
+bool read(uint8_t reg, uint8_t* data, uint8_t size) {
+    return readResult(reg, data, size) == ReadResult::Complete;
 }
 
 bool write(uint8_t reg, uint8_t value) {
@@ -70,12 +79,15 @@ float scaledWord(const uint8_t* data, float scale) {
     return static_cast<int16_t>(word(data))*scale;
 }
 
-bool readLatest(Sample& sample) {
+bool readLatest(Sample& sample, bool& deferred) {
     const uint32_t sequence = edges;
     if (sequence == consumed) return false;
     const uint32_t stamp = edge_us;
     uint8_t bytes[12];
-    if (!stamp || !read(0x1f, bytes, sizeof(bytes)) || sequence != edges) return false;
+    if (!stamp || micros()-stamp >= latestReadStartUs) return false;
+    const auto result = readResult(0x1f, bytes, sizeof(bytes));
+    deferred = result == ReadResult::Deferred;
+    if (result != ReadResult::Complete || sequence != edges) return false;
     constexpr float accel = 9.80665f/4096.f, gyro = .01745329252f/32.768f;
     sample.accel = {scaledWord(bytes,accel),scaledWord(bytes+2,accel),scaledWord(bytes+4,accel)};
     sample.gyro = {scaledWord(bytes+6,gyro),scaledWord(bytes+8,gyro),scaledWord(bytes+10,gyro)};
@@ -148,8 +160,12 @@ bool service(Sample& sample) {
         // A failed read leaves the old sample available for freshness checks.
         // Wait for the next conversion before putting another burst on the bus.
         if (sample.gpio_edges != attemptedEdge) {
-            attemptedEdge = sample.gpio_edges;
-            if (readLatest(sample)) {
+            bool deferred = false;
+            const bool received = readLatest(sample, deferred);
+            // A deferred transfer put no bytes on the bus. The next service
+            // pass may still read this edge if the conversion has not advanced.
+            if (!deferred) attemptedEdge = sample.gpio_edges;
+            if (received) {
                 last_seen = now;
                 stall_probed = false;
                 return true;

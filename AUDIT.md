@@ -21,6 +21,22 @@ the provisional 180-degree ICM pitch rotation.
 | 2 | 196.76 | 16.24 ms | 544 |
 | 3 | 197.77 | 11.57 ms | 544 |
 
+A follow-up distinguished a deferred command from an on-wire failure. A
+deferred ICM read may retry while the same data-ready edge is still young.
+The controller again passed on two ESP32 starts with a provisional mount
+and the same 20 s startup window. There were no readiness losses through
+either boot and no on-wire burst errors in either measurement window.
+
+| ESP32 start | Measurement duration | ICM samples/s | Longest gap since boot | Missed ICM edges |
+|---|---:|---:|---:|---:|
+| 1 | 78.5 s | 199.99 | 10.72 ms | 59 of 15758 |
+| 2 | 48.5 s | 199.92 | 10.39 ms | 39 of 9735 |
+
+Bar30 remained healthy and BNO diagnostic frames continued during both runs.
+These bench results cover stationary restart timing. Mount calibration,
+cold power cycles of the full sensor rail, and under-load control remain
+to be measured. The ESP32 was restored and verified after testing.
+
 ## 2026-12-10 — ICM dropout with both IMUs on I²C0
 
 A full power cycle recovered ICM-42605 samples on the installed wiring. The

@@ -12,6 +12,9 @@ static bool interrupt_during_read, transfer_fails;
 static uint8_t int_status = 8;
 static unsigned status_reads, burst_reads;
 static bool interrupt_attached;
+static bool defer_burst;
+static uint32_t micros() { return host_millis ? host_millis*1000u : edge_us; }
+enum class ReadResult { Complete, Deferred, Failed };
 static constexpr int INPUT_PULLDOWN = 3, RISING = 1;
 static void dataReady() {}
 static void attachInterrupt(int, void(*)(), int) { interrupt_attached = true; }
@@ -71,12 +74,18 @@ static bool read(uint8_t reg, uint8_t* bytes, unsigned len) {
     return true;
 }
 
+static ReadResult readResult(uint8_t reg, uint8_t* bytes, unsigned len) {
+    if (len > 1 && defer_burst) return ReadResult::Deferred;
+    return read(reg,bytes,len) ? ReadResult::Complete : ReadResult::Failed;
+}
+
 #include "icm_driver.inc"
 }
 
 int main() {
     using namespace icm42605;
     Sample sample;
+    bool deferred = false;
     resetRegisters();
     failInterfaceRead = true;
     assert(!configureInterface() && bank == 0);
@@ -87,32 +96,32 @@ int main() {
     intf4 |= 0x40;
     assert(configureInterface() && bank == 0);
     assert(intf4 == 0x03 && intf6 == 0x50 && drive == 0x09);
-    assert(!readLatest(sample));
+    assert(!readLatest(sample, deferred));
     edge();
-    assert(readLatest(sample) && sample.stamp_us == 5000);
+    assert(readLatest(sample, deferred) && sample.stamp_us == 5000);
     assert(std::fabs(sample.accel.x-9.80665f) < 1e-6f);
     assert(std::fabs(sample.accel.z+9.80665f) < 1e-6f);
     assert(sample.gyro.z > .13f && sample.gyro.z < .14f);
 
     edge();
     transfer_fails = true;
-    assert(!readLatest(sample) && sample.stamp_us == 5000 && consumed == 1);
+    assert(!readLatest(sample, deferred) && sample.stamp_us == 5000 && consumed == 1);
     transfer_fails = false;
     interrupt_during_read = true;
-    assert(!readLatest(sample) && sample.stamp_us == 5000 && consumed == 1);
+    assert(!readLatest(sample, deferred) && sample.stamp_us == 5000 && consumed == 1);
     interrupt_during_read = false;
 
     edge();
-    assert(readLatest(sample) && sample.stamp_us == 20000);
+    assert(readLatest(sample, deferred) && sample.stamp_us == 20000);
     assert(received_samples == 2 && missed_edges == 2 && consumed == 4);
     assert(sample.max_gap_us == 15000 && sample.late_gaps == 0);
     ++edges;
     edge_us = 40000;
-    assert(readLatest(sample) && sample.max_gap_us == 20000 && sample.late_gaps == 1);
+    assert(readLatest(sample, deferred) && sample.max_gap_us == 20000 && sample.late_gaps == 1);
     sample.stamp_us = UINT32_MAX-2000;
     ++edges;
     edge_us = 2999;
-    assert(readLatest(sample) && sample.max_gap_us == 20000 && sample.late_gaps == 1);
+    assert(readLatest(sample, deferred) && sample.max_gap_us == 20000 && sample.late_gaps == 1);
 
     // A status bit alone can never publish a rate with a fresh timestamp.
     auto startStream = [&] {
@@ -129,6 +138,23 @@ int main() {
     };
     host_millis = 1000;
     startStream();
+    host_millis += 5;
+    ++edges;
+    edge_us = micros();
+    defer_burst = true;
+    assert(!service(sample) && sample.stamp_us != edge_us);
+    ++host_millis;
+    defer_burst = false;
+    assert(service(sample) && sample.stamp_us == edge_us);
+
+    host_millis += 5;
+    ++edges;
+    edge_us = micros();
+    defer_burst = true;
+    assert(!service(sample));
+    host_millis += 4;
+    defer_burst = false;
+    assert(!service(sample) && sample.stamp_us != edge_us);
     const auto lastGood = sample.stamp_us;
     transfer_fails = true;
     host_millis += 35;

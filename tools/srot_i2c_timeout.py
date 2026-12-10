@@ -14,7 +14,7 @@ _SOURCE = (
     "38eeba213aa695aabfd6d89aa9f5078dbe5a94c3/components/driver/i2c.c"
 )
 _SOURCE_SHA256 = "7111985c6cacff1d995d9adde1616c44afe7733aa25930e0154e123cb0308e9a"
-_PATCHED_SHA256 = "40811fea99faa84a233f5e8ef9c6e316bae3a04ee32d2db0f11d5d36d0cff50c"
+_PATCHED_SHA256 = "3e1ff877546272830c4e0fb40adb9a0d0ab0b1a7064d034154b0566f6a6bbf24"
 _ORIGINAL = b"""        if (wait_time - ticks_start > ticks_to_wait) { // out of time
             wait_time = I2C_CMD_ALIVE_INTERVAL_TICK;
         } else {
@@ -37,16 +37,21 @@ _WAIT_FOR_BUS = b'''    portBASE_TYPE res = xSemaphoreTake(p_i2c->cmd_mux, ticks
         return ESP_ERR_TIMEOUT;
     }
 '''
+# ESP_ERR_NOT_FINISHED identifies an I2C0 command that never reached the wire.
+# Normal Wire callers treat it as a failed transfer. ICM can retry before
+# the next data-ready edge without repeating a partly executed transaction.
 _RESERVE_BUS = b'''    TickType_t lock_wait = ticks_to_wait;
     if (i2c_num == I2C_NUM_0) {
         const TickType_t transfer = srot_nav_transfer_ticks((const i2c_cmd_desc_t *)cmd_handle);
-        if (transfer > ticks_to_wait) return ESP_ERR_TIMEOUT;
+        if (transfer > ticks_to_wait) return ESP_ERR_NOT_FINISHED;
         lock_wait = ticks_to_wait - transfer;
     }
-    if (xSemaphoreTake(p_i2c->cmd_mux, lock_wait) != pdTRUE) return ESP_ERR_TIMEOUT;
+    if (xSemaphoreTake(p_i2c->cmd_mux, lock_wait) != pdTRUE) {
+        return i2c_num == I2C_NUM_0 ? ESP_ERR_NOT_FINISHED : ESP_ERR_TIMEOUT;
+    }
     if (i2c_num == I2C_NUM_0 && xTaskGetTickCount()-ticks_start > lock_wait) {
         xSemaphoreGive(p_i2c->cmd_mux);
-        return ESP_ERR_TIMEOUT;
+        return ESP_ERR_NOT_FINISHED;
     }
 '''
 _START_MARKER = b'''    i2c_reset_tx_fifo(i2c_num);
@@ -57,7 +62,7 @@ _CHECK_START = b'''    if (i2c_num == I2C_NUM_0 && xTaskGetTickCount()-ticks_sta
         esp_pm_lock_release(p_i2c->pm_lock);
 #endif
         xSemaphoreGive(p_i2c->cmd_mux);
-        return ESP_ERR_TIMEOUT;
+        return ESP_ERR_NOT_FINISHED;
     }
 '''
 _ADMISSION_ANCHOR = b'''static uint8_t clear_bus_cnt'''
