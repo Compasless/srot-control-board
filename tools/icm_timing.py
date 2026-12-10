@@ -107,6 +107,7 @@ def summarize(rows, skip_seconds=5, require_control=False):
             "invalid_attitude_snapshots": sum(f["ICM_CTRL"] == 0 for _, f in frames),
             "invalid_reference_snapshots": sum(f["ICM_REF"] == 0 for _, f in frames),
             "loss_events": int(last["ICM_CTL_LO"] - first["ICM_CTL_LO"]),
+            "loss_events_before_window": int(first["ICM_CTL_LO"]),
         }
     if require_control:
         if control is None:
@@ -174,7 +175,8 @@ def capture(device, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--skip", type=float, default=5, help="seconds to skip after the first ICM report")
+    parser.add_argument("--skip", type=float, default=5,
+                        help="seconds before measuring rates and readiness snapshots (boot maxima still apply)")
     parser.add_argument("--require-control", action="store_true",
                         help="require continuous valid ICM attitude with accepted BNO tilt")
     commands = parser.add_subparsers(dest="command", required=True)

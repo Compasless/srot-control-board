@@ -140,8 +140,10 @@ mount. A single gravity pose constrains only two mounting degrees of freedom.
 holdover or unusable attitude. For combined bench qualification run
 `python tools/icm_timing.py --require-control capture COM9 icm-control.json`
 with the measured mount. This checks both conditions during the measurement
-window and rejects loss events that occurred between reports. A raw acquisition
-pass alone cannot qualify the controller.
+window and rejects readiness losses recorded anywhere since boot, including
+losses between reports and before the measurement window. The warmup option
+only defers rate and snapshot checks. Boot-wide sample age and gap maxima
+still apply.
 
 Add `-DSROT_ICM_OUTPUT_ISOLATED` for controller bench validation. The
 firmware refuses arming, asserts Pico e-stop, and sends disabled outputs

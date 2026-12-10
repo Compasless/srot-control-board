@@ -40,6 +40,14 @@ class TimingTest(unittest.TestCase):
         self.assertEqual(report["control"]["loss_events"], 1)
         self.assertEqual(report["control"]["invalid_reference_snapshots"], 0)
 
+        before_window = [(t, stamp, name, int(t >= 2) if name == "ICM_CTL_LO" else value)
+                         for t, stamp, name, value in rows]
+        report = summarize(before_window, require_control=True)
+        self.assertEqual(report["result"], "fail")
+        self.assertEqual(report["control"]["loss_events"], 0)
+        self.assertEqual(report["control"]["loss_events_before_window"], 1)
+        self.assertEqual(report["control"]["invalid_reference_snapshots"], 0)
+
     def test_clean_timing_across_clock_wrap(self):
         report = summarize(capture(0xffffffff-1000))
         self.assertEqual(report["result"], "pass")
