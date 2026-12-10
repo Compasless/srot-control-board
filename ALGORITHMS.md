@@ -406,6 +406,10 @@ if |stick| > 0.05:  target −= stick · MAX_CLIMB_MS · dt ;  target = max(targ
 heave = PID(−target, −measured_depth, dt)        # DEPTH_P/I/D, out clamp ±1
 ```
 Entering DEPTH_HOLD latches `target = current_depth`.
+The depth integral's heave ceiling is `DEPTH_I` times 1 m·s of accumulated
+depth error, capped at full heave. The default gain therefore permits 0.1
+normalized integral effort. This restores the limit used by the earlier
+depth tune while keeping the integral state in output units.
 
 ### The sign convention, spelled out
 

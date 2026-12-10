@@ -45,7 +45,7 @@ int main() {
         g_params.rat_yaw_i = .018f;
         g_params.rat_rll_imax = g_params.rat_pit_imax = .444f;
         g_params.rat_yaw_imax = .222f;
-        g_params.depth_i = .1f;
+        g_params.depth_i = DEF_DEPTH_I;
         attitude::reset();
         depth::reset(1);
         float target;
@@ -57,7 +57,11 @@ int main() {
         close(attitude::rateIntegralOutput(0), sign * .444f);
         close(attitude::rateIntegralOutput(1), sign * .444f);
         close(attitude::rateIntegralOutput(2), sign * .222f);
-        close(depth::integralOutput(), sign);
+        close(depth::integralOutput(), sign * DEF_DEPTH_I);
+        g_params.depth_i = .025f;
+        close(depth::update(0, 1, .002f, target), sign * .025f);
+        g_params.depth_i = 0;
+        close(depth::update(0, 1, .002f, target), 0);
         g_params.rat_rll_imax = g_params.rat_pit_imax = g_params.rat_yaw_imax = 0;
         for (int axis = 0; axis < 3; ++axis) {
             close(attitude::rateAxis(axis, sign, 0, .002f), 0);

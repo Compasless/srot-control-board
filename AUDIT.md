@@ -1,5 +1,16 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Depth integral effort ceiling
+
+The migration to output-unit PID ceilings left depth with full heave
+authority from its integral alone. The depth controller now converts
+the original 1 m·s error bound using the live integral gain and caps
+the result at full heave. The default integral effort ceiling is 0.1.
+On Mongla's simulated hull with the same gains and thrust model,
+2 m overshoot fell from 0.649 m to 0.306 m and 5 m overshoot fell
+from 0.598 m to 0.305 m. These figures are simulated travel.
+[Depth regression #154](https://github.com/Compasless/srot-control-board/issues/154)
+
 ## 2026-12-10 — ICM angle braking
 
 The previous proportional-to-stopping-speed crossover could ask an ideal

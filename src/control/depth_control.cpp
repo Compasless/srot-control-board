@@ -11,6 +11,7 @@ namespace depth {
 static PID   s_pid;
 static float s_target = 0;
 static const float STICK_DEADBAND = 0.05f;
+static constexpr float MAX_INTEGRATED_DEPTH_ERROR = 1.0f; // metre-seconds
 // Last error/output of the REAL controller, for telemetry. Lets the water test confirm the
 // armed loop matches what preview() showed on the bench.
 static float s_last_err = 0, s_last_out = 0;
@@ -41,7 +42,10 @@ float bleedIntegralOutput(float amount) { return s_pid.bleedIntegralOutput(amoun
 
 float update(float stick_throttle, float meas_depth, float dt, float& target_out) {
     s_pid.setGains(g_params.depth_p, g_params.depth_i, g_params.depth_d);
-    s_pid.setLimits(1.0f, 1.0f);
+    // The depth tune bounded accumulated error. Convert that bound to the PID's
+    // current heave-output units each tick so live Ki edits preserve the ceiling.
+    const float integralLimit = fminf(1.0f, fmaxf(0.0f, g_params.depth_i) * MAX_INTEGRATED_DEPTH_ERROR);
+    s_pid.setLimits(integralLimit, 1.0f);
 
     // Active stick moves the target (up = ascend = decrease depth).
     if (fabsf(stick_throttle) > STICK_DEADBAND) {

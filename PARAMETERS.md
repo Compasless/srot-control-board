@@ -200,9 +200,9 @@ tuned, treat "duration × speed" as repeatable only at a **constant** state of c
 ### Depth hold (real depth loop)
 | Param | Default | What it does |
 |---|---|---|
-| `DEPTH_P` **[R]** | 3.0 | Depth-error P (drives vertical thrust). |
-| `DEPTH_I` **[R]** | 0.1 | Depth integral accumulation gain. Integral heave output is limited to ±1. |
-| `DEPTH_D` **[R]** | 0.0 | Depth derivative. |
+| `DEPTH_P` **[R]** | 0.5 | Depth-error P (drives vertical thrust). |
+| `DEPTH_I` **[R]** | 0.1 | Depth integral gain. The integral can supply up to 1 m·s × the gain, capped at full normalized heave. |
+| `DEPTH_D` **[R]** | 0.01 | Depth derivative. |
 
 ### Thrust shaping & pilot feel (precision low-speed control)
 | Param | Unit | Default | What it does |
