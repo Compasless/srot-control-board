@@ -66,6 +66,24 @@ int main() {
     assert(!resetRef.advance(stamp, bias, force, stamp+500, {}, true, true));
     assert(!resetRef.fresh(stamp));
 
+    // Short BNO pauses leave the continuous ICM stillness window intact.
+    // A stale reference cannot seed, and long pauses and disagreements clear it.
+    for (unsigned variant = 0; variant < 3; ++variant) {
+        inertial::Attitude bursty;
+        stamp = 200000;
+        uint32_t ref = stamp;
+        for (unsigned i = 0; i < 200; ++i, stamp += 5000) {
+            if (i % 19 == 0) ref = stamp;
+            if (variant == 1 && i >= 171) ref = stamp-(i-171)*5000;
+            const Quaternion q = variant == 2 && i == 190
+                ? Quaternion::fromEuler(.4f,0,0) : Quaternion{};
+            assert(!bursty.advance(stamp,bias,force,ref,q,true,true));
+        }
+        const bool seeded = bursty.advance(stamp,bias,force,stamp,{},true,true);
+        assert(seeded == (variant == 0));
+        assert(bursty.referenceFresh(stamp) == seeded);
+    }
+
     inertial::Attitude still;
     uint32_t time = 200000;
     for (unsigned i=0; i<200; ++i, time+=5000)

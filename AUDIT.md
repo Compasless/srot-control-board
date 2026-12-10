@@ -27,6 +27,9 @@ and verified after each output-inhibited run.
 | Same ready-gated variant with an 8 ms BNO read budget | 200.71 | 9.99 ms | 0 |
 | 8 ms BNO read budget with the normal BNO polling path | 200.72 | 10.10 ms | 0 |
 | Same BNO path with a provisional 180-degree ICM pitch rotation | 200.34 | 229.16 ms | 0 |
+| Same provisional mount with time-aligned BNO references | 200.22 | 249.08 ms | 0 |
+| Wait for BNO tilt before starting ICM transactions | 200.71 | 10.22 ms | 0 |
+| Ordered startup and stillness bias collection with fresh BNO agreement at seed | 200.67 | 36.81 ms | 0 |
 
 The BNO-paused run qualifies raw acquisition only. The software-driven bus
 produced no usable BNO telemetry, and its peak ICM sample gap still exceeded
@@ -77,6 +80,24 @@ cannot establish the full body rotation. Applying a provisional 180-degree pitch
 rotation raised the stationary gravity dot product to about +0.999. The
 repeat still showed a long startup I2C outage. This single-pose test did
 not validate the yaw axis, the mounting transform, or the full controller.
+
+Retaining the preceding BNO report for an ICM edge that predates the newest
+BNO receipt corrected a separate observer startup defect. With the provisional
+mount, the aligned build reported valid attitude and an accepted BNO
+reference at 17.637 s. A late ICM interval then interrupted readiness at
+112.637 s, and it recovered disarmed by 118.637 s. The 118.5 s measurement
+also included a 249.08 ms startup sample gap. It failed joint qualification.
+
+Waiting for initial BNO tilt before enabling ICM sampling produced a 10.22 ms
+maximum sample gap. It also exposed repeated short BNO receipt delays during
+gyro bias collection. A follow-up retained the full 200-sample stillness
+requirement and let collection span brief reference delays, with fresh BNO
+agreement required to seed. The observer was ready at 8.124 s, lost readiness
+during the 36.81 ms startup gap, then recovered disarmed at 18.124 s.
+Attitude and the BNO reference stayed ready for the remaining 106 s of
+telemetry. Bar30 remained healthy in the capture and the BNO produced 1084
+complete diagnostic frames. Joint qualification failed the boot-wide gap
+limit. The installed production image was restored.
 
 The best timed bus-clear trial still exceeded the 20 ms limit. Combined
 qualification requires fresh ICM samples and an accepted BNO tilt reference

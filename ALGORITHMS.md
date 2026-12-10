@@ -118,8 +118,15 @@ gyro acquisition. The logging profile is disarmed-only. Qualify on-board
 timing and measure the mount before enabling active control.
 [Espressif timeout fix](https://github.com/espressif/esp-idf/commit/976b847ca17a162c0a6060b81c7943b3a2b73e20)
 
-After 200 consecutive disarmed still samples that agree with the BNO tilt
-reference, the observer seeds its quaternion and estimates gyro bias.
+The commissioning controller allows the BNO085 to finish its initial
+exchange before enabling ICM sampling on I2C0. It starts raw acquisition
+after up to 12 seconds even if the BNO tilt is unavailable.
+
+The observer estimates gyro bias from 200 consecutive stationary ICM samples
+while disarmed. A fresh, agreeing BNO tilt starts collection and must be
+present when seeding the quaternion. The stillness window can span short
+reference delays. A disagreement, invalidated BNO reference, 100 ms without
+agreement, motion, or an ICM discontinuity resets collection.
 Each new ICM sample propagates the estimate using the edge-to-edge interval.
 In both ICM profiles the BNO rotation and gyro report rates are 100 Hz to
 share the bus. The I2C SH-2 library lacks host-clock capture timestamps, so

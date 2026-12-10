@@ -32,6 +32,19 @@ void Task_IcmRead(void*) {
     bool reportedHoldover = false;
     bool previousFullyReady = false;
     uint32_t controlLosses = 0;
+
+    // Allow BNO initialization to finish without ICM traffic on I2C0.
+    // Keep raw acquisition available if the reference never comes up.
+    constexpr uint32_t bnoStartupWaitMs = 12000;
+    const uint32_t waitStarted = millis();
+    while (millis()-waitStarted < bnoStartupWaitMs) {
+        {
+            StateLock lock(g_state.mtx_sensors, 0);
+            if (lock.ok() && g_state.sensors.icm_reference.stamp_us) break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    last = xTaskGetTickCount();
 #endif
 
     for (;;) {

@@ -52,14 +52,25 @@ public:
         const bool agreesWithRef = refRecent && gravityLike &&
             referenceDown.dot(accel*(-1/force)) > .990f;
         if (!initialized_) {
-            if (!disarmed || !agreesWithRef || rate > .045f) {
-                biasSum_ = {};
-                count_ = 0;
+            // The gyro bias is measured by the ICM during continuous
+            // stillness. Check the BNO frame whenever a fresh report exists,
+            // and require a fresh agreement both to start and to seed tilt.
+            if (!disarmed || !gravityLike || !latestReference_.stamp || rate > .045f ||
+                (refRecent && !agreesWithRef)) {
+                resetBiasSeed();
                 return false;
             }
-            biasSum_ = biasSum_ + gyro;
-            if (++count_ < 200) return false;
-            bias_ = biasSum_*(1.f/count_);
+            if (agreesWithRef) lastSeedAgreement_ = stamp;
+            if (!lastSeedAgreement_ || stamp-lastSeedAgreement_ >= seedMaxReferenceSilenceUs) {
+                resetBiasSeed();
+                return false;
+            }
+            if (count_ < biasSampleCount) {
+                biasSum_ = biasSum_ + gyro;
+                ++count_;
+            }
+            if (count_ < biasSampleCount || !agreesWithRef) return false;
+            bias_ = biasSum_*(1.f/biasSampleCount);
             attitude_ = ref;
             initialized_ = true;
             lastBnoTilt_ = stamp;
@@ -122,8 +133,7 @@ public:
     void invalidate() {
         if (initialized_) ++generation_;
         initialized_ = false;
-        biasSum_ = {};
-        count_ = 0;
+        resetBiasSeed();
         next_ = used_ = 0;
         lastReference_ = 0;
         latestReference_ = previousReference_ = {};
@@ -133,10 +143,18 @@ public:
     }
 
 private:
+    static constexpr unsigned biasSampleCount = 200;
+    static constexpr uint32_t seedMaxReferenceSilenceUs = 100000;
     static constexpr uint32_t referenceMaxAgeUs = 500000;
     static constexpr uint32_t quietTimeUs = 500000;
     static constexpr uint32_t holdoverMaxUs = 8000000;
     static constexpr float gravityCorrectionLimit = .02618f; // 1.5 degrees per outage
+
+    void resetBiasSeed() {
+        biasSum_ = {};
+        count_ = 0;
+        lastSeedAgreement_ = 0;
+    }
 
     bool tiltUsable(uint32_t now) const {
         const uint32_t age = now-lastBnoTilt_;
@@ -181,7 +199,7 @@ private:
     Point latestReference_, previousReference_;
     unsigned next_ = 0, used_ = 0, count_ = 0;
     uint32_t previous_ = 0, lastBnoTilt_ = 0, lastReference_ = 0, generation_ = 1;
-    uint32_t quietSince_ = 0;
+    uint32_t quietSince_ = 0, lastSeedAgreement_ = 0;
     bool initialized_ = false, gravityHoldover_ = false;
     float gravityCorrectionUsed_ = 0;
     Quaternion attitude_;
