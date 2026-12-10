@@ -1,5 +1,17 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — ICM angle braking
+
+The previous proportional-to-stopping-speed crossover could ask an ideal
+rate loop to decelerate at nearly twice the configured limit. The new
+curve matches rate and slope at the earlier transition. The host
+STABILIZE fixture checks the implied deceleration on all three axes in
+both directions. An illustrative roll plant with quadratic drag and
+actuator lag reduced peak overshoot by 1.5–6.7 degrees across nine
+combinations of torque authority and lag with the default gains. None
+settled within ten seconds in that model. The model uses no fitted hull
+parameters and does not qualify the default gains in water.
+
 ## 2026-12-10 — ICM rate feedback protection
 
 A native replay ran the actual PID with 8,029 gyro timestamps from the

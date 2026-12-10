@@ -113,9 +113,48 @@ static void verifyEnabledFeedbackInAcro() {
     attitude::reset();
 }
 
+static void verifyAngleBraking() {
+    constexpr float gain = 6.f;
+    constexpr float accel = 3.f;
+    constexpr float transition = accel/(gain*gain);
+    constexpr float step = transition/12;
+    g_params = Params{};
+    g_params.ang_rll_p = g_params.ang_pit_p = g_params.ang_yaw_p = gain;
+    for (const Vector axis : {Vector{1,0,0}, Vector{0,1,0}, Vector{0,0,1}}) {
+        for (const float direction : {-1.f, 1.f}) {
+            float previous = 0;
+            for (unsigned point = 1; point <= 36; ++point) {
+                const auto pose = Quaternion::fromVector(axis*(-direction*step*point));
+                attitude::reset();
+                attitude::holdYaw(0);
+                attitude::setMeasurement(pose, 100000);
+                Vector torque, shaped;
+                for (unsigned tick = 0; tick < 300; ++tick) {
+                    attitude::stabilize(0,0,0,0,0,0,0,0,0,.002f,torque.x,torque.y,torque.z);
+                }
+                assert(attitude::trackingTarget(shaped));
+                const float rate = direction*shaped.dot(axis);
+                assert(rate > previous && (shaped-axis*(direction*rate)).norm() < 1e-5f);
+                if (point <= 12) assert(std::fabs(rate-gain*step*point) < 1e-5f);
+
+                // If the vehicle tracks the target, rate squared divided by two
+                // is the angular braking energy per unit inertia. Its slope in
+                // angle is the deceleration requested by the outer-loop curve.
+                const float impliedDeceleration = (rate*rate-previous*previous)/(2*step);
+                assert(impliedDeceleration <= accel+.002f);
+                if (point > 12) assert(impliedDeceleration >= accel-.002f);
+                previous = rate;
+            }
+        }
+    }
+    g_params = Params{};
+    attitude::reset();
+}
+
 int main() {
     verifyFeedbackLimits();
     verifyEnabledFeedbackInAcro();
+    verifyAngleBraking();
     // Quaternion sign ambiguity and coupled tilt/yaw at a steep pitch.
     const Quaternion attitude = Quaternion::fromEuler(.2f,.9f,3.13f);
     const Quaternion target = Quaternion::fromEuler(-.3f,.6f,-3.13f);

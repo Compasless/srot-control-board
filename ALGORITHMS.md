@@ -171,6 +171,12 @@ correction. Large tilt reduces heading correction. The ICM build exposes
 Each accepts 10–720 and defaults to 171.88734 degrees/s² (3 rad/s²).
 They set the stopping-speed calculation and the body-rate slew limits in
 STABILIZE, ACRO, DEPTH_HOLD, AUTO steering, SURFACE, and quaternion turns.
+For a single-axis attitude error, the rate request is proportional near
+the target and follows a square-root braking curve farther out. The
+transition at angle `accel / gain²` matches the rate and its slope so
+the requested rate can decrease within the configured acceleration when
+the vehicle tracks it. This changes larger-angle braking with existing
+tuning and preserves the near-target angle gain.
 The controller applies one fraction to each rate-vector change, bounded
 by the slowest requested axis, so a yaw-only command ramps about local
 down even when the vehicle is tilted. The existing rate PID retains gains

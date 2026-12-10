@@ -69,9 +69,18 @@ static float slewTime(rotation::Vector delta, rotation::Vector accel) {
 }
 
 static float closingRate(float error, float gain, float rateLimit, float accel) {
-    const float stopRate = sqrtf(2*accel*fabsf(error));
-    const float limit = fminf(stopRate,rateLimit);
-    return constrain(gain*error, -limit, limit);
+    const float distance = fabsf(error);
+    const float gainSquared = gain*gain;
+    const float linearRate = gain*error;
+    float rate = linearRate;
+    if (distance*gainSquared > accel) {
+        // Meet the braking curve at the angle where the proportional law
+        // first reaches the allowed deceleration. The offset matches both
+        // the rate and its slope at the transition.
+        const float transition = accel/gainSquared;
+        rate = copysignf(sqrtf(accel*(2*distance-transition)), linearRate);
+    }
+    return constrain(rate, -rateLimit, rateLimit);
 }
 #endif
 
