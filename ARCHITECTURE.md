@@ -132,6 +132,10 @@ pymavlink available. The six prompts refer to the hull's forward-right-down
 body frame. The tool pairs axes from fresh raw samples and reports fit
 residuals, an acceleration-offset estimate, and the mounting build flags.
 `python tools/icm_mount.py fit icm-poses.json` repeats the fit offline.
+For an assisted capture, hold one position and run
+`python tools/icm_mount.py capture-pose COM9 bottom_down bottom.json`.
+Repeat for each distinct pose and pass all six JSON files to `fit`.
+Add `--baud 1000000` when capturing from the direct USB check profile.
 
 For an output-isolated control build, extend `esp32-icm-bench` in a local
 PlatformIO config and inherit its build flags. Add `-DSROT_ICM_CONTROL`

@@ -130,50 +130,68 @@ class BenchSamples:
         return tuple(self.values[key] for key in FIELDS[2:])
 
 
-def capture(device):
+def collect_pose(port, pose, bench, mav):
+    port.reset_input_buffer()
+    parser = mav.MAVLink(None)
+    parser.robust_parsing = True
+    samples = []
+    received_samples = 0
+    deadline, last_heartbeat = time.monotonic() + 20, None
+    while len(samples) < REQUIRED_SAMPLES and time.monotonic() < deadline:
+        data = port.read(max(1, min(port.in_waiting, 4096)))
+        for msg in parser.parse_buffer(data) or ():
+            if msg.get_srcSystem() != 1 or msg.get_srcComponent() != 1:
+                continue
+            kind = msg.get_type()
+            if kind == "HEARTBEAT":
+                if msg.base_mode & mav.MAV_MODE_FLAG_SAFETY_ARMED:
+                    raise ValueError("SROT reported armed during capture")
+                last_heartbeat = time.monotonic()
+            if kind != "NAMED_VALUE_FLOAT" or last_heartbeat is None:
+                continue
+            if time.monotonic() - last_heartbeat > 2:
+                samples.clear()
+                continue
+            sample = bench.add(msg.time_boot_ms, msg.name, msg.value)
+            if sample is not None:
+                received_samples += 1
+                if stationary(sample):
+                    samples.append(sample)
+                else:
+                    samples.clear()
+    if last_heartbeat is None:
+        raise ValueError(f"No disarmed SROT heartbeat received on {port.port}")
+    if not received_samples:
+        raise ValueError(f"{pose}: no fresh ICM gyro/acceleration telemetry groups")
+    pose_mean(samples, pose)
+    return samples
+
+
+def capture(device, baud=115200, single_pose=None):
     import serial
     from pymavlink.dialects.v20 import ardupilotmega as mav
 
     poses, bench = {}, BenchSamples()
-    port = serial.Serial(baudrate=115200, timeout=.1)
+    port = serial.Serial(baudrate=baud, timeout=.1)
     port.port = device
     port.dtr = port.rts = False
     with port:
-        for pose in POSES:
-            input(f"Hold the hull still with its {pose.replace('_', ' ')}. Press Enter to sample. ")
-            port.reset_input_buffer()
-            parser = mav.MAVLink(None)
-            parser.robust_parsing = True
-            samples = []
-            received_samples = 0
-            deadline, last_heartbeat = time.monotonic() + 20, None
-            while len(samples) < REQUIRED_SAMPLES and time.monotonic() < deadline:
-                data = port.read(max(1, min(port.in_waiting, 512)))
-                for msg in parser.parse_buffer(data) or ():
-                    if msg.get_srcSystem() != 1 or msg.get_srcComponent() != 1:
-                        continue
-                    kind = msg.get_type()
-                    if kind == "HEARTBEAT":
-                        if msg.base_mode & mav.MAV_MODE_FLAG_SAFETY_ARMED:
-                            raise ValueError("SROT reported armed during capture")
-                        last_heartbeat = time.monotonic()
-                    if kind != "NAMED_VALUE_FLOAT" or last_heartbeat is None:
-                        continue
-                    if time.monotonic() - last_heartbeat > 2:
-                        samples.clear()
-                        continue
-                    sample = bench.add(msg.time_boot_ms, msg.name, msg.value)
-                    if sample is not None:
-                        received_samples += 1
-                        if stationary(sample):
-                            samples.append(sample)
-                        else:
-                            samples.clear()
-            if last_heartbeat is None:
-                raise ValueError(f"No disarmed SROT heartbeat received on {device}")
-            if not received_samples:
-                raise ValueError(f"{pose}: no fresh ICM gyro/acceleration telemetry groups")
-            pose_mean(samples, pose)
+        for pose in (single_pose,) if single_pose else POSES:
+            if single_pose is None:
+                input(f"Hold the hull still with its {pose.replace('_', ' ')}. Press Enter to sample. ")
+            poses[pose] = collect_pose(port, pose, bench, mav)
+    return poses
+
+
+def load_poses(paths):
+    poses = {}
+    for path in paths:
+        batch = json.loads(path.read_text(encoding="utf-8"))["poses"]
+        if not isinstance(batch, dict) or not batch or set(batch) - POSES.keys():
+            raise ValueError(f"{path}: expected labeled hull poses")
+        for pose, samples in batch.items():
+            if pose in poses:
+                raise ValueError(f"{path}: duplicate pose {pose}")
             poses[pose] = samples
     return poses
 
@@ -181,22 +199,31 @@ def capture(device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    record = commands.add_parser("capture", help="collect data from a disarmed ICM logging build")
+    record = commands.add_parser("capture", help="collect all six poses interactively")
+    single = commands.add_parser("capture-pose", help="record one pose already held by the operator")
     record.add_argument("port")
-    record.add_argument("file", type=Path)
-    fit = commands.add_parser("fit", help="fit the mounting rotation from a saved capture")
-    fit.add_argument("file", type=Path)
+    single.add_argument("port")
+    single.add_argument("pose", choices=POSES)
+    for action in (record, single):
+        action.add_argument("file", type=Path)
+        action.add_argument("--baud", type=int, choices=(115200, 1000000), default=115200)
+    fit = commands.add_parser("fit", help="fit the mounting rotation from saved captures")
+    fit.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args()
     try:
-        if args.command == "capture":
+        if args.command == "fit":
+            poses = load_poses(args.files)
+        else:
             if args.file.exists():
                 raise ValueError(f"{args.file} already exists")
-            poses = capture(args.port)
+            pose = args.pose if args.command == "capture-pose" else None
+            poses = capture(args.port, args.baud, pose)
             with args.file.open("x", encoding="utf-8") as output:
                 json.dump({"poses": poses}, output, indent=2)
                 output.write("\n")
-        else:
-            poses = json.loads(args.file.read_text(encoding="utf-8"))["poses"]
+            if pose:
+                print(f"Saved {len(poses[pose])} stationary samples for {pose} to {args.file}")
+                return
         angles, errors, bias = solve(poses)
     except (EOFError, ImportError, KeyError, OSError, TypeError, ValueError) as error:
         parser.exit(1, f"{error}\n")

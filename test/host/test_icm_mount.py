@@ -1,10 +1,12 @@
+import json
 import math
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from icm_mount import BenchSamples, FIELDS, GRAVITY, POSES, solve
+from icm_mount import BenchSamples, FIELDS, GRAVITY, POSES, load_poses, solve
 
 
 def matrix(roll, pitch, yaw):
@@ -61,6 +63,24 @@ class MountTest(unittest.TestCase):
         poses.pop("left_down")
         with self.assertRaisesRegex(ValueError, "six labeled"):
             solve(poses)
+
+    def test_combines_independent_pose_captures(self):
+        transform = matrix(.2, -.6, 1.2)
+        all_poses = make_capture(transform)
+        with tempfile.TemporaryDirectory() as directory:
+            files = []
+            for pose, samples in all_poses.items():
+                file = Path(directory) / f"{pose}.json"
+                file.write_text(json.dumps({"poses": {pose: samples}}), encoding="utf-8")
+                files.append(file)
+            self.assertRotation(transform, solve(load_poses(files[::-1]))[0])
+            with self.assertRaisesRegex(ValueError, "duplicate pose"):
+                load_poses(files + files[:1])
+            with self.assertRaisesRegex(ValueError, "six labeled"):
+                solve(load_poses(files[:-1]))
+            files[0].write_text('{"poses":{"unknown":[]}}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "expected labeled"):
+                load_poses(files)
 
     def test_snapshot_pairing_and_repeated_count(self):
         bench = BenchSamples()
