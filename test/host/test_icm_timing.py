@@ -48,6 +48,18 @@ class TimingTest(unittest.TestCase):
         self.assertEqual(report["result"], "fail")
         self.assertGreater(report["max_telemetry_interval_ms"], 1500)
 
+    def test_stall_counters_are_optional_and_use_the_measurement_window(self):
+        rows = capture(late=True)
+        for elapsed, stamp, name, _ in tuple(rows):
+            if name == "ICM_OK":
+                rows.append((elapsed, stamp, "ICM_EDGE", int(elapsed*200)))
+                rows.append((elapsed, stamp, "ICM_ST_IO", int(elapsed >= 10)))
+                rows.append((elapsed, stamp, "ICM_REINIT", int(elapsed >= 10)))
+        rows.sort(key=lambda row: row[0])
+        self.assertEqual(summarize(rows)["stall_diagnostics"], {
+            "data_ready_edges": 5000, "stall_probe_transfer_failure": 1, "sensor_restarts": 1,
+        })
+
     def test_clock_and_counter_restarts_are_rejected(self):
         rows = capture()
         reset = [(t, stamp, name, 0 if t >= 10 and name == "ICM_N" else v)

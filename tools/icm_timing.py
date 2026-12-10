@@ -10,8 +10,15 @@ import time
 REQUIRED = {"ICM_N", "ICM_OK", "ICM_MISS", "ICM_IO", "ICM_AGE"}
 GAP_FIELDS = {"ICM_GAP", "ICM_LATE"}
 COUNTERS = {"ICM_N", "ICM_MISS", "ICM_IO", "ICM_LATE"}
+STALL_COUNTERS = {
+    "ICM_EDGE": "data_ready_edges",
+    "ICM_REINIT": "sensor_restarts",
+    "ICM_ST_RDY": "stall_probe_data_ready",
+    "ICM_ST_0": "stall_probe_no_data_ready",
+    "ICM_ST_IO": "stall_probe_transfer_failure",
+}
 MAXIMA = {"ICM_AGE", "ICM_GAP", "ICM_TASK", "ICM_BNO", "ICM_BARO"}
-FIELDS = REQUIRED | GAP_FIELDS | MAXIMA
+FIELDS = REQUIRED | GAP_FIELDS | MAXIMA | STALL_COUNTERS.keys()
 FRESHNESS_MS = 20
 MINIMUM_RATE_HZ = 190
 MINIMUM_DURATION_MS = 20000
@@ -28,7 +35,7 @@ def snapshots(rows):
             continue
         if (type(stamp) is not int or not 0 <= stamp <= 0xffffffff or
                 not math.isfinite(value) or value < 0 or
-                (name in COUNTERS and int(value) != value) or
+                ((name in COUNTERS or name in STALL_COUNTERS) and int(value) != value) or
                 (name == "ICM_OK" and value not in (0, 1))):
             raise ValueError(f"Invalid {name} timing telemetry")
         if origin is None:
@@ -54,6 +61,8 @@ def summarize(rows, skip_seconds=5):
 
     has_gaps = all(GAP_FIELDS <= frame.keys() for _, frame in frames)
     counters = COUNTERS if has_gaps else COUNTERS - {"ICM_LATE"}
+    stall_counters = set(STALL_COUNTERS).intersection(*(frame.keys() for _, frame in frames))
+    counters = counters | stall_counters
     for (_, earlier), (_, later) in zip(frames, frames[1:]):
         if any(later[key] < earlier[key] for key in counters):
             raise ValueError("An ICM timing counter reset within the measurement window")
@@ -97,6 +106,8 @@ def summarize(rows, skip_seconds=5):
         "late_intervals": late,
         "missed_edges": int(last["ICM_MISS"] - first["ICM_MISS"]),
         "io_errors": int(last["ICM_IO"] - first["ICM_IO"]),
+        "stall_diagnostics": {label: int(last[name] - first[name])
+                              for name, label in STALL_COUNTERS.items() if name in stall_counters},
         "max_sensor_task_interval_since_boot_ms": last.get("ICM_TASK"),
         "max_bno_poll_since_boot_ms": last.get("ICM_BNO"),
         "max_bar30_poll_since_boot_ms": last.get("ICM_BARO"),

@@ -106,6 +106,11 @@ void Task_IcmRead(void*) {
                 s.icm_missed = icm42605::missed();
                 s.icm_received = icm42605::received();
                 s.icm_io_errors = icm42605::ioErrors();
+                s.icm_gpio_edges = icm.gpio_edges;
+                s.icm_restarts = icm.restarts;
+                s.icm_stalled_ready = icm.stalled_ready;
+                s.icm_stalled_idle = icm.stalled_idle;
+                s.icm_stalled_io = icm.stalled_io;
                 s.icm_max_gap_us = icm.max_gap_us;
                 s.icm_late_gaps = icm.late_gaps;
                 s.icm_task_max_us = taskMaxUs;

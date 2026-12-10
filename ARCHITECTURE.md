@@ -94,6 +94,11 @@ Named telemetry includes
 `ICM_LATE` (accepted intervals of 20 ms or more),
 `ICM_TASK` (maximum interval between ICM worker passes, ms),
 `ICM_BNO` and `ICM_BARO` (maximum poll durations, ms), and the six raw axes.
+The acquisition worker also reports GPIO edges (`ICM_EDGE`) and runtime
+restarts (`ICM_REINIT`). At 35 ms without a sample, a one-time status
+read reports whether the sensor has data ready (`ICM_ST_RDY`), reports
+no data ready (`ICM_ST_0`), or fails to answer (`ICM_ST_IO`). These
+counters describe the observed outage and do not refresh the gyro.
 The driver expects
 device ID 0x42 at address 0x68. GPIO13 belongs to RMT thruster 3 in RMT builds.
 

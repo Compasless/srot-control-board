@@ -10,6 +10,8 @@ namespace {
 constexpr uint8_t address = 0x68;
 constexpr uint8_t identity = 0x42;
 constexpr uint8_t odr200Hz = 0x07;
+constexpr uint8_t intStatus = 0x2d;
+constexpr uint8_t dataReadyFlag = 1u << 3;
 constexpr TickType_t transactionWait = pdMS_TO_TICKS(4);
 volatile uint32_t edge_us;
 volatile uint32_t edges;
@@ -72,9 +74,11 @@ bool service(Sample& sample) {
     static Stage stage = Stage::Probe;
     static uint32_t due = 0;
     static uint32_t last_seen = 0;
+    static bool stall_probed = false;
     const uint32_t now = millis();
+    sample.gpio_edges = edges;
     if (stage != Stage::Running && static_cast<int32_t>(now-due) < 0) return false;
-    if (stage == Stage::Running && edges == consumed && now-last_seen < 100) return false;
+    if (stage == Stage::Running && sample.gpio_edges == consumed && now-last_seen < 35) return false;
 
     if (stage == Stage::Probe) {
         uint8_t id;
@@ -102,6 +106,7 @@ bool service(Sample& sample) {
         if (write(0x65, 0x08)) {
             stage = Stage::Running;
             last_seen = now;
+            stall_probed = false;
         } else {
             detachInterrupt(PIN_ICM_INT);
             stage = Stage::Probe;
@@ -110,11 +115,22 @@ bool service(Sample& sample) {
     } else {
         if (readLatest(sample)) {
             last_seen = now;
+            stall_probed = false;
             return true;
+        }
+        if (!stall_probed && now-last_seen >= 35) {
+            // The attitude sample has already expired. Query the chip once
+            // before resetting it so the outage retains diagnostic evidence.
+            stall_probed = true;
+            uint8_t status;
+            if (!read(intStatus, &status, 1)) ++sample.stalled_io;
+            else if (status & dataReadyFlag) ++sample.stalled_ready;
+            else ++sample.stalled_idle;
         }
         if (now-last_seen >= 100) {
             detachInterrupt(PIN_ICM_INT);
             missed_edges += edges-consumed;
+            ++sample.restarts;
             stage = Stage::Probe;
             due = now + 100;
         }

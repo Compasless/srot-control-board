@@ -151,6 +151,8 @@ struct SensorState {
     Vec3f icm_gyro, icm_accel;
     uint32_t icm_stamp_us = 0, icm_missed = 0, icm_received = 0;
     uint32_t icm_io_errors = 0, icm_max_age_us = 0;
+    uint32_t icm_gpio_edges = 0, icm_restarts = 0;
+    uint32_t icm_stalled_ready = 0, icm_stalled_idle = 0, icm_stalled_io = 0;
     uint32_t icm_max_gap_us = 0, icm_late_gaps = 0;
     uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
 #endif

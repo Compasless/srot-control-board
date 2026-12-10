@@ -56,6 +56,8 @@ struct Snap {
     Vec3f icm_gyro, icm_accel;
     uint32_t icm_missed = 0, icm_received = 0;
     uint32_t icm_io_errors = 0, icm_max_age_us = 0;
+    uint32_t icm_gpio_edges = 0, icm_restarts = 0;
+    uint32_t icm_stalled_ready = 0, icm_stalled_idle = 0, icm_stalled_io = 0;
     uint32_t icm_max_gap_us = 0, icm_late_gaps = 0;
     uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
     bool icm_fresh = false;
@@ -114,6 +116,11 @@ static void snapshot(Snap& s) {
             s.icm_missed = x.icm_missed;
             s.icm_received = x.icm_received;
             s.icm_io_errors = x.icm_io_errors;
+            s.icm_gpio_edges = x.icm_gpio_edges;
+            s.icm_restarts = x.icm_restarts;
+            s.icm_stalled_ready = x.icm_stalled_ready;
+            s.icm_stalled_idle = x.icm_stalled_idle;
+            s.icm_stalled_io = x.icm_stalled_io;
             s.icm_max_age_us = x.icm_max_age_us;
             s.icm_max_gap_us = x.icm_max_gap_us;
             s.icm_late_gaps = x.icm_late_gaps;
@@ -1402,6 +1409,11 @@ void update(uint32_t now) {
         sendNamed(now, "ICM_MISS", (float)s.icm_missed);
         sendNamed(now, "ICM_N", (float)s.icm_received);
         sendNamed(now, "ICM_IO", (float)s.icm_io_errors);
+        sendNamed(now, "ICM_EDGE", (float)s.icm_gpio_edges);
+        sendNamed(now, "ICM_REINIT", (float)s.icm_restarts);
+        sendNamed(now, "ICM_ST_RDY", (float)s.icm_stalled_ready);
+        sendNamed(now, "ICM_ST_0", (float)s.icm_stalled_idle);
+        sendNamed(now, "ICM_ST_IO", (float)s.icm_stalled_io);
         sendNamed(now, "ICM_AGE", s.icm_max_age_us/1000.f);
         sendNamed(now, "ICM_GAP", s.icm_max_gap_us/1000.f);
         sendNamed(now, "ICM_LATE", (float)s.icm_late_gaps);

@@ -92,8 +92,13 @@ for name, modules in cases.items():
         binary=Path(d)/(name + (".exe" if sys.platform == "win32" else ""))
         if name == 'icm_driver':
             source = (root/'src/drivers/icm42605.cpp').read_text()
+            start = source.index('constexpr uint8_t identity')
+            regs = source[start:source.index('constexpr TickType_t transactionWait',start)]
             start = source.index('uint16_t word(')
-            (Path(d)/'icm_driver.inc').write_text(source[start:source.index('} // namespace', start)])
+            acquisition = source[start:source.index('} // namespace', start)]
+            start = source.index('bool service(Sample& sample)')
+            service = source[start:source.index('uint32_t missed()',start)]
+            (Path(d)/'icm_driver.inc').write_text(acquisition + regs + service)
         if name == 'icm_output_isolated':
             source = (root/'src/drivers/thruster_link.cpp').read_text()
             start = source.index('void begin()')
