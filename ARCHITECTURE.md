@@ -66,6 +66,12 @@ Control and DShot run every **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
 
 ### Sensing
 
+The BNO085 sensor task processes each SH-2 report in a packet and keeps
+independent receipt times for attitude, rate, gravity, linear acceleration and
+magnetic field. Up to four packets are serviced per task pass. Reports received
+during synchronous SH-2 configuration calls are discarded. The normal poller
+publishes samples after the post-reset recovery window.
+
 BNO085 recovery closes the current SH-2 session before reopening it. A failed
 product-ID exchange releases its partial session. A failed reconnect clears
 attitude and gyro freshness, then retries after one second. Reports are polled

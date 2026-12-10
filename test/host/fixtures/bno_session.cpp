@@ -15,6 +15,19 @@ static int sendResult;
 static int Wire;
 constexpr int I2C_ADDR_BNO085 = 0x4A;
 constexpr int PIN_BNO_RESET = -1;
+struct sh2_SensorEvent_t { unsigned family; };
+static void (*reportCallback)(void*, sh2_SensorEvent_t*) = nullptr;
+static int sh2_setSensorCallback(void (*callback)(void*, sh2_SensorEvent_t*), void*) {
+    reportCallback = callback;
+    return 0;
+}
+static void sh2_service() {
+    assert(allocated && reportCallback);
+    ++polls;
+    sh2_SensorEvent_t attitude{0}, rate{1};
+    reportCallback(nullptr, &attitude);
+    reportCallback(nullptr, &rate);
+}
 constexpr uint8_t SH2_CAL_ACCEL = 1, SH2_CAL_MAG = 2;
 constexpr int SH2_OK = 0, SH2_ERR_IO = -4;
 
@@ -72,6 +85,16 @@ static bool s_calcfg_ok = false, s_calcfg_became_ok = false;
 static uint32_t s_reinit_count, s_reset_count, s_last_heal_ms, s_recovery_until;
 static uint32_t s_session_start_ms, s_last_attitude_ms;
 static constexpr uint32_t RECOVERY_MS = 150;
+static Sample* s_poll_sample = nullptr;
+static bool s_poll_updated = false;
+static uint32_t s_last_event_ms;
+static const int s_int_pin = 4;
+static void handleReport(void*, sh2_SensorEvent_t* event) {
+    assert(s_poll_sample);
+    auto& stamp = event->family == 0 ? s_poll_sample->attitude_stamp_ms : s_poll_sample->gyro_stamp_ms;
+    stamp = millis();
+    s_poll_updated = true;
+}
 
 static bool enableReportsChecked() {
     assert(allocated);
@@ -81,10 +104,6 @@ static bool enableReportsChecked() {
 
 #include "bno_session.inc"
 #include "bno_poll.inc"
-    assert(allocated);
-    ++polls;
-    return true;
-}
 }
 
 int main() {
@@ -115,7 +134,9 @@ int main() {
     assert(!poll(sample) && s_ok && allocated);
     // A newly opened session has a fresh window to deliver its first valid report.
     host_millis += 151;
-    assert(poll(sample) && polls == 1 && opened == 4 && closed == 3);
+    assert(poll(sample) && polls == 4 && opened == 4 && closed == 3);
+    assert(sample.attitude_stamp_ms == millis() && sample.gyro_stamp_ms == millis());
+    assert(!s_poll_sample);
     sendResult = 0;
     assert(s_bno.mockSend() == SH2_ERR_IO && transportWrites == 1);
     sendResult = 3;

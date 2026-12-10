@@ -3,10 +3,9 @@
 // =============================================================================
 //  drivers/bno085 — Adafruit BNO08x (SH-2) IMU on I2C Bus0
 //
-//  Mirrors the proven example/bno085 example.cpp: GAME_ROTATION_VECTOR primary
-//  attitude (robust to thruster magnetic disturbance), + linear accel, gravity,
-//  calibrated gyro, magnetometer, raw accel. Polled via getSensorEvent() — our
-//  board wires no INT/RESET, so no interrupt.
+//  GAME_ROTATION_VECTOR supplies tilt and relative heading. Gyro, gravity
+//  and optional linear acceleration and magnetometer reports carry their own
+//  freshness. The sensor task drains SH-2 packets using H_INTN when available.
 // =============================================================================
 
 #include <Arduino.h>

@@ -15,16 +15,28 @@ struct Event {
         Vector linearAcceleration, gravity, gyroscope, magneticField;
     } un;
 };
+using sh2_SensorEvent_t = Event;
+using sh2_SensorValue_t = Event;
+static constexpr int SH2_OK = 0;
+static int sh2_decodeSensorEvent(Event* value, Event* event) {
+    *value = *event;
+    return SH2_OK;
+}
 static Event s_val;
+static Sample* s_poll_sample = nullptr;
+static bool s_poll_updated = false;
 static bool s_attitude_current = false;
 static uint32_t s_session_start_ms = 0, s_recovery_until = 0;
 static uint32_t s_last_attitude_ms = 0, s_last_event_ms = 0;
 bool attitudeValid() { return s_attitude_current; }
 uint32_t resetCount() { return 0; }
+#include "imu_events.inc"
 static void event(Sample& out, int family, bool in_recovery = false) {
     s_val.sensorId = family;
-    s_last_event_ms = millis();
-#include "imu_events.inc"
+    s_recovery_until = in_recovery ? millis() + 1 : 0;
+    s_poll_sample = &out;
+    handleReport(nullptr, &s_val);
+    s_poll_sample = nullptr;
 }
 static void reset(Sample& out) {
 #include "imu_reset.inc"

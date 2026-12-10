@@ -1,6 +1,5 @@
 // =============================================================================
-//  drivers/bno085 — implementation (Adafruit BNO08x)
-//  Reference: example/bno085 example.cpp
+//  BNO085 I2C transport and CEVA SH-2 report dispatch
 // =============================================================================
 
 #include "drivers/bno085.h"
@@ -8,14 +7,14 @@
 #include <Adafruit_BNO08x.h>
 #include <sh2.h>          // sh2_setCalConfig / sh2_saveDcdNow — see saveCalibration()
 #include <sh2_err.h>
+#include <sh2_SensorValue.h>
 #include <esp_system.h>
 #include "config.h"
 
 namespace bno085 {
 
-// No RESET pin wired on our board → construct with PIN_BNO_RESET (-1). There is
-// also no INT pin (PIN_BNO_INT == -1), so begin_I2C() is called without one and
-// data is polled via getSensorEvent().
+// Adafruit's I2C transport does not use H_INTN. The sensor task checks the
+// configured GPIO before draining SH-2 packets.
 class BnoSession final : public Adafruit_BNO08x {
 public:
     explicit BnoSession(int8_t resetPin) : Adafruit_BNO08x(resetPin) {}
@@ -68,8 +67,10 @@ int (*BnoSession::transportWrite_)(sh2_Hal_t*, uint8_t*, unsigned) = nullptr;
 bool BnoSession::sessionOpen_ = false;
 
 static BnoSession s_bno(PIN_BNO_RESET);
-static sh2_SensorValue_t s_val;
 static bool s_ok = false;
+static Sample* s_poll_sample = nullptr;
+static bool s_poll_updated = false;
+static void handleReport(void*, sh2_SensorEvent_t* event);
 
 // Reset-recovery state: after a reset, ignore rotation vectors for a short window
 // (the identity/converging garbage) and hold the last-good attitude. Kept short
@@ -166,8 +167,10 @@ static bool enableReportsChecked() {
 }
 
 static bool connect() {
-    return s_bno.connect(I2C_ADDR_BNO085) ||
-           (I2C_ADDR_BNO085 != 0x4B && s_bno.connect(0x4B));
+    const bool connected = s_bno.connect(I2C_ADDR_BNO085) ||
+                           (I2C_ADDR_BNO085 != 0x4B && s_bno.connect(0x4B));
+    if (connected) sh2_setSensorCallback(handleReport, nullptr);
+    return connected;
 }
 
 static bool restart(Sample& out) {
@@ -324,108 +327,102 @@ bool poll(Sample& out) {
         }
     }
 
-    bool in_recovery = (millis() < s_recovery_until);
-
-    // INT-gated read: when the INT pin is wired, only touch the SHTP bus while the
-    // sensor asserts data-ready (H_INTN LOW). This avoids reading mid-packet — the
-    // thing that desyncs SHTP at 400 Hz — and skips the empty polls entirely. When
-    // INT is unwired (-1) we fall through and poll blind (old behaviour).
-    // Safety net: if INT reads "no data" but we've heard nothing for >100 ms (flaky
-    // or miswired INT), poll blind once so the IMU can never go permanently silent.
-    if (s_int_pin >= 0 && digitalRead(s_int_pin) != LOW &&
-        (millis() - s_last_event_ms) < 100) {
-        return false;
-    }
-
-    bool updated = false;
-    // BOUNDED drain: read at most a handful of events per call. An UNBOUNDED
-    // `while(getSensorEvent)` can spin forever if events keep arriving or on an
-    // SHTP/I2C error storm — the task then never yields, starves Core-1 IDLE, and
-    // the Task Watchdog reboots the board (the root cause of the "freeze"/"0°"/
-    // rN=1 symptoms). 8 = ~2 fresh reports/cycle at 500 Hz poll + headroom. The INT
-    // gate above already prevents empty reads, so this only bounds a burst.
-    for (int drain = 0; drain < 8 && s_bno.getSensorEvent(&s_val); ++drain) {
-        updated = true;
-        s_last_event_ms = millis();
-        switch (s_val.sensorId) {
-            case SH2_GAME_ROTATION_VECTOR:
-                // During post-reset recovery, drop the sample and KEEP the last
-                // good attitude in `out` (don't overwrite with identity/0°).
-                if (in_recovery) break;
-                if (!decodeAttitude(s_val.un.gameRotationVector.real,
-                                    s_val.un.gameRotationVector.i,
-                                    s_val.un.gameRotationVector.j,
-                                    s_val.un.gameRotationVector.k, out)) break;
-                // Accel accuracy is taken from the rotation-vector status now that
-                // the raw ACCELEROMETER report is disabled.
-                out.acc_accuracy = s_val.status & 0x03;
-                s_attitude_current = true;
-                s_last_attitude_ms = millis();
-                out.attitude_stamp_ms = s_last_attitude_ms;
-#ifdef SROT_ICM_CONTROL
-                // The I2C SH-2 HAL does not populate a host-clock IRQ timestamp.
-                out.attitude_receipt_us = micros();
-#endif
-                break;
-#ifdef SROT_FUSED_DISTANCE
-            case SH2_LINEAR_ACCELERATION:
-                if (in_recovery || !(s_val.status & 0x03) ||
-                    !isfinite(s_val.un.linearAcceleration.x) || !isfinite(s_val.un.linearAcceleration.y) ||
-                    !isfinite(s_val.un.linearAcceleration.z)) break;
-#if BNO_SWAP_ROLL_PITCH
-                out.lin_x = s_val.un.linearAcceleration.y;
-                out.lin_y = s_val.un.linearAcceleration.x;
-                out.lin_z = -s_val.un.linearAcceleration.z;
-#else
-                out.lin_x = s_val.un.linearAcceleration.x;
-                out.lin_y = s_val.un.linearAcceleration.y;
-                out.lin_z = s_val.un.linearAcceleration.z;
-#endif
-                out.linear_stamp_ms = s_last_event_ms;
-                break;
-#endif
-            case SH2_GRAVITY:
-                if (in_recovery || !isfinite(s_val.un.gravity.x) || !isfinite(s_val.un.gravity.y) ||
-                    !isfinite(s_val.un.gravity.z)) break;
-                out.gravity_stamp_ms = s_last_event_ms;
-                out.grav_x = s_val.un.gravity.x;
-                out.grav_y = s_val.un.gravity.y;
-                out.grav_z = s_val.un.gravity.z;
-                break;
-            case SH2_GYROSCOPE_CALIBRATED:
-                if (in_recovery || !isfinite(s_val.un.gyroscope.x) || !isfinite(s_val.un.gyroscope.y) ||
-                    !isfinite(s_val.un.gyroscope.z)) break;
-                out.gyro_stamp_ms = s_last_event_ms;
-#if BNO_SWAP_ROLL_PITCH
-                // Swap roll/pitch rates to match the swapped angle axes, and negate the yaw
-                // RATE for the same handedness reason as the yaw ANGLE above. These two must
-                // stay in step: the rate PID and the heading hold both feed the same mixer
-                // yaw column, so negating one without the other trades a spin for a fight
-                // between the inner and outer loop.
-                out.gyro_x = s_val.un.gyroscope.y;
-                out.gyro_y = s_val.un.gyroscope.x;
-                out.gyro_z = -s_val.un.gyroscope.z;
-#else
-                out.gyro_x = s_val.un.gyroscope.x;
-                out.gyro_y = s_val.un.gyroscope.y;
-                out.gyro_z = s_val.un.gyroscope.z;
-#endif
-                out.gyro_accuracy = s_val.status & 0x03;
-                break;
-            case SH2_MAGNETIC_FIELD_CALIBRATED:
-                if (in_recovery || !isfinite(s_val.un.magneticField.x) || !isfinite(s_val.un.magneticField.y) ||
-                    !isfinite(s_val.un.magneticField.z)) break;
-                out.mag_stamp_ms = s_last_event_ms;
-                out.mag_x = s_val.un.magneticField.x;
-                out.mag_y = s_val.un.magneticField.y;
-                out.mag_z = s_val.un.magneticField.z;
-                out.mag_accuracy = s_val.status & 0x03;
-                break;
-            default:
-                break;
+    // A single SHTP packet can carry several reports. Let SH-2 deliver
+    // each report before releasing the sample owned by this sensor task.
+    s_poll_updated = false;
+    s_poll_sample = &out;
+    for (int packet = 0; packet < 4; ++packet) {
+        if (s_int_pin >= 0 && digitalRead(s_int_pin) != LOW) {
+            if (packet != 0 || millis()-s_last_event_ms < 100) break;
         }
+        sh2_service();
     }
-    return updated;
+    s_poll_sample = nullptr;
+    return s_poll_updated;
+}
+
+static void handleReport(void*, sh2_SensorEvent_t* event) {
+    if (!s_poll_sample) return;  // Ignore reports consumed by synchronous commands.
+    sh2_SensorValue_t value;
+    if (sh2_decodeSensorEvent(&value, event) != SH2_OK) return;
+    s_last_event_ms = millis();
+    if (s_last_event_ms < s_recovery_until) return;
+    auto& out = *s_poll_sample;
+    switch (value.sensorId) {
+        case SH2_GAME_ROTATION_VECTOR:
+            if (!decodeAttitude(value.un.gameRotationVector.real,
+                                value.un.gameRotationVector.i,
+                                value.un.gameRotationVector.j,
+                                value.un.gameRotationVector.k, out)) return;
+            // Accel accuracy is taken from the rotation-vector status now that
+            // the raw ACCELEROMETER report is disabled.
+            out.acc_accuracy = value.status & 0x03;
+            s_attitude_current = true;
+            s_last_attitude_ms = millis();
+            out.attitude_stamp_ms = s_last_attitude_ms;
+#ifdef SROT_ICM_CONTROL
+            // The I2C SH-2 HAL does not populate a host-clock IRQ timestamp.
+            out.attitude_receipt_us = micros();
+#endif
+            break;
+#ifdef SROT_FUSED_DISTANCE
+        case SH2_LINEAR_ACCELERATION:
+            if (!(value.status & 0x03) ||
+                !isfinite(value.un.linearAcceleration.x) || !isfinite(value.un.linearAcceleration.y) ||
+                !isfinite(value.un.linearAcceleration.z)) return;
+#if BNO_SWAP_ROLL_PITCH
+            out.lin_x = value.un.linearAcceleration.y;
+            out.lin_y = value.un.linearAcceleration.x;
+            out.lin_z = -value.un.linearAcceleration.z;
+#else
+            out.lin_x = value.un.linearAcceleration.x;
+            out.lin_y = value.un.linearAcceleration.y;
+            out.lin_z = value.un.linearAcceleration.z;
+#endif
+            out.linear_stamp_ms = s_last_event_ms;
+            break;
+#endif
+        case SH2_GRAVITY:
+            if (!isfinite(value.un.gravity.x) || !isfinite(value.un.gravity.y) ||
+                !isfinite(value.un.gravity.z)) return;
+            out.gravity_stamp_ms = s_last_event_ms;
+            out.grav_x = value.un.gravity.x;
+            out.grav_y = value.un.gravity.y;
+            out.grav_z = value.un.gravity.z;
+            break;
+        case SH2_GYROSCOPE_CALIBRATED:
+            if (!isfinite(value.un.gyroscope.x) || !isfinite(value.un.gyroscope.y) ||
+                !isfinite(value.un.gyroscope.z)) return;
+            out.gyro_stamp_ms = s_last_event_ms;
+#if BNO_SWAP_ROLL_PITCH
+            // Swap roll/pitch rates to match the swapped angle axes, and negate the yaw
+            // RATE for the same handedness reason as the yaw ANGLE above. These two must
+            // stay in step: the rate PID and the heading hold both feed the same mixer
+            // yaw column, so negating one without the other trades a spin for a fight
+            // between the inner and outer loop.
+            out.gyro_x = value.un.gyroscope.y;
+            out.gyro_y = value.un.gyroscope.x;
+            out.gyro_z = -value.un.gyroscope.z;
+#else
+            out.gyro_x = value.un.gyroscope.x;
+            out.gyro_y = value.un.gyroscope.y;
+            out.gyro_z = value.un.gyroscope.z;
+#endif
+            out.gyro_accuracy = value.status & 0x03;
+            break;
+        case SH2_MAGNETIC_FIELD_CALIBRATED:
+            if (!isfinite(value.un.magneticField.x) || !isfinite(value.un.magneticField.y) ||
+                !isfinite(value.un.magneticField.z)) return;
+            out.mag_stamp_ms = s_last_event_ms;
+            out.mag_x = value.un.magneticField.x;
+            out.mag_y = value.un.magneticField.y;
+            out.mag_z = value.un.magneticField.z;
+            out.mag_accuracy = value.status & 0x03;
+            break;
+        default:
+            return;
+    }
+    s_poll_updated = true;
 }
 
 bool healthy() { return s_ok; }
