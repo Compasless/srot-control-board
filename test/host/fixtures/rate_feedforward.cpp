@@ -11,7 +11,35 @@ static PID controller() {
     pid.setFilters(0,0);
     return pid;
 }
+
+static void verifyModelFeedforward() {
+    for (float sign : {-1.f, 1.f}) {
+        g_params = Params{};
+        g_params.atc_drag_rll = g_params.atc_drag_pit = g_params.atc_drag_yaw = .25f;
+        g_params.xc_yaw2rll = .2f;
+        g_params.xc_yaw2pit = -.3f;
+        attitude::reset();
+        float roll, pitch, yaw;
+        attitude::acro(0,0,0,sign,sign,sign,.002f,roll,pitch,yaw);
+        assert(roll == 0 && pitch == 0 && yaw == 0);
+        attitude::acro(sign*.25f,sign*.25f,sign*.25f,0,0,0,.002f,roll,pitch,yaw);
+        assert(fabsf(roll-sign*.45f) < 1e-5f && fabsf(pitch+sign*.05f) < 1e-5f);
+        assert(fabsf(yaw-sign*.25f) < 1e-5f);
+
+        // Drive the PID to the rail with drag alone and check that the hidden
+        // integral cannot build against that torque.
+        g_params.atc_drag_yaw = 1.5f;
+        g_params.rat_yaw_i = g_params.rat_yaw_imax = 1.f;
+        for (unsigned tick = 0; tick < 250; ++tick) {
+            attitude::acro(0,0,sign*.25f,0,0,0,.002f,roll,pitch,yaw);
+            assert(yaw == sign && attitude::rateIntegralOutput(2) == 0);
+        }
+        assert(attitude::rateAxis(2,sign,0,.002f) == sign*.002f);
+    }
+}
+
 int main() {
+    verifyModelFeedforward();
     for (float sign : {-1.0f,1.0f}) {
         auto saturated=controller();
         auto partial=controller();

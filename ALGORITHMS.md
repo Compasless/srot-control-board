@@ -443,33 +443,35 @@ SURFACE failsafe (target = 0, measured = 3 m):    err = +3 → heave > 0 → ASC
 
 ---
 
-## 5. Model-based control — Phase 2a (`control/feedforward.cpp`)
+## 5. Model-based control
 
-Applied to the torque/heave demands **after** the mode and **before** the mixer. All gains
-default 0/off → identical behaviour until tuned. Grounded in Fossen's AUV equation of motion
-`M ν̇ + C(ν)ν + D(ν)ν + g(η) = τ` — each term maps to one part of that equation.
+The attitude controller supplies drag and cross-coupling torque as rate-PID
+feedforward. Centre-of-buoyancy trim is applied to the mode's torque and heave
+demands before the mixer. Model gains default to zero.
 
 ### 5.1 Angular drag feedforward (the `D(ν)ν` nonlinear damping)
-Rotational drag is ~quadratic in rate. To hold or change a rate the controller must supply
-that drag torque — so **pre-inject it** and the rate PID sees a near-linear plant:
+The model estimates angular drag at the commanded body rate, including the
+ICM profile's acceleration limit. The rate PID combines this torque with
+its feedback before checking saturation and allowing integral growth.
 ```
-roll  += ATC_DRAG_RLL · gx·|gx|
-pitch += ATC_DRAG_PIT · gy·|gy|
-yaw   += ATC_DRAG_YAW · gz·|gz|
+roll  += ATC_DRAG_RLL · roll_rate_cmd·|roll_rate_cmd|
+pitch += ATC_DRAG_PIT · pitch_rate_cmd·|pitch_rate_cmd|
+yaw   += ATC_DRAG_YAW · yaw_rate_cmd·|yaw_rate_cmd|
 ```
-Uses the **measured** rates, so it's a real measured-state feedforward (doable now — we have
-the gyro). Signed `x·|x|` keeps the correct direction. *(Linear surge/sway/heave drag FF is
-Phase 3 — it needs a velocity sensor we don't have.)*
+A stationary rate command supplies zero model torque even during a measured
+rotation, leaving natural damping available. `ATC_RAT_*_FF` already supplies
+the linear rate feedforward term. Existing nonzero model gains keep their
+units and need retuning against commanded rates in water.
 
 ### 5.2 Cross-coupling cancellation (the `C(ν)ν` Coriolis + off-diagonal terms)
 A fast yaw induces roll/pitch through hydrodynamic coupling. Rather than wait for the gyro
-to see the disturbance and the loop to react, **proactively counter it** from the yaw rate:
+to see the disturbance and the loop to react, the model uses the commanded body yaw rate:
 ```
-roll  += XC_YAW2RLL · gz
-pitch += XC_YAW2PIT · gz
+roll  += XC_YAW2RLL · yaw_rate_cmd
+pitch += XC_YAW2PIT · yaw_rate_cmd
 ```
-Two empirical gains, tuned by watching roll/pitch during yaw steps — ~80% of full 6×6
-decoupling for ~5% of the effort (the full identified matrix needs pool/CFD system-ID).
+These empirical gains are tuned from measured roll and pitch during yaw steps.
+The single-axis autotune path bypasses both model terms to measure the plant.
 
 ### 5.3 Centre-of-Buoyancy auto-trim (the `g(η)` restoring term)
 A shifted CoB/CG makes the sub sit with a constant tilt the attitude loop fights via a

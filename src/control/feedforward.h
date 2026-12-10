@@ -1,14 +1,10 @@
 #pragma once
 // =============================================================================
-//  control/feedforward — hydrodynamic model-based demand post-processing (2a)
+//  control/feedforward — Centre-of-Buoyancy auto-trim
 //
 //  Called once per control cycle AFTER the mode produces its 6 body demands and
-//  BEFORE the mixer. Adds three physically-grounded terms to the roll/pitch/yaw
-//  torque demands (and throttle for depth), then clamps to ±1:
-//    1. Angular drag feedforward   K·ω·|ω|   (linearizes rotational drag)
-//    2. Cross-coupling cancellation (counter roll/pitch when yawing)
-//    3. Centre-of-buoyancy auto-trim (bleed the steady I-term into a trim)
-//  All gains default 0/off → behaviour unchanged until tuned. See ALGORITHMS.md §5.
+//  BEFORE the mixer. Transfers steady I-term effort into trim and applies
+//  the trim to roll, pitch, and heave. See ALGORITHMS.md §5.
 // =============================================================================
 
 #include <Arduino.h>
@@ -22,10 +18,8 @@ void reset();
 void resetDepthTrim();
 #endif
 
-// Add the model terms to the demands. gx/gy/gz = measured body rates (rad/s).
 // `mode` gates which terms apply; `learn` enables auto-trim learning (pass true only
 // when the pilot sticks are near centre, so a maneuver doesn't corrupt the trim).
-void apply(float& roll, float& pitch, float& yaw, float& throttle,
-           float gx, float gy, float gz, FlightMode mode, bool learn);
+void applyTrim(float& roll, float& pitch, float& throttle, FlightMode mode, bool learn);
 
 }  // namespace feedforward

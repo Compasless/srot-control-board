@@ -151,10 +151,28 @@ static void verifyAngleBraking() {
     attitude::reset();
 }
 
+static void verifyShapedModelFeedforward() {
+    g_params = Params{};
+    g_params.atc_drag_yaw = .25f;
+    g_params.xc_yaw2rll = .4f;
+    g_params.xc_yaw2pit = -.3f;
+    attitude::reset();
+    attitude::setMeasurement({}, 8000);
+    float roll, pitch, yaw;
+    attitude::acro(0,0,1,0,0,2,.002f,roll,pitch,yaw);
+    Vector shaped;
+    assert(attitude::trackingTarget(shaped) && shaped.z > 0 && shaped.z < .01f);
+    assert(fabsf(roll-.4f*shaped.z) < 1e-6f && fabsf(pitch+.3f*shaped.z) < 1e-6f);
+    assert(fabsf(yaw-.25f*shaped.z*shaped.z) < 1e-6f);
+    g_params = Params{};
+    attitude::reset();
+}
+
 int main() {
     verifyFeedbackLimits();
     verifyEnabledFeedbackInAcro();
     verifyAngleBraking();
+    verifyShapedModelFeedforward();
     // Quaternion sign ambiguity and coupled tilt/yaw at a steep pitch.
     const Quaternion attitude = Quaternion::fromEuler(.2f,.9f,3.13f);
     const Quaternion target = Quaternion::fromEuler(-.3f,.6f,-3.13f);

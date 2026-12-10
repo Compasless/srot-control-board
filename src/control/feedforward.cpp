@@ -17,18 +17,9 @@ void reset() { s_trim_roll = s_trim_pitch = s_trim_thr = 0; }
 void resetDepthTrim() { s_trim_thr = 0; }
 #endif
 
-void apply(float& roll, float& pitch, float& yaw, float& throttle,
-           float gx, float gy, float gz, FlightMode mode, bool learn) {
-    if (mode == FlightMode::MANUAL) return;   // raw passthrough — no model terms
+void applyTrim(float& roll, float& pitch, float& throttle, FlightMode mode, bool learn) {
+    if (mode == FlightMode::MANUAL) return;
 
-    // AUTO is included in `stabilized`: it runs the SAME attitude::stabilize() cascade, so
-    // the drag and cross-coupling terms apply to it identically. Leaving it out meant the
-    // model-based feedforward silently did nothing in the one mode the companion computer
-    // uses. It is deliberately NOT in `angle_hold` — AUTO commands its own translation, so
-    // "sticks centred" is not evidence of a steady trim state and it must not learn.
-    const bool stabilized = (mode == FlightMode::STABILIZE || mode == FlightMode::ACRO ||
-                             mode == FlightMode::DEPTH_HOLD || mode == FlightMode::SURFACE ||
-                             mode == FlightMode::AUTO);
     // `angle_hold` gates TRIM LEARNING, and the rule it encodes is "a human is on the sticks,
     // so centred sticks are evidence of a steady trim state". State it that way rather than
     // enumerating the allowed modes: the caller's `learn` flag is only "sticks are centred"
@@ -44,20 +35,7 @@ void apply(float& roll, float& pitch, float& yaw, float& throttle,
                             (mode != FlightMode::MANUAL);
     const bool depth_mode = (mode == FlightMode::DEPTH_HOLD || mode == FlightMode::SURFACE);
 
-    // 1) Angular drag feedforward — rotational drag is ~quadratic in rate (τ_drag ∝
-    //    ω·|ω|), so pre-inject the counter-torque; the rate PID then sees a ~linear
-    //    plant and only cleans up disturbances. Uses the measured body rates.
-    // 2) Cross-coupling — a fast yaw induces roll/pitch via hydrodynamic coupling;
-    //    proactively counter it (empirical gains) rather than waiting for the gyro.
-    if (stabilized) {
-        roll  += g_params.atc_drag_rll * gx * fabsf(gx);
-        pitch += g_params.atc_drag_pit * gy * fabsf(gy);
-        yaw   += g_params.atc_drag_yaw * gz * fabsf(gz);
-        roll  += g_params.xc_yaw2rll * gz;
-        pitch += g_params.xc_yaw2pit * gz;
-    }
-
-    // 3) Centre-of-Buoyancy auto-trim — slowly TRANSFER the steady rate-PID integrator
+    // Centre-of-Buoyancy auto-trim — slowly TRANSFER the steady rate-PID integrator
     //    (and depth integrator) into a persistent feedforward trim, so the integrator
     //    returns toward zero: full I-term headroom for real disturbances, no slow
     //    windup, faster recovery. (It does NOT save energy — the same thrust holds the
@@ -101,7 +79,6 @@ void apply(float& roll, float& pitch, float& yaw, float& throttle,
 
     roll     = constrain(roll,     -1.0f, 1.0f);
     pitch    = constrain(pitch,    -1.0f, 1.0f);
-    yaw      = constrain(yaw,      -1.0f, 1.0f);
     throttle = constrain(throttle, -1.0f, 1.0f);
 }
 

@@ -28,11 +28,11 @@ int main() {
         for (int i=0; i<40; ++i) {
             // Real current-cycle PID outputs; zero new error isolates the transfer.
             float r=attitude::rateAxis(0,0,0,.01f), p=attitude::rateAxis(1,0,0,.01f);
-            float t=depth::update(0,1,.01f,target), y=0;
-            feedforward::apply(r,p,y,t,0,0,0,FlightMode::DEPTH_HOLD,true);
+            float t=depth::update(0,1,.01f,target);
+            feedforward::applyTrim(r,p,t,FlightMode::DEPTH_HOLD,true);
             close(r,initial_r); close(p,initial_p); close(t,initial_t);
-            float tr=0,tp=0,tt=0,ty=0;
-            feedforward::apply(tr,tp,ty,tt,0,0,0,FlightMode::DEPTH_HOLD,false);
+            float tr=0,tp=0,tt=0;
+            feedforward::applyTrim(tr,tp,tt,FlightMode::DEPTH_HOLD,false);
             assert(fabsf(tr) <= limit+2e-6f && fabsf(tp) <= limit+2e-6f && fabsf(tt) <= limit+2e-6f);
             close(ki*attitude::rateIntegral(0)+tr,initial_r);
             close(ki*attitude::rateIntegral(1)+tp,initial_p);
@@ -41,8 +41,8 @@ int main() {
         // Disabling learning keeps the existing trim and total effort stable.
         g_params.trim_en=0;
         float r=attitude::rateAxis(0,0,0,.01f),p=attitude::rateAxis(1,0,0,.01f);
-        float t=depth::update(0,1,.01f,target),y=0;
-        feedforward::apply(r,p,y,t,0,0,0,FlightMode::DEPTH_HOLD,true);
+        float t=depth::update(0,1,.01f,target);
+        feedforward::applyTrim(r,p,t,FlightMode::DEPTH_HOLD,true);
         close(r,initial_r); close(p,initial_p); close(t,initial_t);
     }
     puts("trim: Ki=0/0.1/1/2, both signs, clamp, current+next cycle conserved");

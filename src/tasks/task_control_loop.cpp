@@ -1412,14 +1412,13 @@ void Task_ControlLoop(void* pv) {
                 }
             } else {
                 computeDemands(in, dt, roll, pitch, yaw, thr, fwd, lat);
-                // Model-based feedforward (drag + cross-coupling + CoB auto-trim). Learn
-                // the trim only when the pilot sticks are near centre.
+                // Learn CoB trim only when the pilot sticks are near centre.
                 // Never learn while the IMU is lost: the trim is learned from the rate
                 // integrators, which are being held at zero below.
                 bool learn = fabsf(in.sp_roll) < 0.1f && fabsf(in.sp_pitch) < 0.1f &&
                              fabsf(in.sp_yaw) < 0.1f && fabsf(in.sp_throttle) < 0.1f &&
                              !imu_bad;
-                feedforward::apply(roll, pitch, yaw, thr, in.gx, in.gy, in.gz, in.mode, learn);
+                feedforward::applyTrim(roll, pitch, thr, in.mode, learn);
             }
 
             // IMU lost: attitude control OFF. Every closed-loop attitude path (STABILIZE,
