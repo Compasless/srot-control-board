@@ -688,7 +688,7 @@ Fault detection distinguishes two cases from telemetry.
 
 So a bare bench (no ESCs) reads "not detected", not "fault". Thrust estimation `T ≈ k_T·RPM²`
 is plumbed for Phase 2a's model but not yet consumed. A one-shot **beacon beep** (`TL_FLAG_BEEP`,
-disarmed only) chirps the ESCs on startup/connect.
+disarmed only) chirps the ESCs once at power-up, never on arming.
 
 ---
 

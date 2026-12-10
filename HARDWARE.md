@@ -189,9 +189,10 @@ Seeing either message confirms the **ESP32↔Pico link is working**. "Not detect
 reported while armed, once per arm session (not spammy).
 
 ### ESC beacon beep (Pixhawk-style)
-On power-up and on the first arm, the Pico plays a short **beacon chirp through the ESCs**
+On power-up, the Pico plays a short **beacon chirp through the ESCs**
 (DShot beacon command — BLHeli's 5 fixed tones, not a melody). Disable with `THR_BEEP_EN=0`.
-Only fires while disarmed.
+Only fires while disarmed, so arming never requests one: a beacon racing the arm
+restarts the Pico's startup neutral and trips a Pico-recovery SURFACE.
 
 ### Buzzer tones (GPIO32) and the `BUZZ_MASK` toggle
 Melodies/alerts play on the buzzer. Each situation can be turned off via the **`BUZZ_MASK`**

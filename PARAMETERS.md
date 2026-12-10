@@ -328,7 +328,7 @@ always boots at a known gain (same as ArduSub). The live value is streamed to th
 | `RGB_BRIGHTNESS` **[R]** | 64 | WS2812B brightness 0..255. |
 | `LIGHTS_STEP` **[R]** | 0.1 | Payload-light brightness step per brighter/dimmer press. |
 | `BUZZ_MASK` | 255 | Per-situation buzzer enable bitmask. Bits: 1=startup(R&M), 2=arm, 4=disarm, 8=Pico link, 16=GCS lost, 32=leak, 64=fault, 128=calib. 0 = silent. |
-| `THR_BEEP_EN` | 1 | ESC beacon chirp (through the thrusters) on startup + connect. 0 = off. |
+| `THR_BEEP_EN` | 1 | ESC beacon chirp (through the thrusters) at power-up. 0 = off. |
 
 ### Runtime GPIO assignments (reboot to apply; validated by `pinOr`)
 Output pins reject the input-only pins 34-39; all reject flash pins 6-11.

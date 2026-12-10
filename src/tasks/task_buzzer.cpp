@@ -89,7 +89,10 @@ void Task_Buzzer(void* pv) {
             playIf(armed ? BuzzTone::ARM : BuzzTone::DISARM,
                    armed ? BUZZ_BIT_ARM : BUZZ_BIT_DISARM);
             ui_log::set(armed ? "Armed" : "Disarmed");   // name it (incl. auto-disarm)
-            if (armed && g_params.thr_beep_en > 0.5f) g_thr_beep_req = true;  // "connected" chirp
+            // No ESC beacon here: an armed ESC cannot sound one, and the request races the
+            // thruster snapshot's armed flag, so the beacon can leave as "disarmed" and
+            // restart the Pico's startup neutral just before the arm lands, which
+            // ThrusterRecovery then takes for a Pico recovery and forces SURFACE.
             prev_armed = armed;
         }
 
