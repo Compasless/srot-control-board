@@ -44,6 +44,7 @@ cases = {
     'velocity_receiver': [],
     'pico_usb': [],
     'pico_health': [],
+    'arm_chirp': [],
     'companion_link': [],
     'thruster_recovery': ['control/mixer.cpp', 'control/thrust_trim.cpp'],
     'arming': ['control/arming.cpp'],
@@ -137,6 +138,11 @@ for name, modules in cases.items():
             source = (root/'src/comms/mav_commands.cpp').read_text()
             start = source.index('static std::atomic<uint32_t> s_gcs_last_ms')
             (Path(d)/'companion_link.inc').write_text(source[start:source.index('static uint32_t s_received_ms', start)])
+        if name == 'arm_chirp':
+            source = (root/'src/tasks/task_buzzer.cpp').read_text()
+            start = source.index('        if (armed != prev_armed) {')
+            end = source.index('        // --- Pico link lost', start)
+            (Path(d)/'buzzer_arm_edge.inc').write_text(source[start:end])
         if name == 'pico_health':
             source = (root/'src/tasks/task_dshot_rmt.cpp').read_text()
             start = source.index('        bool pico_reboot = false;')

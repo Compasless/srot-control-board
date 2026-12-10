@@ -305,7 +305,7 @@
 // Pixhawk-style ESC beacon beep: a short chirp through the thrusters at power-up and
 // on the first arm ("connected"). BLHeli only plays its 5 fixed beacon tones over
 // DShot commands — this is a chirp, not a melody (melodies play on the buzzer).
-#define THR_BEEP_EN            1            // 1 = enable ESC beacon beeps (param DEF_THR_BEEP_EN)
+#define THR_BEEP_EN            1            // 1 = ESC beacon chirp at power-up (param DEF_THR_BEEP_EN)
 
 // --- Buzzer per-situation enable bitmask (param BUZZ_MASK) --------------------
 // Each bit gates one situation; BUZZ_MASK=0 silences everything, 255 = all on.
@@ -661,7 +661,7 @@
 
 // Indicators
 #define DEF_BUZZ_MASK           255.0f      // per-situation buzzer enables (see BUZZ_BIT_*)
-#define DEF_THR_BEEP_EN         1.0f        // ESC beacon beeps on startup/connect (0=off)
+#define DEF_THR_BEEP_EN         1.0f        // ESC beacon chirp at power-up (0=off)
 #define DEF_BUZZ_DUTY           30.0f       // buzzer drive duty % (lower = less current draw)
 
 // Autotune safety monitor (auto-disarm on a dangerous state during a tune)
