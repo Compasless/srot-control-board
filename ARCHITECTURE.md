@@ -185,7 +185,8 @@ inner (rate):   torque       = PID(desired_rate, gyro) + ATC_RAT_*_FF · desired
   `ATC_RAT_*_IMAX`, output clamp ±1; wrap guards NaN.
 
 ### Flight modes & on-arm behaviour
-Zero mixer demand maps to DShot neutral (1048) with the default zero idle. Stabilized
+Zero mixer demand maps to logical neutral (1048) with the default zero idle.
+The Pico sends DShot motor-stop (0) to the ESC for that command. Stabilized
 modes may apply corrective thrust as soon as they are armed; automatic and service
 modes can command motion. Choose the mode before arming:
 

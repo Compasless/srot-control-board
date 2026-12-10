@@ -375,7 +375,10 @@ void loop() {
             rawval = cmd[i];
             dir = rawval == 0 || rawval == 1048 ? 0 : ((rawval >= 48 && rawval <= 1047) ? -1 : 1);
         }
-        rv[i] = rawval; dr[i] = dir;
+        // 1048 is the Hengla link's logical neutral. Some installed ESCs
+        // start on that boundary value; DShot motor-stop is unambiguously 0.
+        rv[i] = rawval == 1048 ? 0 : rawval;
+        dr[i] = dir;
     }
 
     // ---- output + telemetry, per mode ----

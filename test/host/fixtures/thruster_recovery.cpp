@@ -170,14 +170,14 @@ int main() {
     for (bool rpm_mode : {false, true}) {
         picoOutputs(false, rpm_mode, 0, outputs); all(outputs, 0);
         for (uint32_t ms = 1; ms < 400; ++ms) {
-            picoOutputs(true, rpm_mode, ms, outputs); all(outputs, 1048);
+            picoOutputs(true, rpm_mode, ms, outputs); all(outputs, 0);
         }
         assert(pi_updates == 0);
         picoOutputs(true, rpm_mode, 400, outputs);
         assert(outputs[0] == (rpm_mode ? 1249 : 1500));
         pi_updates = 0;
         for (uint32_t ms = 451; ms < 851; ++ms) {
-            picoOutputs(true, rpm_mode, ms, outputs); all(outputs, 1048);
+            picoOutputs(true, rpm_mode, ms, outputs); all(outputs, 0);
         }
         assert(pi_updates == 0);
         picoOutputs(true, rpm_mode, 851, outputs);
@@ -186,7 +186,7 @@ int main() {
         const uint32_t before_wrap = UINT32_MAX - 100;
         picoOutputs(false, rpm_mode, before_wrap, outputs); all(outputs, 0);
         for (uint32_t delta = 1; delta < 400; ++delta) {
-            picoOutputs(true, rpm_mode, before_wrap + delta, outputs); all(outputs, 1048);
+            picoOutputs(true, rpm_mode, before_wrap + delta, outputs); all(outputs, 0);
         }
         picoOutputs(true, rpm_mode, before_wrap + 400, outputs);
         assert(outputs[0] == (rpm_mode ? 1249 : 1500));
@@ -199,7 +199,7 @@ int main() {
         picoOutputs(false, rpm_mode, 1500, outputs, true); all(outputs, -1);
         for (uint32_t ms = 1501; ms < 1900; ++ms)
             picoOutputs(false, rpm_mode, ms, outputs);
-        picoOutputs(true, rpm_mode, 1900, outputs); all(outputs, 1048);
+        picoOutputs(true, rpm_mode, 1900, outputs); all(outputs, 0);
         picoOutputs(true, rpm_mode, 1901, outputs);
         assert(outputs[0] == (rpm_mode ? 1249 : 1500));
         pi_updates = 0;

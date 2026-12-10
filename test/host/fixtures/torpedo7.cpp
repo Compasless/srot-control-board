@@ -41,12 +41,15 @@ static bool radioRpm() {
 }
 
 static void picoOutput(bool armed, bool rpm_mode, bool beeping, bool starting, uint8_t active_mask) {
-    int16_t cmd[8] = {1500,1500,1500,1500,1500,1500,1500,0};
+    int16_t cmd[8] = {1500,1048,1500,1500,1500,1500,1500,0};
     for (int m = 0; m < 8; ++m) { s_integ[m] = .4f; s_prev_lvl[m] = .3f; }
 #include "torpedo_pico.inc"
     assert(rv[7] == 0 && dr[7] == 0 && s_integ[7] == 0 && s_prev_lvl[7] == 0);
     if (active_mask == 0) for (int v : rv) assert(v == 0);
-    else assert(rv[0] == (beeping ? -1 : !armed ? 0 : starting ? 1048 : rpm_mode ? 1249 : 1500));
+    else {
+        assert(rv[0] == (beeping ? -1 : !armed ? 0 : starting ? 0 : rpm_mode ? 1249 : 1500));
+        if (armed && !beeping && !rpm_mode) assert(rv[1] == 0 && dr[1] == 0);
+    }
 }
 
 int main() {
