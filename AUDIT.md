@@ -26,6 +26,7 @@ and verified after each output-inhibited run.
 | TDK settings, BNO ready-gated with packet transfers kept adjacent | 199.84 | 254.07 ms | 0 |
 | Same ready-gated variant with an 8 ms BNO read budget | 200.71 | 9.99 ms | 0 |
 | 8 ms BNO read budget with the normal BNO polling path | 200.72 | 10.10 ms | 0 |
+| Same BNO path with a provisional 180-degree ICM pitch rotation | 200.34 | 229.16 ms | 0 |
 
 The BNO-paused run qualifies raw acquisition only. The software-driven bus
 produced no usable BNO telemetry, and its peak ICM sample gap still exceeded
@@ -72,7 +73,10 @@ five seconds was 6–20 ms, with one reading at 62 ms. The observer remained
 invalid with the illustrative
 zero mount. In the stationary pose, the measured gravity directions had a
 dot product of approximately -0.997 with that mount setting. A single pose
-cannot establish the full body rotation.
+cannot establish the full body rotation. Applying a provisional 180-degree pitch
+rotation raised the stationary gravity dot product to about +0.999. The
+repeat still showed a long startup I2C outage. This single-pose test did
+not validate the yaw axis, the mounting transform, or the full controller.
 
 The best timed bus-clear trial still exceeded the 20 ms limit. Combined
 qualification requires fresh ICM samples and an accepted BNO tilt reference

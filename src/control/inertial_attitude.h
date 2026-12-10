@@ -29,6 +29,21 @@ public:
         }
         if (!continuous || (initialized_ && stamp-lastBnoTilt_ >= holdoverMaxUs)) invalidate();
 
+        // The BNO task can publish a quaternion after the ICM data-ready
+        // edge and before the worker completes its read. Use the preceding
+        // reference for that sample and keep the new one for the next edge.
+        if (!refStamp) {
+            latestReference_ = previousReference_ = {};
+        } else if (!latestReference_.stamp ||
+                   static_cast<int32_t>(refStamp-latestReference_.stamp) > 0) {
+            previousReference_ = latestReference_;
+            latestReference_.stamp = refStamp;
+            latestReference_.attitude = ref;
+        }
+        const auto& aligned = static_cast<int32_t>(stamp-latestReference_.stamp) < 0
+                                  ? previousReference_ : latestReference_;
+        refStamp = aligned.stamp;
+        ref = aligned.attitude;
         const bool refRecent = refStamp && static_cast<int32_t>(stamp-refStamp) >= 0 &&
                                stamp-refStamp <= 35000;
         const bool gravityLike = std::fabs(force-gravity) < .08f*gravity;
@@ -111,6 +126,7 @@ public:
         count_ = 0;
         next_ = used_ = 0;
         lastReference_ = 0;
+        latestReference_ = previousReference_ = {};
         quietSince_ = 0;
         gravityHoldover_ = false;
         gravityCorrectionUsed_ = 0;
@@ -162,6 +178,7 @@ private:
     struct Point { uint32_t stamp = 0; Quaternion attitude; };
     static constexpr unsigned historySize = 12;
     Point history_[historySize];
+    Point latestReference_, previousReference_;
     unsigned next_ = 0, used_ = 0, count_ = 0;
     uint32_t previous_ = 0, lastBnoTilt_ = 0, lastReference_ = 0, generation_ = 1;
     uint32_t quietSince_ = 0;

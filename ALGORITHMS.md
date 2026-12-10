@@ -123,7 +123,10 @@ reference, the observer seeds its quaternion and estimates gyro bias.
 Each new ICM sample propagates the estimate using the edge-to-edge interval.
 In both ICM profiles the BNO rotation and gyro report rates are 100 Hz to
 share the bus. The I2C SH-2 library lacks host-clock capture timestamps, so
-the observer compares BNO tilt at host receipt to recent ICM quaternion
+the observer uses the newest BNO report received by the time of each ICM
+edge. It retains the preceding BNO report when a newer one arrives while
+the ICM register read is completing. A reset or missing reference clears
+both reports. The observer compares BNO tilt to recent ICM quaternion
 history. BNO tilt corrections are gated by specific force and angular motion
 and act only about the world tilt axes. A gyro gap over 20 ms, sample age of
 20 ms, or clipping invalidates the estimate.

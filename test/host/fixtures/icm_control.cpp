@@ -49,6 +49,23 @@ int main() {
     for (unsigned i=0; i<220; ++i, stamp+=5000)
         assert(!filter.advance(stamp+35000,bias,force,stamp+35000,{},false,true));
 
+    // BNO reports arriving just after the ICM edge cause no false missing
+    // reference while the preceding report is within its freshness window.
+    inertial::Attitude skewed;
+    inertial::Attitude resetRef;
+    uint32_t bnoStamp = 99500;
+    stamp = 100000;
+    for (unsigned i = 0; i < 200; ++i, stamp += 5000) {
+        if (i % 2) bnoStamp = stamp + 1500;
+        skewed.advance(stamp, bias, force, bnoStamp, {}, true, true);
+        if (i < 199) resetRef.advance(stamp, bias, force, bnoStamp, {}, true, true);
+    }
+    assert(skewed.fresh(stamp) && skewed.referenceFresh(stamp));
+    assert(skewed.rate().norm() < 1e-5f);
+    assert(!resetRef.advance(stamp-5000, bias, force, 0, {}, true, true));
+    assert(!resetRef.advance(stamp, bias, force, stamp+500, {}, true, true));
+    assert(!resetRef.fresh(stamp));
+
     inertial::Attitude still;
     uint32_t time = 200000;
     for (unsigned i=0; i<200; ++i, time+=5000)
