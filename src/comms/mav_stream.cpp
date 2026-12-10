@@ -1556,9 +1556,8 @@ void update(uint32_t now) {
                 sendNamed(now, "FLARE_AGE", (float)(millis() - stamp_ms) / 1000.0f);
             }
         }
-        // Baro peak-to-peak over the jitter window. Published unconditionally (NOT gated on
-        // depth_ok) because its whole job is to explain WHY depth just withdrew -- gating it
-        // on the health it reports on would hide it exactly when it matters.
+        // Raw pressure change includes depth motion. BARO_HEALT carries the
+        // health decision. Publish both even when depth has been withdrawn.
         sendNamed(now, "BARO_P2P", bar30::jitterP2P());
         // WHY the baro is (un)healthy, not just that depth vanished. Ungated for the same
         // reason BARO_P2P is: its whole job is to explain a withdrawal, so gating it on the

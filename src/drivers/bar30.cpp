@@ -10,6 +10,7 @@
 #include "comms/params.h"   // BARO_JIT_MAX
 #include <Wire.h>
 #include <MS5837.h>
+#include <algorithm>
 #include <math.h>
 #include "config.h"
 
@@ -60,13 +61,12 @@ static const float PRESS_MAX_MB = 40000.0f;    // ~300 m depth, past the Bar30's
 // DEPTH_OUT saturated at -1.0 -> the mixer's -1 throttle column -> all four verticals at
 // full, horizontals at idle. Exactly the symptom, with nothing left over.
 //
-// Peak-to-peak over a short window catches what a band cannot. Real depth cannot change by
-// this much this fast on a vehicle that is not moving, and even a genuine fast descent is
-// bounded far below it.
+// Peak-to-peak over a short window catches what a band cannot. A gradual
+// trend can come from real motion, which must be distinguished from jumps.
 //
-// The threshold is DELIBERATELY LOOSE (~15 mbar p2p ~= 15 cm of water). Wave action, a
-// thruster wash over the port and a real descent all produce real variance; this is aimed at
-// the 500+ mbar garbage that is unambiguously a broken sensor, not at tight sensor QA.
+// At 20 Hz a normal 0.50 m/s climb or dive crosses 17 mbar in this window.
+// Give a steady trend limited credit and still reject large steps and residual
+// excursions. The pressure and depth published to the controller remain raw.
 //
 // The board is the right place for this even though the ROS workspace added a host-side check too:
 // they can only refuse to ARM, the board can refuse AUTO.
@@ -76,24 +76,53 @@ static const uint8_t JITTER_N          = 8;      // samples in the window (~0.4 
 // and this gate trips MID-RUN at the water where no flash is possible. The gate stays (a
 // phantom depth once turned arming into full vertical thrust); only its threshold moves.
 static const float   JITTER_MAX_MBAR   = 15.0f;  // peak-to-peak above this = not a sensor
+static constexpr float WATER_DENSITY_G_CM3 = 0.99802f;
+static constexpr float MAX_TREND_MBAR_S = .25f * WATER_DENSITY_G_CM3 * 9.80665f * 10.f;
+static constexpr uint32_t MAX_TREND_SAMPLE_GAP_MS = 150;
 static float   s_hist[JITTER_N] = {0};
+static uint32_t s_hist_stamp_ms[JITTER_N]{};
 static uint8_t s_hist_n = 0, s_hist_i = 0;
 static bool    s_jitter_bad = false;
 
 static void jitterReset() { s_hist_n = 0; s_hist_i = 0; s_jitter_bad = false; }
 
-// Feed one accepted pressure sample; returns true when the window looks like noise.
-static bool jitterCheck(float press) {
+// Test the motion-adjusted peak-to-peak change on a full window.
+static bool jitterAfterTrend(float limit) {
+    float speeds[JITTER_N - 1];
+    // On a full ring, the next write position holds the oldest sample.
+    const auto index = [](unsigned offset) { return (s_hist_i + offset) % JITTER_N; };
+    for (unsigned i = 0; i < JITTER_N - 1; ++i) {
+        const auto old = index(i), next = index(i + 1);
+        const uint32_t elapsed = s_hist_stamp_ms[next] - s_hist_stamp_ms[old];
+        const float step = s_hist[next] - s_hist[old];
+        if (!elapsed || elapsed > MAX_TREND_SAMPLE_GAP_MS || fabsf(step) > limit)
+            return true;
+        speeds[i] = step / (elapsed * .001f);
+    }
+    // A short pressure spike changes at most two consecutive slopes.
+    std::sort(speeds, speeds + JITTER_N - 1);
+    const float slope = fmaxf(-MAX_TREND_MBAR_S, fminf(MAX_TREND_MBAR_S, speeds[(JITTER_N - 1)/2]));
+    const uint32_t origin = s_hist_stamp_ms[s_hist_i];
+    const float pressure0 = s_hist[s_hist_i];
+    float low = 0, high = 0;
+    for (unsigned i = 1; i < JITTER_N; ++i) {
+        const auto sample = index(i);
+        const float age = (s_hist_stamp_ms[sample] - origin) * .001f;
+        const float residual = s_hist[sample] - pressure0 - slope * age;
+        low = fminf(low, residual);
+        high = fmaxf(high, residual);
+    }
+    return high - low > limit;
+}
+
+// Feed one individually plausible pressure sample.
+static bool jitterCheck(float press, uint32_t stamp_ms) {
     s_hist[s_hist_i] = press;
+    s_hist_stamp_ms[s_hist_i] = stamp_ms;
     s_hist_i = (uint8_t)((s_hist_i + 1) % JITTER_N);
     if (s_hist_n < JITTER_N) { ++s_hist_n; return false; }   // not enough history yet
-    float lo = s_hist[0], hi = s_hist[0];
-    for (uint8_t i = 1; i < JITTER_N; ++i) {
-        if (s_hist[i] < lo) lo = s_hist[i];
-        if (s_hist[i] > hi) hi = s_hist[i];
-    }
     const float lim = (g_params.baro_jit_max > 0.0f) ? g_params.baro_jit_max : JITTER_MAX_MBAR;
-    s_jitter_bad = (hi - lo) > lim;
+    s_jitter_bad = jitterP2P() > lim && jitterAfterTrend(lim);
     return s_jitter_bad;
 }
 
@@ -103,7 +132,7 @@ static bool tryBegin() {
     // so a corrupt coefficient set fails here instead of being flown on.
     if (!s_ms.begin(MS5837_TYPE_30)) return false;
     // Fresh water ~0.99802; salt water ~1.029 (kg/L). Adjust for the pool.
-    s_ms.setDensity(0.99802f);
+    s_ms.setDensity(WATER_DENSITY_G_CM3);
     return true;
 }
 
@@ -125,7 +154,7 @@ bool begin() {
     return s_ok;
 }
 
-static bool publishSample(Sample& out, float surface_mbar, bool& implausible) {
+static bool publishSample(Sample& out, float surface_mbar, bool& implausible, uint32_t stamp_ms) {
     const float press = s_ms.getPressure();
     const float temp  = s_ms.getTemperature();
     // getDepth(airPressure) zeroes at the given surface reference pressure.
@@ -144,7 +173,7 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible) {
     }
 
     // The sample is individually plausible. Is the STREAM?
-    if (jitterCheck(press)) {
+    if (jitterCheck(press, stamp_ms)) {
         // Do NOT touch s_fail_n: this is not a failed read, it is a sensor whose readings
         // cannot be trusted as a set. healthy() consults s_jitter_bad separately, so depth
         // withdraws from the stack (SCALED_PRESSURE2/WTEMP suppressed, DEPTH_HOLD/AUTO
@@ -205,7 +234,7 @@ static Poll pollRecovery(uint32_t now) {
     s_reset_pending = false;
     if (reset == MS5837::ResetStatus::Failed) return Poll::FAILED;
 
-    s_ms.setDensity(0.99802f);
+    s_ms.setDensity(WATER_DENSITY_G_CM3);
     s_fail_n = 0;
     s_ok = true;
     return Poll::PENDING;
@@ -242,7 +271,7 @@ Poll poll(Sample& out, float surface_mbar) {
     s_ms.compute(s_d1, d2);
 
     bool implausible = false;
-    if (publishSample(out, surface_mbar, implausible)) return Poll::SAMPLE;
+    if (publishSample(out, surface_mbar, implausible, s_sample_ms)) return Poll::SAMPLE;
     if (implausible) s_next_ms = now + FAIL_BACKOFF_MS;
     return Poll::FAILED;
 }

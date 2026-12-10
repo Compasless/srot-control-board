@@ -44,10 +44,8 @@ uint8_t healthReason();
 // a sensor is bad — it distinguishes a genuinely corrupt PROM from a CRC implementation bug.
 uint16_t promWord(uint8_t i);
 
-// True when the pressure STREAM is noise even though every sample is individually plausible
-// -- a failing sensor produced 317..874 mbar on a stationary bench and the per-sample bands
-// passed all of it. Folded into healthy(), so depth withdraws from the stack. Published as
-// BARO_P2P for the operator.
+// True when pressure variability exceeds the health gate. The raw window
+// still feeds BARO_P2P, including when a bounded trend passes the gate.
 bool  jittery();
 float jitterP2P();   // peak-to-peak mbar over the current window
 

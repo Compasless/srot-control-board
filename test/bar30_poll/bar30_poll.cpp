@@ -3,6 +3,7 @@
 #include "Arduino.h"
 #include "Wire.h"
 #include "drivers/bar30.h"
+#include "comms/params.h"
 #include <MS5837.h>
 #include <cstring>
 #include <string>
@@ -33,9 +34,19 @@ static void sensor() {
 
 struct Run { unsigned samples = 0, failed = 0, max_tx = 0, delays = 0; float p = 0, t = 0; };
 
-static Run tick(uint32_t ms) {
+// Conversion slope for the fixture PROM and D2, rounded to the nearest count.
+static constexpr float D1_COUNTS_PER_MBAR = 149.936f;
+static constexpr float MBAR_PER_METRE = .99802f * 9.80665f * 10.f;
+
+static Run tick(uint32_t ms, float down_m_s = 0, float noise_mbar = 0) {
     Run r; bar30::Sample s;
+    const auto startD1 = g_fake.d1;
     for (uint32_t elapsed = 0; elapsed < ms; elapsed += 2, host_millis += 2) {
+        if (down_m_s != 0 || noise_mbar != 0) {
+            const float noise = (elapsed/50 % 2) ? -noise_mbar : noise_mbar;
+            const float pressureChange = down_m_s * (elapsed*.001f) * MBAR_PER_METRE + noise;
+            g_fake.d1 = startD1 + int32_t(std::lround(pressureChange * D1_COUNTS_PER_MBAR));
+        }
         unsigned tx0 = g_fake.transactions, d0 = host_delay_calls;
         bar30::Poll p = bar30::poll(s, 1013.25f);
         unsigned tx = g_fake.transactions - tx0;
@@ -109,6 +120,53 @@ int main(int argc, char** argv) {
         Run back = tick(400);
         assert(back.samples >= 5 && back.failed == 0);
         printf("bus_error: one FAILED, silent back-off, then %u samples PASS\n", back.samples);
+    } else if (scenario == "smooth_motion") {
+        // Bring the pressure schedule forward in steps below half the clock
+        // range, then put the simulated dive across the wrap.
+        host_millis = UINT32_MAX/3;
+        tick(1000);
+        host_millis = 2*(UINT32_MAX/3);
+        tick(1000);
+        host_millis = UINT32_MAX - 1800;
+        const auto still = tick(1000);
+        const auto dive = tick(2000, .5f, .75f);
+        assert(dive.samples >= 40 && dive.failed == 0 && bar30::healthy());
+        assert(std::fabs(dive.p - still.p - MBAR_PER_METRE) < 5);
+        const auto ascend = tick(2000, -.5f, .75f);
+        assert(ascend.samples >= 40 && ascend.failed == 0 && bar30::healthy());
+        assert(std::fabs(ascend.p - still.p) < 5);
+        if (OSR_BITS == 8) assert(bar30::jitterP2P() > 15);
+        printf("smooth_motion: %u dive and %u ascent samples at 0.50 m/s PASS\n",
+               dive.samples, ascend.samples);
+    } else if (scenario == "jitter_faults") {
+        tick(1000);
+        tick(700, .5f);
+        // A jump during real motion must survive detrending and revoke depth.
+        g_fake.d1 += uint32_t(18 * D1_COUNTS_PER_MBAR);
+        const auto jump = tick(120, .5f);
+        assert(jump.failed >= 1 && bar30::healthReason() == 1);
+        assert(tick(800).samples >= 8 && bar30::healthy());
+
+        const auto noise = tick(800, 0, 10);
+        assert(noise.failed >= 10 && bar30::healthReason() == 1);
+        assert(tick(800).samples >= 8 && bar30::healthy());
+
+        const auto fast = tick(1500, .9f);
+        assert(fast.failed >= 20 && bar30::healthReason() == 1);
+        assert(tick(800).samples >= 8 && bar30::healthy());
+
+        constexpr float gapSpeed = .38f;
+        assert(tick(700, gapSpeed).failed == 0);
+        host_millis += 200;
+        g_fake.d1 += uint32_t(gapSpeed * .2f * MBAR_PER_METRE * D1_COUNTS_PER_MBAR);
+        const auto afterGap = tick(100, gapSpeed);
+        assert(afterGap.failed >= 1 && bar30::healthReason() == 1);
+        assert(tick(800).samples >= 8 && bar30::healthy());
+
+        g_params.baro_jit_max = 6;
+        const auto lowLimit = tick(800, 0, 4);
+        assert(lowLimit.failed >= 10 && bar30::healthReason() == 1);
+        puts("jitter_faults: abrupt jump, oscillation, excessive ramp, gap and configured limit PASS");
     } else {
         return 2;
     }

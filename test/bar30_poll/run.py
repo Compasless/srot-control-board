@@ -7,6 +7,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 root = HERE.parents[1]
+scenarios = ("steady", "bus_error", "recovery", "rollover", "smooth_motion", "jitter_faults")
 for profile in ("standard", "osr8192"):
     with tempfile.TemporaryDirectory(prefix="hengla-bar30-") as directory:
         binary = Path(directory) / ("bar30_poll.exe" if sys.platform == "win32" else "bar30_poll")
@@ -16,7 +17,7 @@ for profile in ("standard", "osr8192"):
             "-I" + str(root / "src"), "-I" + str(root / "lib/MS5837"),
             str(HERE / "bar30_poll.cpp"), str(root / "src/drivers/bar30.cpp"),
             str(root / "lib/MS5837/MS5837.cpp"), "-o", str(binary)], check=True)
-        for scenario in ("steady", "bus_error", "recovery", "rollover"):
+        for scenario in scenarios:
             subprocess.run([str(binary), scenario], check=True)
-        print(f"Bar30 {profile}: 4 scenarios passed")
+        print(f"Bar30 {profile}: {len(scenarios)} scenarios passed")
 print("All timings are simulated, no hardware operated")

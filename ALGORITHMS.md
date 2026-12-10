@@ -415,6 +415,13 @@ depth error, capped at full heave. The default gain therefore permits 0.1
 normalized integral effort. This restores the limit used by the earlier
 depth tune while keeping the integral state in output units.
 
+The Bar30 health gate evaluates eight consecutive pressure samples. If the
+raw excursion exceeds `BARO_JIT_MAX`, it tests the residual after subtracting
+the median adjacent-sample trend, with a maximum allowance equivalent to
+0.25 m/s in fresh water. A single step larger than the threshold or a sample
+interval over 150 ms removes the trend allowance. The pressure, depth and
+raw `BARO_P2P` diagnostic retain their original values.
+
 Pressure damping uses two consecutive Bar30 samples and their real receipt
 interval. It low-passes downward rate with a 0.12 s time constant and holds
 that rate between samples. At 150 ms without a fresh sample, damping goes

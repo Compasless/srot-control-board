@@ -171,6 +171,12 @@ Standard and high-resolution firmware now advance Bar30 conversions and runtime
 PROM recovery across sensor ticks. Standard OSR 256 retains 20 Hz sampling.
 Pressure/depth units and stale-data admission are unchanged. The sensor task
 reuses the accepted sample when auto-zero commits, avoiding a second conversion.
+Use `BARO_HEALT` (0 healthy, 1 jitter, 2 read failures, 3 uninitialised) to
+interpret the board's pressure fault state. `BARO_P2P` publishes the raw
+peak-to-peak pressure in mbar, including any steady depth change. A healthy
+window can exceed `BARO_JIT_MAX` in this raw diagnostic when the bounded
+trend correction keeps the residual within the limit. Bondor uses the
+reported fault code for its pressure warning.
 The original pressure-lockup finding is tracked in control-board issue #60.
 Installed shared-bus timing and paired IMU-gap traces remain acceptance work.
 

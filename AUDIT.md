@@ -1,5 +1,20 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Bar30 jitter check during steady depth changes
+
+The standard Bar30 profile rejected a clean 0.50 m/s depth ramp. The
+eight-sample window reached 17.13 mbar peak-to-peak against a 15 mbar limit,
+and the simulated driver published 7 of 40 samples during the dive.
+
+On a complete, timely window the driver now subtracts a bounded median
+pressure trend for the jitter decision. A step over the configured
+threshold still rejects the window. With a 0.75 mbar alternating ripple,
+the standard profile published 40 of 40 samples in each direction at
+0.50 m/s. OSR 8192 also passed. Both profiles rejected an 18 mbar jump
+during motion, 20 mbar stationary oscillation and a 0.90 m/s ramp.
+The simulated motion results do not cover sensor initialization or
+pressure behaviour on the installed hull.
+
 ## 2026-12-10 — Retain ICM derivative and slew history across late ticks
 
 The controller now processes multiple fresh edges from the bounded
