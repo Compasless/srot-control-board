@@ -15,7 +15,7 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 | Task | Core | Prio | Rate | Job |
 |---|---|---|---|---|
 | `Task_SensorRead` | 1 | 6 (4 with ICM) | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
-| `Task_IcmRead` (ICM profiles) | 1 | 6 | 1 kHz service, 200 Hz acquisition | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
+| `Task_IcmRead` (ICM profiles) | 1 | 6 | 200 Hz data-ready wake, 1 ms retry timeout | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
 | `Task_ControlLoop` | 1 | 5 | 500 Hz | modes → cascade PID → mixer → `ThrusterState` |
 | `Task_DShot_RMT` | 1 | 5 | 500 Hz | thruster output (RMT DShot, or Pico link) |
 | `Task_MAVLink` | 0 | 2 | 100 Hz | MAVLink RX/TX, params, deferred flash |
@@ -89,8 +89,9 @@ it can apply the deadline to a known source.
 
 The optional `esp32-icm-bench` profile acquires ICM-42605 gyro and acceleration
 at a configured 200 Hz using GPIO13 data-ready timestamps on the 400 kHz sensor
-bus. A dedicated 1 ms worker can service the ICM between BNO085 and Bar30
-transactions. ESP-IDF serializes each transfer on I²C0. The slow task
+bus. The data-ready interrupt wakes a dedicated worker directly. A 1 ms
+timeout covers configuration, admission retries and recovery when an
+interrupt is absent. ESP-IDF serializes each transfer on I²C0. The slow task
 publishes the BNO tilt quaternion with its original host receipt timestamp
 for the ICM control estimate. ICM profiles build the ESP-IDF 4.4.7 I²C
 completion-timeout correction for both Wire ports. A clean build retrieves
@@ -106,7 +107,12 @@ Named telemetry includes
 `ICM_TASK` (maximum interval between ICM worker passes, ms),
 `ICM_BNO` and `ICM_BARO` (maximum poll durations, ms), and the six raw axes.
 The acquisition worker also reports GPIO edges (`ICM_EDGE`) and runtime
-restarts (`ICM_REINIT`). At 35 ms without a sample, a one-time status
+restarts (`ICM_REINIT`). `ICM_SKIP` counts edges already too old to read.
+`ICM_DEFER` counts bus-admission deferrals and can include multiple
+attempts for one edge. `ICM_OVR` counts completed reads discarded when
+a newer data-ready edge arrived during the read. In the control profile,
+\`ICM_ARM_LK\` counts samples without a confirmed arm-state snapshot.
+At 35 ms without a sample, a one-time status
 read reports whether the sensor has data ready (`ICM_ST_RDY`), reports
 no data ready (`ICM_ST_0`), or fails to answer (`ICM_ST_IO`). These
 counters describe the observed outage and do not refresh the gyro.

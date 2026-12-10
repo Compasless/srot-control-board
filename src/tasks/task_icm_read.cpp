@@ -1,5 +1,6 @@
 #ifdef SROT_ICM42605
 #include "tasks.h"
+#include <freertos/task.h>
 #include "state_types.h"
 #include "drivers/icm42605.h"
 #ifdef SROT_ICM_VIBRATION_LOG
@@ -14,9 +15,8 @@
 #endif
 
 void Task_IcmRead(void*) {
-    constexpr TickType_t period = pdMS_TO_TICKS(1);
-    static_assert(period > 0, "ICM service needs a 1 ms RTOS tick");
-    TickType_t last = xTaskGetTickCount();
+    constexpr TickType_t retryTicks = pdMS_TO_TICKS(1);
+    static_assert(retryTicks > 0, "ICM service needs a 1 ms RTOS tick");
     icm42605::Sample icm;
     uint32_t taskMaxUs = 0, previousServiceUs = 0;
 #ifdef SROT_ICM_CONTROL
@@ -33,7 +33,7 @@ void Task_IcmRead(void*) {
     float previousLevelRoll = 0, previousLevelPitch = 0, previousYawOffset = 0;
     bool reportedHoldover = false;
     bool previousFullyReady = false;
-    uint32_t controlLosses = 0;
+    uint32_t controlLosses = 0, armLockMisses = 0;
 
     // Allow BNO initialization to finish without ICM traffic on I2C0.
     // Keep raw acquisition available if the reference never comes up.
@@ -46,7 +46,6 @@ void Task_IcmRead(void*) {
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
-    last = xTaskGetTickCount();
 #endif
 
     for (;;) {
@@ -64,11 +63,14 @@ void Task_IcmRead(void*) {
                 StateLock lock(g_state.mtx_sensors, 0);
                 if (lock.ok()) bno = g_state.sensors.icm_reference;
             }
-            bool disarmed = false;
+            using inertial::ArmState;
+            ArmState armState = ArmState::Unknown;
             {
                 StateLock lock(g_state.mtx_control, 0);
-                disarmed = lock.ok() && !g_state.control.armed;
+                if (lock.ok()) armState = g_state.control.armed ? ArmState::Armed : ArmState::Disarmed;
+                else ++armLockMisses;
             }
+            const bool disarmed = armState == ArmState::Disarmed;
             bool propulsionQuiet = disarmed;
             if (!disarmed) {
                 StateLock lock(g_state.mtx_thrusters, 0);
@@ -96,7 +98,7 @@ void Task_IcmRead(void*) {
             const auto yawReference = rotation::Quaternion::fromVector({0,0,previousYawOffset});
             const auto ref = (yawReference*bno.attitude*trim.inverse()).normalized();
             if (estimate.advance(icm.stamp_us, mount.rotate(icm.gyro), mount.rotate(icm.accel),
-                                 bno.stamp_us, ref, disarmed, propulsionQuiet)) {
+                                 bno.stamp_us, ref, armState, propulsionQuiet)) {
                 angles = estimate.attitude().euler();
             }
         }
@@ -142,6 +144,9 @@ void Task_IcmRead(void*) {
                 s.icm_received = icm42605::received();
                 s.icm_io_errors = icm42605::ioErrors();
                 s.icm_gpio_edges = icm.gpio_edges;
+                s.icm_late_starts = icm.late_starts;
+                s.icm_admission_deferrals = icm.admission_deferrals;
+                s.icm_superseded_reads = icm.superseded_reads;
                 s.icm_restarts = icm.restarts;
                 s.icm_stalled_ready = icm.stalled_ready;
                 s.icm_stalled_idle = icm.stalled_idle;
@@ -160,6 +165,7 @@ void Task_IcmRead(void*) {
                 s.imu_linear_stamp_ms = s.icm_holdover ? 0 : stamp;
                 s.imu_generation = controlSample.generation;
                 s.icm_control_losses = controlLosses;
+                s.icm_arm_lock_misses = armLockMisses;
                 s.imu_valid = controlSample.stamp_us != 0;
                 s.control_gyro_stamp_us = controlSample.stamp_us;
                 s.imu_ever_valid = controlSample.ever_valid;
@@ -177,9 +183,9 @@ void Task_IcmRead(void*) {
 #endif
             }
         }
-        const TickType_t now = xTaskGetTickCount();
-        if (now-last >= period) last = now;
-        vTaskDelayUntil(&last, period);
+        // Wake on a conversion edge. Keep a bounded timeout for setup, deferred
+        // bus admission and expiry or recovery when the interrupts stop.
+        ulTaskNotifyTake(pdTRUE, retryTicks);
     }
 }
 #endif

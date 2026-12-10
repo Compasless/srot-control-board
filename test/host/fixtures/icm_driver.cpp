@@ -16,9 +16,31 @@ static bool defer_burst;
 static uint32_t micros() { return host_millis ? host_millis*1000u : edge_us; }
 enum class ReadResult { Complete, Deferred, Failed };
 static constexpr int INPUT_PULLDOWN = 3, RISING = 1;
-static void dataReady() {}
-static void attachInterrupt(int, void(*)(), int) { interrupt_attached = true; }
-static void detachInterrupt(int) { interrupt_attached = false; }
+#define IRAM_ATTR
+using TaskHandle_t = void*;
+using BaseType_t = int;
+static constexpr int pdFALSE = 0;
+static int task;
+static unsigned notifications, yields;
+static void (*interrupt_handler)(void*);
+static void* interrupt_arg;
+static TaskHandle_t xTaskGetCurrentTaskHandle() { return &task; }
+static void vTaskNotifyGiveFromISR(TaskHandle_t owner, int* shouldYield) {
+    assert(owner == &task);
+    ++notifications;
+    *shouldYield = 1;
+}
+static void portYIELD_FROM_ISR() { ++yields; }
+static void attachInterruptArg(int pin, void (*handler)(void*), void* arg, int edgeType) {
+    assert(pin == PIN_ICM_INT && edgeType == RISING);
+    interrupt_attached = true;
+    interrupt_handler = handler;
+    interrupt_arg = arg;
+}
+static void detachInterrupt(int) {
+    interrupt_attached = false;
+    interrupt_handler = nullptr;
+}
 static uint8_t bank, drive, intf4, intf6;
 static bool dropInterfaceWrite, failInterfaceRead;
 static void resetRegisters() {
@@ -132,8 +154,12 @@ int main() {
         assert(!service(sample) && interrupt_attached);
         assert(bank == 0 && intf4 == 0x03 && intf6 == 0x50 && drive == 0x09);
         host_millis += 5;
-        ++edges;
-        edge_us = millis()*1000;
+        const auto before = edges;
+        const auto previousWake = notifications;
+        assert(interrupt_handler);
+        interrupt_handler(interrupt_arg);
+        assert(edges == before+1 && edge_us == micros());
+        assert(notifications == previousWake+1 && yields == notifications);
         assert(service(sample) && sample.gpio_edges == edges);
     };
     host_millis = 1000;
@@ -190,5 +216,6 @@ int main() {
         startStream();
     }
     assert(sample.stalled_ready == 1 && sample.stalled_io == 1 && sample.stalled_idle == 1);
+    assert(sample.superseded_reads == 1 && sample.late_starts == 1 && sample.admission_deferrals == 2);
     puts("ICM direct acquisition: coherent samples, gap evidence, restart and clock wrap PASS");
 }

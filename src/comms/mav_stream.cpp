@@ -52,13 +52,14 @@ struct Snap {
     Vec3f bno_gyro;
     bool  bno_imu_ok = false;
     bool  icm_reference_ok = false;
-    uint32_t icm_control_losses = 0;
+    uint32_t icm_control_losses = 0, icm_arm_lock_misses = 0;
 #endif
 #ifdef SROT_ICM42605
     Vec3f icm_gyro, icm_accel;
     uint32_t icm_missed = 0, icm_received = 0;
     uint32_t icm_io_errors = 0, icm_max_age_us = 0;
     uint32_t icm_gpio_edges = 0, icm_restarts = 0;
+    uint32_t icm_late_starts = 0, icm_admission_deferrals = 0, icm_superseded_reads = 0;
     uint32_t icm_stalled_ready = 0, icm_stalled_idle = 0, icm_stalled_io = 0;
     uint32_t icm_max_gap_us = 0, icm_late_gaps = 0;
     uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
@@ -120,6 +121,9 @@ static void snapshot(Snap& s) {
             s.icm_io_errors = x.icm_io_errors;
             s.icm_gpio_edges = x.icm_gpio_edges;
             s.icm_restarts = x.icm_restarts;
+            s.icm_late_starts = x.icm_late_starts;
+            s.icm_admission_deferrals = x.icm_admission_deferrals;
+            s.icm_superseded_reads = x.icm_superseded_reads;
             s.icm_stalled_ready = x.icm_stalled_ready;
             s.icm_stalled_idle = x.icm_stalled_idle;
             s.icm_stalled_io = x.icm_stalled_io;
@@ -147,6 +151,7 @@ static void snapshot(Snap& s) {
             s.bno_gyro = x.bno_gyro;
             s.icm_reference_ok = s.imu_ok && !x.icm_holdover;
             s.icm_control_losses = x.icm_control_losses;
+            s.icm_arm_lock_misses = x.icm_arm_lock_misses;
             s.bno_imu_ok = x.bno_valid && x.bno_gyro_stamp_ms && x.bno_attitude_stamp_ms &&
                 now-x.bno_gyro_stamp_ms < IMU_STALE_MS && now-x.bno_attitude_stamp_ms < IMU_STALE_MS;
 #endif
@@ -1414,6 +1419,9 @@ void update(uint32_t now) {
         sendNamed(now, "ICM_N", (float)s.icm_received);
         sendNamed(now, "ICM_IO", (float)s.icm_io_errors);
         sendNamed(now, "ICM_EDGE", (float)s.icm_gpio_edges);
+        sendNamed(now, "ICM_SKIP", (float)s.icm_late_starts);
+        sendNamed(now, "ICM_DEFER", (float)s.icm_admission_deferrals);
+        sendNamed(now, "ICM_OVR", (float)s.icm_superseded_reads);
         sendNamed(now, "ICM_REINIT", (float)s.icm_restarts);
         sendNamed(now, "ICM_ST_RDY", (float)s.icm_stalled_ready);
         sendNamed(now, "ICM_ST_0", (float)s.icm_stalled_idle);
@@ -1428,6 +1436,7 @@ void update(uint32_t now) {
         sendNamed(now, "ICM_CTRL", s.imu_ok ? 1 : 0);
         sendNamed(now, "ICM_REF", s.icm_reference_ok ? 1 : 0);
         sendNamed(now, "ICM_CTL_LO", (float)s.icm_control_losses);
+        sendNamed(now, "ICM_ARM_LK", (float)s.icm_arm_lock_misses);
 #endif
         if (s.icm_fresh) {
             sendNamed(now, "ICM_GX", s.icm_gyro.x);

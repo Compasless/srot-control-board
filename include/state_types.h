@@ -152,6 +152,7 @@ struct SensorState {
     uint32_t icm_stamp_us = 0, icm_missed = 0, icm_received = 0;
     uint32_t icm_io_errors = 0, icm_max_age_us = 0;
     uint32_t icm_gpio_edges = 0, icm_restarts = 0;
+    uint32_t icm_late_starts = 0, icm_admission_deferrals = 0, icm_superseded_reads = 0;
     uint32_t icm_stalled_ready = 0, icm_stalled_idle = 0, icm_stalled_io = 0;
     uint32_t icm_max_gap_us = 0, icm_late_gaps = 0;
     uint32_t icm_bno_max_us = 0, icm_baro_max_us = 0, icm_task_max_us = 0;
@@ -165,7 +166,7 @@ struct SensorState {
     Vec3f bno_gyro, bno_angles, bno_linear;
     uint32_t bno_gyro_stamp_ms = 0, bno_attitude_stamp_ms = 0, bno_linear_stamp_ms = 0;
     uint32_t control_gyro_stamp_us = 0;
-    uint32_t icm_control_losses = 0;
+    uint32_t icm_control_losses = 0, icm_arm_lock_misses = 0;
     bool bno_valid = false;
     bool icm_holdover = false; // valid control attitude with a stale independent tilt reference
 #endif

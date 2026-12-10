@@ -6,6 +6,8 @@
 #include "control/pid.h"
 #include "comms/params.h"
 
+using inertial::ArmState;
+
 Params g_params{};
 using rotation::Quaternion;
 using rotation::Vector;
@@ -27,27 +29,27 @@ int main() {
     const Vector force{0,0,-inertial::Attitude::gravity};
     const Vector bias{.01f,-.02f,.005f};
     for (unsigned i=0; i<300; ++i, stamp+=5000)
-        assert(!filter.advance(stamp,bias,force*(-1),stamp,{},true,true));
+        assert(!filter.advance(stamp,bias,force*(-1),stamp,{},ArmState::Disarmed,true));
     for (unsigned i=0; i<201; ++i, stamp+=5000)
-        filter.advance(stamp,bias,force,stamp,{},true,true);
+        filter.advance(stamp,bias,force,stamp,{},ArmState::Disarmed,true);
     assert(filter.fresh(stamp) && filter.rate().norm() < 1e-5f && filter.linear().norm() < 1e-5f);
     for (unsigned i=0; i<100; ++i, stamp+=5000) {
         // A mismatch in the BNO relative yaw carries zero yaw authority.
         assert(filter.advance(stamp,bias+Vector{0,0,.4f},force,stamp,
-                              Quaternion::fromEuler(0,0,-1),false,false));
+                              Quaternion::fromEuler(0,0,-1),ArmState::Armed,false));
     }
     assert(std::fabs(filter.attitude().euler().z-(.4f*.005f*99.5f)) < 1e-4f);
     for (unsigned i=0; i<800; ++i, stamp+=5000) {
         // Four seconds of yaw with a valid tilt reference keeps the estimate live.
-        assert(filter.advance(stamp,bias+Vector{0,0,.8f},force,stamp,{},false,false));
+        assert(filter.advance(stamp,bias+Vector{0,0,.8f},force,stamp,{},ArmState::Armed,false));
     }
     assert(filter.fresh(stamp-5000));
     assert(!filter.fresh(stamp+20000));
     const uint32_t generation = filter.generation();
-    assert(!filter.advance(stamp+30000,bias,force,stamp+30000,{},false,true));
+    assert(!filter.advance(stamp+30000,bias,force,stamp+30000,{},ArmState::Armed,true));
     assert(filter.generation() != generation);
     for (unsigned i=0; i<220; ++i, stamp+=5000)
-        assert(!filter.advance(stamp+35000,bias,force,stamp+35000,{},false,true));
+        assert(!filter.advance(stamp+35000,bias,force,stamp+35000,{},ArmState::Armed,true));
 
     // BNO reports arriving just after the ICM edge cause no false missing
     // reference while the preceding report is within its freshness window.
@@ -57,13 +59,13 @@ int main() {
     stamp = 100000;
     for (unsigned i = 0; i < 200; ++i, stamp += 5000) {
         if (i % 2) bnoStamp = stamp + 1500;
-        skewed.advance(stamp, bias, force, bnoStamp, {}, true, true);
-        if (i < 199) resetRef.advance(stamp, bias, force, bnoStamp, {}, true, true);
+        skewed.advance(stamp, bias, force, bnoStamp, {}, ArmState::Disarmed, true);
+        if (i < 199) resetRef.advance(stamp, bias, force, bnoStamp, {}, ArmState::Disarmed, true);
     }
     assert(skewed.fresh(stamp) && skewed.referenceFresh(stamp));
     assert(skewed.rate().norm() < 1e-5f);
-    assert(!resetRef.advance(stamp-5000, bias, force, 0, {}, true, true));
-    assert(!resetRef.advance(stamp, bias, force, stamp+500, {}, true, true));
+    assert(!resetRef.advance(stamp-5000, bias, force, 0, {}, ArmState::Disarmed, true));
+    assert(!resetRef.advance(stamp, bias, force, stamp+500, {}, ArmState::Disarmed, true));
     assert(!resetRef.fresh(stamp));
 
     // Short BNO pauses leave the continuous ICM stillness window intact.
@@ -77,17 +79,35 @@ int main() {
             if (variant == 1 && i >= 171) ref = stamp-(i-171)*5000;
             const Quaternion q = variant == 2 && i == 190
                 ? Quaternion::fromEuler(.4f,0,0) : Quaternion{};
-            assert(!bursty.advance(stamp,bias,force,ref,q,true,true));
+            assert(!bursty.advance(stamp,bias,force,ref,q,ArmState::Disarmed,true));
         }
-        const bool seeded = bursty.advance(stamp,bias,force,stamp,{},true,true);
+        const bool seeded = bursty.advance(stamp,bias,force,stamp,{},ArmState::Disarmed,true);
         assert(seeded == (variant == 0));
         assert(bursty.referenceFresh(stamp) == seeded);
+    }
+
+    // A short arm-snapshot miss pauses bias accumulation. No sample taken
+    // during that pause can contribute to the bias or complete a seed.
+    for (unsigned variant = 0; variant < 3; ++variant) {
+        inertial::Attitude gated;
+        stamp = 100000;
+        for (unsigned i = 0; i < 199; ++i, stamp += 5000) {
+            assert(!gated.advance(stamp, bias, force, stamp, {}, ArmState::Disarmed, true));
+        }
+        const auto duringGap = variant == 2 ? ArmState::Armed : ArmState::Unknown;
+        const unsigned intervals = variant == 1 ? 4 : 2;
+        for (unsigned i = 0; i < intervals; ++i, stamp += 5000) {
+            assert(!gated.advance(stamp, bias + Vector{.02f,0,0}, force, stamp, {}, duringGap, false));
+        }
+        const bool seeded = gated.advance(stamp, bias, force, stamp, {}, ArmState::Disarmed, true);
+        assert(seeded == (variant == 0));
+        if (seeded) assert(gated.rate().norm() < 1e-5f);
     }
 
     inertial::Attitude still;
     uint32_t time = 200000;
     for (unsigned i=0; i<200; ++i, time+=5000)
-        still.advance(time,bias,force,time,{},true,true);
+        still.advance(time,bias,force,time,{},ArmState::Disarmed,true);
     const auto goodGeneration = still.generation();
     auto thrust = still;
     auto shock = still;
@@ -97,33 +117,33 @@ int main() {
     const Vector tilted = Quaternion::fromEuler(.05f,0,0).inverse().rotate(force);
     const uint32_t heldRefStamp = time-5000;
     for (unsigned i=0; i<1000; ++i, time+=5000) {
-        assert(still.advance(time,bias,tilted,heldRefStamp,{},false,true));
+        assert(still.advance(time,bias,tilted,heldRefStamp,{},ArmState::Armed,true));
         if (i < 599) {
-            assert(thrust.advance(time,bias,tilted,0,{},false,false));
+            assert(thrust.advance(time,bias,tilted,0,{},ArmState::Armed,false));
         } else {
-            assert(!thrust.advance(time,bias,tilted,0,{},false,false));
+            assert(!thrust.advance(time,bias,tilted,0,{},ArmState::Armed,false));
         }
-        if (i < 800) assert(shock.advance(time,bias,tilted,0,{},false,true));
-        assert(expired.advance(time,bias,tilted,0,{},false,true));
+        if (i < 800) assert(shock.advance(time,bias,tilted,0,{},ArmState::Armed,true));
+        assert(expired.advance(time,bias,tilted,0,{},ArmState::Armed,true));
     }
     assert(!thrust.fresh(time) && thrust.generation() != goodGeneration);
     auto throttleReturns = still;
-    assert(!throttleReturns.advance(time,bias,tilted,0,{},false,false));
+    assert(!throttleReturns.advance(time,bias,tilted,0,{},ArmState::Armed,false));
     assert(throttleReturns.generation() != goodGeneration);
     assert(still.fresh(time) && !still.referenceFresh(time));
     assert(still.attitude().euler().x > .02f && still.attitude().euler().x < .02619f);
     assert(std::fabs(still.attitude().euler().z) < 1e-6f);
     const Quaternion beforeRecovery = still.attitude();
-    assert(still.advance(time,bias,force,time,Quaternion::fromEuler(0,0,2),false,true));
+    assert(still.advance(time,bias,force,time,Quaternion::fromEuler(0,0,2),ArmState::Armed,true));
     assert(still.referenceFresh(time) && still.generation() == goodGeneration);
     assert((beforeRecovery.inverse()*still.attitude()).shortestVector().norm() < .001f);
     const uint32_t shockStamp = time-200*5000;
-    assert(!shock.advance(shockStamp,bias,force*1.2f,0,{},false,true));
+    assert(!shock.advance(shockStamp,bias,force*1.2f,0,{},ArmState::Armed,true));
     assert(shock.generation() != goodGeneration);
     for (; time-heldRefStamp < 8000000; time+=5000)
-        assert(expired.advance(time,bias,tilted,0,{},false,true));
+        assert(expired.advance(time,bias,tilted,0,{},ArmState::Armed,true));
     assert(!expired.fresh(time));
-    assert(!expired.advance(time,bias,force,time,{},false,true));
+    assert(!expired.advance(time,bias,force,time,{},ArmState::Armed,true));
     assert(expired.generation() != goodGeneration);
 
     PID pid;

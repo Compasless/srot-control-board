@@ -1,5 +1,33 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Interrupt-driven ICM service
+
+The data-ready interrupt now wakes the ICM reader instead of waiting for
+the next 1 ms tick. A 1 ms timeout still services deferred reads, device
+initialisation and stalled-sensor recovery. The first interrupt-driven
+capture accepted all 10,740 data-ready edges during its steady measurement
+window. The attitude estimate did not seed in that run. The stationary
+accelerometer measurements matched the earlier tick-driven capture.
+
+The higher-priority ICM worker can interrupt the control task while its
+state mutex is held. The bias estimator now treats that missed snapshot
+as unknown. A short miss pauses accumulation. Only a confirmed disarmed
+sample can contribute to the bias or complete the seed. Confirmed arming,
+20 ms without a confirmed disarmed sample, and loss of stillness still
+reset collection.
+
+Two 75 s output-isolated USB captures on the unchanged I2C wiring used the
+provisional 180-degree ICM pitch rotation. Their approximately 53.5 s
+steady windows accepted all 10,742 and 10,740 observed edges at 200.75 Hz.
+Neither run recorded a late start, superseded read or I2C transfer error.
+There were 99 and 118 admission deferrals, all recovered without losing a
+sample. The longest accepted intervals since boot were 9.014 and 9.962 ms.
+The ICM estimate and BNO reference stayed ready, with 275 and 357 missed
+arm-state snapshots counted during the steady windows. There were no
+missing filter or controller record sequences on USB. This verifies
+disarmed acquisition and estimator readiness. Loaded tracking and the
+measured mounting rotation remain to be validated.
+
 ## 2026-12-10 — Ordered ICM handoff to the control task
 
 A dedicated control snapshot allows the ICM worker to publish or withdraw

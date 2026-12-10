@@ -19,8 +19,15 @@ STALL_COUNTERS = {
     "ICM_ST_0": "stall_probe_no_data_ready",
     "ICM_ST_IO": "stall_probe_transfer_failure",
 }
+ACQUISITION_COUNTERS = {
+    "ICM_SKIP": "late_read_starts",
+    "ICM_DEFER": "bus_admission_deferrals",
+    "ICM_OVR": "superseded_reads",
+    "ICM_ARM_LK": "arm_snapshot_misses",
+}
 MAXIMA = {"ICM_AGE", "ICM_GAP", "ICM_TASK", "ICM_BNO", "ICM_BARO"}
-FIELDS = REQUIRED | GAP_FIELDS | MAXIMA | CONTROL_FIELDS | STALL_COUNTERS.keys()
+TIMING_COUNTERS = COUNTERS | STALL_COUNTERS.keys() | ACQUISITION_COUNTERS.keys()
+FIELDS = REQUIRED | GAP_FIELDS | MAXIMA | CONTROL_FIELDS | TIMING_COUNTERS
 FRESHNESS_MS = 20
 MINIMUM_RATE_HZ = 190
 MINIMUM_DURATION_MS = 20000
@@ -37,7 +44,7 @@ def snapshots(rows):
             continue
         if (type(stamp) is not int or not 0 <= stamp <= 0xffffffff or
                 not math.isfinite(value) or value < 0 or
-                ((name in COUNTERS or name in STALL_COUNTERS) and int(value) != value) or
+                (name in TIMING_COUNTERS and int(value) != value) or
                 (name in FLAGS and value not in (0, 1))):
             raise ValueError(f"Invalid {name} timing telemetry")
         if origin is None:
@@ -69,7 +76,8 @@ def summarize(rows, skip_seconds=5, require_control=False):
     if has_control:
         counters.add("ICM_CTL_LO")
     stall_counters = set(STALL_COUNTERS).intersection(*(frame.keys() for _, frame in frames))
-    counters = counters | stall_counters
+    acquisition_counters = set(ACQUISITION_COUNTERS).intersection(*(frame.keys() for _, frame in frames))
+    counters |= stall_counters | acquisition_counters
     for (_, earlier), (_, later) in zip(frames, frames[1:]):
         if any(later[key] < earlier[key] for key in counters):
             raise ValueError("An ICM timing counter reset within the measurement window")
@@ -128,6 +136,8 @@ def summarize(rows, skip_seconds=5, require_control=False):
         "late_intervals": late,
         "missed_edges": int(last["ICM_MISS"] - first["ICM_MISS"]),
         "io_errors": int(last["ICM_IO"] - first["ICM_IO"]),
+        "acquisition_diagnostics": {label: int(last[name] - first[name])
+                                    for name, label in ACQUISITION_COUNTERS.items() if name in acquisition_counters},
         "stall_diagnostics": {label: int(last[name] - first[name])
                               for name, label in STALL_COUNTERS.items() if name in stall_counters},
         "max_sensor_task_interval_since_boot_ms": last.get("ICM_TASK"),

@@ -11,6 +11,8 @@
 #include "drivers/bno085.h"
 #include "drivers/icm42605.h"
 
+using inertial::ArmState;
+
 SystemState g_state;
 
 namespace bno085 {
@@ -44,7 +46,7 @@ static void publishIcm(const icm42605::Sample& icm, const inertial::Attitude& es
     const bool holdover = estimateFresh && !referenceFresh;
 #include "icm_control_sample.inc"
     if (!mirrorToTelemetry) return;
-    const uint32_t taskMaxUs = 1000;
+    const uint32_t taskMaxUs = 1000, armLockMisses = 0;
     SensorState& s = g_state.sensors;
 #include "icm_worker_publish.inc"
 }
@@ -157,7 +159,7 @@ int main() {
         publishBno(bno);
         icm.stamp_us = micros();
         estimate.advance(icm.stamp_us, icm.gyro, icm.accel, s.icm_reference.stamp_us,
-                         s.icm_reference.attitude, true, true);
+                         s.icm_reference.attitude, ArmState::Disarmed, true);
     }
     publishIcm(icm, estimate);
     assert(s.imuFresh(millis()) && !s.icm_holdover && s.imu_linear_stamp_ms);
@@ -176,7 +178,7 @@ int main() {
     host_millis += 5;
     icm.stamp_us = micros();
     assert(estimate.advance(icm.stamp_us, {0, .25f, 0}, icm.accel,
-                            s.icm_reference.stamp_us, s.icm_reference.attitude, false, false));
+                            s.icm_reference.stamp_us, s.icm_reference.attitude, ArmState::Armed, false));
     publishIcm(icm, estimate, false);
     const auto secondInput = icm_control_sample::take();
     const auto& second = secondInput.sample;
@@ -193,7 +195,7 @@ int main() {
         host_millis += 5;
         icm.stamp_us = micros();
         assert(estimate.advance(icm.stamp_us, icm.gyro, icm.accel, s.icm_reference.stamp_us,
-                                s.icm_reference.attitude, false, false));
+                                s.icm_reference.attitude, ArmState::Armed, false));
         publishIcm(icm, estimate);
         assert(s.imuFresh(millis()) && s.bno_attitude_stamp_ms == bnoStamp);
     }

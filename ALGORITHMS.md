@@ -100,8 +100,9 @@ the next edge. The driver requests
 reinitialization after 100 ms with neither accepted samples nor data-ready
 edges, and only after a successful ICM status read. It leaves the interrupt
 attached during a shared bus outage so acquisition can resume on the next
-successful read. Its dedicated 1 ms service task can acquire samples between
-individual BNO085 and Bar30 transactions.
+successful read. A data-ready interrupt wakes the dedicated reader between
+individual BNO085 and Bar30 transactions. It also wakes after a 1 ms
+timeout to handle retries and recovery.
 ESP-IDF serializes transfers on the shared I²C port. BNO reads have an
 8 ms minimum transfer budget to accommodate long SHTP chunks. Their
 temporary timeout is restored before the Bar30 can use Wire. The ICM
@@ -128,11 +129,13 @@ The commissioning controller allows the BNO085 to finish its initial
 exchange before enabling ICM sampling on I2C0. It starts raw acquisition
 after up to 12 seconds even if the BNO tilt is unavailable.
 
-The observer estimates gyro bias from 200 consecutive stationary ICM samples
-while disarmed. A fresh, agreeing BNO tilt starts collection and must be
-present when seeding the quaternion. The stillness window can span short
-reference delays. A disagreement, invalidated BNO reference, 100 ms without
-agreement, motion, or an ICM discontinuity resets collection.
+The observer estimates gyro bias from 200 stationary ICM samples with a
+confirmed disarmed state. A fresh, agreeing BNO tilt starts collection and
+must be present when seeding the quaternion. The stillness window can span
+short reference delays. A missed arming snapshot pauses collection without
+using the unverified sample. After 20 ms without confirmed disarm, the observer clears the seed.
+Arming, reference invalidation, disagreement, 100 ms without tilt agreement,
+motion, or an ICM discontinuity also clears it.
 Each new ICM sample propagates the estimate using the edge-to-edge interval.
 In both ICM profiles the BNO rotation and gyro report rates are 100 Hz to
 share the bus. The I2C SH-2 library lacks host-clock capture timestamps, so

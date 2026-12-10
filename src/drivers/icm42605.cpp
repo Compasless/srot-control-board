@@ -3,6 +3,7 @@
 #ifdef SROT_ICM42605
 #include <Arduino.h>
 #include <driver/i2c.h>
+#include <freertos/task.h>
 #include "config.h"
 
 namespace icm42605 {
@@ -23,9 +24,12 @@ volatile uint32_t edge_us;
 volatile uint32_t edges;
 uint32_t consumed, missed_edges, received_samples, io_errors;
 
-void IRAM_ATTR dataReady() {
+void IRAM_ATTR dataReady(void* owner) {
     edge_us = micros();
     ++edges;
+    BaseType_t shouldYield = pdFALSE;
+    vTaskNotifyGiveFromISR(static_cast<TaskHandle_t>(owner), &shouldYield);
+    if (shouldYield) portYIELD_FROM_ISR();
 }
 
 enum class ReadResult { Complete, Deferred, Failed };
@@ -84,10 +88,18 @@ bool readLatest(Sample& sample, bool& deferred) {
     if (sequence == consumed) return false;
     const uint32_t stamp = edge_us;
     uint8_t bytes[12];
-    if (!stamp || micros()-stamp >= latestReadStartUs) return false;
+    if (!stamp || micros()-stamp >= latestReadStartUs) {
+        ++sample.late_starts;
+        return false;
+    }
     const auto result = readResult(0x1f, bytes, sizeof(bytes));
     deferred = result == ReadResult::Deferred;
-    if (result != ReadResult::Complete || sequence != edges) return false;
+    if (deferred) ++sample.admission_deferrals;
+    if (result != ReadResult::Complete) return false;
+    if (sequence != edges) {
+        ++sample.superseded_reads;
+        return false;
+    }
     constexpr float accel = 9.80665f/4096.f, gyro = .01745329252f/32.768f;
     sample.accel = {scaledWord(bytes,accel),scaledWord(bytes+2,accel),scaledWord(bytes+4,accel)};
     sample.gyro = {scaledWord(bytes+6,gyro),scaledWord(bytes+8,gyro),scaledWord(bytes+10,gyro)};
@@ -145,7 +157,7 @@ bool service(Sample& sample) {
     } else if (stage == Stage::EnableInterrupt) {
         pinMode(PIN_ICM_INT, INPUT_PULLDOWN);
         consumed = edges;
-        attachInterrupt(PIN_ICM_INT, dataReady, RISING);
+        attachInterruptArg(PIN_ICM_INT, dataReady, xTaskGetCurrentTaskHandle(), RISING);
         if (write(0x65, 0x08)) {
             stage = Stage::Running;
             last_seen = now;

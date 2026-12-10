@@ -95,11 +95,13 @@ for name, modules in cases.items():
             source = (root/'src/drivers/icm42605.cpp').read_text()
             start = source.index('constexpr uint8_t identity')
             regs = source[start:source.index('constexpr TickType_t transactionWait',start)]
+            start = source.index('void IRAM_ATTR dataReady(')
+            interrupt = source[start:source.index('enum class ReadResult',start)]
             start = source.index('bool setField(')
             acquisition = source[start:source.index('} // namespace', start)]
             start = source.index('bool service(Sample& sample)')
             service = source[start:source.index('uint32_t missed()',start)]
-            (Path(d)/'icm_driver.inc').write_text(regs + acquisition + service)
+            (Path(d)/'icm_driver.inc').write_text(regs + interrupt + acquisition + service)
         if name == 'icm_output_isolated':
             source = (root/'src/drivers/thruster_link.cpp').read_text()
             start = source.index('void begin()')
@@ -288,7 +290,7 @@ for name, modules in cases.items():
             start=source.index('        controlSample.stamp_us = ')
             (Path(d)/'icm_control_sample.inc').write_text(source[start:source.index('\n#else',start)])
             start=source.index('                const uint32_t nowUs = micros();')
-            end=source.index('            }\n        }\n        const TickType_t now',start)
+            end=source.index('            }\n        }\n        // Wake on a conversion edge.',start)
             (Path(d)/'icm_worker_publish.inc').write_text(source[start:end])
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('        const rotation::Vector rawRates')

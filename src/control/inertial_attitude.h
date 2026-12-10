@@ -8,6 +8,8 @@ namespace inertial {
 using rotation::Quaternion;
 using rotation::Vector;
 
+enum class ArmState { Unknown, Disarmed, Armed };
+
 class Attitude {
 public:
     static constexpr float gravity = 9.80665f;
@@ -15,7 +17,7 @@ public:
     static constexpr uint32_t tiltMaxAgeUs = 3000000;
 
     bool advance(uint32_t stamp, Vector gyro, Vector accel, uint32_t refStamp,
-                 Quaternion ref, bool disarmed, bool propulsionQuiet) {
+                 Quaternion ref, ArmState armState, bool propulsionQuiet) {
         if (!stamp || stamp == previous_) return false;
         const uint32_t gap = stamp-previous_;
         const bool continuous = previous_ && gap <= gyroMaxAgeUs;
@@ -55,11 +57,19 @@ public:
             // The gyro bias is measured by the ICM during continuous
             // stillness. Check the BNO frame whenever a fresh report exists,
             // and require a fresh agreement both to start and to seed tilt.
-            if (!disarmed || !gravityLike || !latestReference_.stamp || rate > .045f ||
-                (refRecent && !agreesWithRef)) {
+            if (armState == ArmState::Armed || !gravityLike || !latestReference_.stamp ||
+                rate > .045f || (refRecent && !agreesWithRef)) {
                 resetBiasSeed();
                 return false;
             }
+            // A ready interrupt can preempt the owner of the control mutex.
+            // Briefly pause accumulation on a missed snapshot. Neither a bias
+            // sample nor a completed seed can use an unverified arm state.
+            if (armState == ArmState::Unknown) {
+                if (!lastDisarmed_ || stamp-lastDisarmed_ >= gyroMaxAgeUs) resetBiasSeed();
+                return false;
+            }
+            lastDisarmed_ = stamp;
             if (agreesWithRef) lastSeedAgreement_ = stamp;
             if (!lastSeedAgreement_ || stamp-lastSeedAgreement_ >= seedMaxReferenceSilenceUs) {
                 resetBiasSeed();
@@ -153,7 +163,7 @@ private:
     void resetBiasSeed() {
         biasSum_ = {};
         count_ = 0;
-        lastSeedAgreement_ = 0;
+        lastSeedAgreement_ = lastDisarmed_ = 0;
     }
 
     bool tiltUsable(uint32_t now) const {
@@ -199,7 +209,7 @@ private:
     Point latestReference_, previousReference_;
     unsigned next_ = 0, used_ = 0, count_ = 0;
     uint32_t previous_ = 0, lastBnoTilt_ = 0, lastReference_ = 0, generation_ = 1;
-    uint32_t quietSince_ = 0, lastSeedAgreement_ = 0;
+    uint32_t quietSince_ = 0, lastSeedAgreement_ = 0, lastDisarmed_ = 0;
     bool initialized_ = false, gravityHoldover_ = false;
     float gravityCorrectionUsed_ = 0;
     Quaternion attitude_;
