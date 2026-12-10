@@ -522,6 +522,10 @@
 #define DEF_ANG_RLL_P           6.0f
 #define DEF_ANG_PIT_P           6.0f
 #define DEF_ANG_YAW_P           6.0f
+// ICM attitude command acceleration, degrees per second squared.
+#define DEF_ATC_ACC_MAX         171.88734f  // 3 rad/s² from the commissioning controller
+#define ATC_ACC_MIN             10.0f
+#define ATC_ACC_MAX             720.0f
 #define DEF_RAT_RLL_P           0.135f
 #define DEF_RAT_RLL_I           0.090f
 #define DEF_RAT_RLL_D           0.0036f

@@ -22,7 +22,6 @@ static rotation::Quaternion s_attitude;
 static rotation::Vector s_shaped_rate;
 static float s_filtered_rates[3];
 static bool s_rate_filter_valid;
-static constexpr float maxAngularAccel = 3.0f; // commissioning limit, rad/s²
 
 void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates) {
@@ -36,13 +35,24 @@ void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
     }
 }
 
-static float shapedRate(float current, float desired, float dt) {
-    return rotation::moveToward(current, desired, maxAngularAccel*dt);
+static float accelerationRad(float degrees) {
+    return DEG2RAD * (degrees >= ATC_ACC_MIN && degrees <= ATC_ACC_MAX ? degrees : DEF_ATC_ACC_MAX);
 }
 
-static float closingRate(float error, float gain, float limit) {
-    const float stopRate = sqrtf(2*maxAngularAccel*fabsf(error));
-    return constrain(gain*error, -fminf(stopRate,limit), fminf(stopRate,limit));
+static rotation::Vector bodyAcceleration() {
+    return {accelerationRad(g_params.atc_acc_roll), accelerationRad(g_params.atc_acc_pitch),
+            accelerationRad(g_params.atc_acc_yaw)};
+}
+
+// How long the most constrained body axis needs for this rate change.
+static float slewTime(rotation::Vector delta, rotation::Vector accel) {
+    return fmaxf(fabsf(delta.x)/accel.x, fmaxf(fabsf(delta.y)/accel.y, fabsf(delta.z)/accel.z));
+}
+
+static float closingRate(float error, float gain, float rateLimit, float accel) {
+    const float stopRate = sqrtf(2*accel*fabsf(error));
+    const float limit = fminf(stopRate,rateLimit);
+    return constrain(gain*error, -limit, limit);
 }
 #endif
 
@@ -81,7 +91,7 @@ static bool yawSettledForCapture(float measuredRate, float commandedRate) {
         s_yaw_quiet_us = 0;
     }
     return (s_yaw_quiet_us && s_gyro_stamp_us-s_yaw_quiet_us >= 120000) ||
-           s_gyro_stamp_us-s_yaw_release_us >= 1250000;
+           (fabsf(commandedRate) <= .10f && s_gyro_stamp_us-s_yaw_release_us >= 1250000);
 }
 #endif
 
@@ -122,11 +132,13 @@ static void loadGains() {
 }
 
 #ifdef SROT_ICM_CONTROL
-static void commandRates(rotation::Vector target, rotation::Vector feedback, float dt,
+static void commandRates(rotation::Vector target, rotation::Vector feedback, rotation::Vector accel, float dt,
                          float& roll, float& pitch, float& yaw) {
-    s_shaped_rate = {shapedRate(s_shaped_rate.x, target.x, dt),
-                     shapedRate(s_shaped_rate.y, target.y, dt),
-                     shapedRate(s_shaped_rate.z, target.z, dt)};
+    const auto delta = target-s_shaped_rate;
+    const float duration = slewTime(delta, accel);
+    // Apply one fraction to the vector so a tilted yaw-only command stays
+    // about local down throughout a ramp from rest.
+    s_shaped_rate = duration > dt ? s_shaped_rate+delta*(dt/duration) : target;
     roll = updateRate(s_rate_roll, 0, s_shaped_rate.x, feedback.x, dt, g_params.rat_rll_ff*s_shaped_rate.x);
     pitch = updateRate(s_rate_pitch, 1, s_shaped_rate.y, feedback.y, dt, g_params.rat_pit_ff*s_shaped_rate.y);
     yaw = updateRate(s_rate_yaw, 2, s_shaped_rate.z, feedback.z, dt, g_params.rat_yaw_ff*s_shaped_rate.z);
@@ -178,14 +190,16 @@ AxisTurn::Result AxisTurn::update(rotation::Vector bodyRates, float dt,
     }
 
     const auto error = rotation::directionError(bodyAxis_, axisInBody);
+    const auto accel = bodyAcceleration();
     const rotation::Vector align{
-        closingRate(error.x,g_params.ang_rll_p,MAX_ACRO_RATE),
-        closingRate(error.y,g_params.ang_pit_p,MAX_ACRO_RATE),
-        closingRate(error.z,g_params.ang_yaw_p,MAX_ACRO_RATE)};
+        closingRate(error.x,g_params.ang_rll_p,MAX_ACRO_RATE,accel.x),
+        closingRate(error.y,g_params.ang_pit_p,MAX_ACRO_RATE,accel.y),
+        closingRate(error.z,g_params.ang_yaw_p,MAX_ACRO_RATE,accel.z)};
     const float limit = remaining < 0 ? fminf(fabsf(rate_),reverseRateLimit) : fabsf(rate_);
-    const float spin = atTarget ? 0 : copysignf(1.f,rate_)*closingRate(remaining,finalAngleGain,limit);
+    const float spin = atTarget ? 0 : copysignf(1.f,rate_)*
+        closingRate(remaining,finalAngleGain,limit,accel.dot(bodyAxis_));
     loadGains();
-    commandRates(align+bodyAxis_*(spin*constrain(alignment,0.f,1.f)),bodyRates,dt,roll,pitch,yaw);
+    commandRates(align+bodyAxis_*(spin*constrain(alignment,0.f,1.f)),bodyRates,accel,dt,roll,pitch,yaw);
     return Result::RUNNING;
 }
 #endif
@@ -236,17 +250,19 @@ static void stabilizeQuaternion(float targetRoll, float targetPitch, float steer
 
     const auto target = rotation::Quaternion::fromEuler(targetRoll,targetPitch,s_yaw_target);
     const auto tilt = rotation::tiltError(s_attitude,target);
+    const auto accel = bodyAcceleration();
     const rotation::Vector tiltRate{
-        closingRate(tilt.x,g_params.ang_rll_p,MAX_ACRO_RATE),
-        closingRate(tilt.y,g_params.ang_pit_p,MAX_ACRO_RATE),
-        closingRate(tilt.z,g_params.ang_yaw_p,MAX_ACRO_RATE)};
+        closingRate(tilt.x,g_params.ang_rll_p,MAX_ACRO_RATE,accel.x),
+        closingRate(tilt.y,g_params.ang_pit_p,MAX_ACRO_RATE,accel.y),
+        closingRate(tilt.z,g_params.ang_yaw_p,MAX_ACRO_RATE,accel.z)};
     float headingRate = steering ? steeringRate : 0;
     if (!steering && !s_yaw_capture_pending && headingObservable) {
         const auto tiltStep = rotation::Quaternion::fromVector(tilt);
         const auto heading = ((s_attitude*tiltStep).inverse()*target).shortestVector();
         const float headingError = tiltStep.rotate(heading).dot(down);
         const float weight = constrain(1.f-tilt.norm()/1.57f, 0.f, 1.f);
-        headingRate = closingRate(headingError*weight,g_params.ang_yaw_p,maximumYawRate);
+        const float headingAccel = fminf(accel.z,1.f/slewTime(down, accel));
+        headingRate = closingRate(headingError*weight,g_params.ang_yaw_p,maximumYawRate,headingAccel);
     }
 
     // Tilt feedback is perpendicular to local down even with unequal axis gains.
@@ -254,7 +270,7 @@ static void stabilizeQuaternion(float targetRoll, float targetPitch, float steer
     auto demand = tiltRate+down*(headingRate-tiltRate.dot(down));
     const float largest = fmaxf(fabsf(demand.x),fmaxf(fabsf(demand.y),fabsf(demand.z)));
     if (largest > MAX_ACRO_RATE) demand = demand*(MAX_ACRO_RATE/largest);
-    commandRates(demand,gyro,dt,roll,pitch,yaw);
+    commandRates(demand,gyro,accel,dt,roll,pitch,yaw);
 }
 #endif
 
@@ -318,7 +334,7 @@ void acro(float stick_roll, float stick_pitch, float stick_yaw,
     float pr = applyExpo(stick_pitch, expo) * MAX_ACRO_RATE;
     float yr = applyExpo(stick_yaw,   expo) * MAX_ACRO_RATE;
 #ifdef SROT_ICM_CONTROL
-    commandRates({rr,pr,yr},{gx,gy,gz},dt,out_roll,out_pitch,out_yaw);
+    commandRates({rr,pr,yr},{gx,gy,gz},bodyAcceleration(),dt,out_roll,out_pitch,out_yaw);
 #else
     out_roll  = updateRate(s_rate_roll, 0, rr, gx, dt, g_params.rat_rll_ff * rr);
     out_pitch = updateRate(s_rate_pitch, 1, pr, gy, dt, g_params.rat_pit_ff * pr);

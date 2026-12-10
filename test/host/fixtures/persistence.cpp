@@ -17,7 +17,11 @@ namespace params {
 static float first = 1, second = 2;
 struct Desc { const char* name; const char* nvskey; float* ptr; float def; uint8_t cal_id; };
 static Desc s_table[] = {{"A", "A", &first, 1, 0}, {"B", "B", &second, 2, 0},
-                         {"CAL", "CAL", nullptr, 0, 1}};
+                         {"CAL", "CAL", nullptr, 0, 1},
+#ifdef SROT_ICM_CONTROL
+#include "icm_accel_params.inc"
+#endif
+};
 static constexpr uint16_t s_n = sizeof(s_table) / sizeof(s_table[0]);
 static constexpr uint8_t CALP_NONE = 0;
 static Preferences s_prefs;
@@ -34,6 +38,7 @@ static bool calSet(uint8_t, float value) {
     return true;
 }
 #include "params_pending.inc"
+#include "param_value_valid.inc"
 #include "params_stored.inc"
 #include "params_reset.inc"
 #include "params_set.inc"
@@ -164,5 +169,15 @@ int main() {
     assert(params::storedValue("RPM_FILT", NAN, .3f) == .3f);
     assert(params::storedValue("RPM_KP", .8f, .6f) == .8f);
     assert(params::invalidStoredCount() == 2);
+#ifdef SROT_ICM_CONTROL
+    assert(g_params.atc_acc_roll == DEF_ATC_ACC_MAX);
+    assert(!params::set("ATC_ACC_R_MAX", 0) && !params::set("ATC_ACC_P_MAX", 721));
+    assert(!params::set("ATC_ACC_Y_MAX", NAN));
+    assert(params::set("ATC_ACC_R_MAX", 45, &saved, &deferred) && saved && !deferred);
+    assert(g_params.atc_acc_roll == 45 && Preferences::data["ATC_ACC_R_MAX"] == 45);
+    assert(g_params.atc_acc_yaw == DEF_ATC_ACC_MAX);
+    assert(params::storedValue("ATC_ACC_P_MAX", NAN, DEF_ATC_ACC_MAX) == DEF_ATC_ACC_MAX);
+    assert(params::storedValue("ATC_ACC_Y_MAX", 90, DEF_ATC_ACC_MAX) == 90);
+#endif
     puts("persistence: armed deferral, exact/latest values, unlocked saves, lock retries and failures PASS");
 }

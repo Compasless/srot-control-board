@@ -44,6 +44,9 @@ struct Params {
     float leak_en;
     // Attitude — outer angle-loop P
     float ang_rll_p, ang_pit_p, ang_yaw_p;
+#ifdef SROT_ICM_CONTROL
+    float atc_acc_roll, atc_acc_pitch, atc_acc_yaw; // deg/s²
+#endif
     // Attitude — inner rate-loop PID (+ integrator limit ATC_RAT_*_IMAX + feedforward
     // ATC_RAT_*_FF for crisp small-command response).
     float rat_rll_p, rat_rll_i, rat_rll_d, rat_rll_imax, rat_rll_ff;

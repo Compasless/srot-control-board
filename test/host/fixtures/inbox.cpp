@@ -33,6 +33,7 @@ static Preferences s_prefs;
 static int indexOf(const char* n) { return !strcmp(n,"A") ? 0 : -1; }
 static bool calSet(uint8_t,float) { assert(false); return false; }
 #include "params_pending.inc"
+#include "param_value_valid.inc"
 #include "params_set.inc"
 }
 namespace mav_stream {

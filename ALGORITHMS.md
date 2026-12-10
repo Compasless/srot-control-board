@@ -135,19 +135,26 @@ Other stabilized paths withdraw attitude torque immediately and retain the
 existing depth and MANUAL paths.
 
 The outer loop computes body-frame tilt error before admitting heading
-correction. Large tilt reduces heading correction. The demanded rates
-use bounded stopping speed and a 3 rad/s² commissioning slew limit in
-STABILIZE, ACRO, DEPTH_HOLD, AUTO steering, and SURFACE. The existing rate
-PID retains gains and allocator anti-windup. The derivative advances on a
-new gyro sample only and uses the measurement interval. Requalification
-of the tune under load is required.
+correction. Large tilt reduces heading correction. The ICM build exposes
+`ATC_ACC_R_MAX`, `ATC_ACC_P_MAX`, and `ATC_ACC_Y_MAX` in degrees/s².
+Each accepts 10–720 and defaults to 171.88734 degrees/s² (3 rad/s²).
+They set the stopping-speed calculation and the body-rate slew limits in
+STABILIZE, ACRO, DEPTH_HOLD, AUTO steering, SURFACE, and quaternion turns.
+The controller applies one fraction to each rate-vector change, bounded
+by the slowest requested axis, so a yaw-only command ramps about local
+down even when the vehicle is tilted. The existing rate PID retains gains
+and allocator anti-windup. The derivative advances on a new gyro sample
+only and uses the measurement interval. Requalify the tune under load
+when changing the acceleration limits.
 
 Pilot yaw and AUTO yaw-rate commands rotate about local down in body
 coordinates. Tilt feedback is perpendicular to local down. On yaw
 release the shaped heading rate brakes to zero before capturing a new
 bearing. Capture waits for 120 ms of low measured and commanded heading
-rates from fresh samples, with a 1.25 s ceiling if the heading remains
-observable. Explicit mission heading locks take effect immediately.
+rates from fresh samples. The 1.25 s fallback can capture while measured
+motion persists once the commanded heading rate has braked below the
+threshold and heading remains observable. Explicit mission heading locks
+take effect immediately.
 AUTO TURN completion also checks angular rate about local down.
 
 Armed handoffs among STABILIZE, ACRO, DEPTH_HOLD and ordinary AUTO preserve

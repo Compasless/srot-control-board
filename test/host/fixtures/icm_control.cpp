@@ -280,6 +280,36 @@ int main() {
     }
     assert((Vector{r,p,y}-banked.inverse().rotate({0,0,.55f})).norm() < 1e-4f);
 
+    // Lower yaw acceleration independently. A yaw-only command at nonzero
+    // roll must remain about local down from the first acceleration step.
+    g_params.atc_acc_yaw = 20;
+    attitude::reset();
+    yawStamp += 2000;
+    attitude::setMeasurement(banked,yawStamp);
+    attitude::stabilize(1,0,0,.6f,0,.4f,0,0,0,tick,r,p,y,.55f);
+    const Vector downInBody = banked.inverse().rotate({0,0,1});
+    constexpr float slowYawAccel = 20*.01745329252f;
+    assert((Vector{r,p,y}-downInBody*(slowYawAccel*tick/downInBody.z)).norm() < 1e-6f);
+    attitude::reset();
+    attitude::acro(1,0,0,0,0,0,tick,r,p,y);
+    assert(std::fabs(r-.006f) < 1e-6f);
+    attitude::reset();
+    attitude::acro(0,0,1,0,0,0,tick,r,p,y);
+    assert(std::fabs(y-slowYawAccel*tick) < 1e-6f);
+
+    // A slow yaw axis still brakes past the old 1.25 s release deadline.
+    attitude::reset();
+    heading = 0;
+    constexpr float turnRate = .65f;
+    for (int i=0;i<1050;++i) yawTick(heading,0,turnRate);
+    for (int i=1;i<=750;++i) {
+        const float rate = turnRate-i*slowYawAccel*tick;
+        heading += rate*tick;
+        yawTick(heading,rate,NAN);
+        assert(rate > .10f && std::fabs(y) < 1e-4f);
+    }
+    g_params.atc_acc_yaw = DEF_ATC_ACC_MAX;
+
     // An armed control-mode handoff keeps the shaped rates and accumulated I.
     // A hard reset still clears both for disarm and fault handling.
     attitude::reset();

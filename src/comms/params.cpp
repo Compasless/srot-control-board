@@ -334,6 +334,11 @@ static const Desc SCALARS[] = {
     { "CAL_MDIR6",   "", nullptr, 1.0f, CALP_MDIR1 + 5 },
     { "CAL_MDIR7",   "", nullptr, 1.0f, CALP_MDIR1 + 6 },
     { "CAL_MDIR8",   "", nullptr, 1.0f, CALP_MDIR1 + 7 },
+#ifdef SROT_ICM_CONTROL
+    { "ATC_ACC_R_MAX", "ATC_ACC_R_MAX", &g_params.atc_acc_roll,  DEF_ATC_ACC_MAX },
+    { "ATC_ACC_P_MAX", "ATC_ACC_P_MAX", &g_params.atc_acc_pitch, DEF_ATC_ACC_MAX },
+    { "ATC_ACC_Y_MAX", "ATC_ACC_Y_MAX", &g_params.atc_acc_yaw,   DEF_ATC_ACC_MAX },
+#endif
 };
 static const uint16_t N_SCALARS = sizeof(SCALARS) / sizeof(SCALARS[0]);
 
@@ -428,11 +433,19 @@ static bool s_mag_yaw_ref_migrated = false;
 // True when init() applied the PM1 pin-swap + 9.8 multiplier one-shot.
 static bool s_pm1_pins_migrated = false;
 
+static bool paramValueValid(const char* name, float value) {
+#ifdef SROT_ICM_CONTROL
+    if (!strcmp(name, "ATC_ACC_R_MAX") || !strcmp(name, "ATC_ACC_P_MAX") ||
+        !strcmp(name, "ATC_ACC_Y_MAX")) return value >= ATC_ACC_MIN && value <= ATC_ACC_MAX;
+#endif
+    return rpm_parameter_valid(name, value);
+}
+
 static uint16_t s_invalid_stored_count = 0;
 uint16_t invalidStoredCount() { return s_invalid_stored_count; }
 
 static float storedValue(const char* name, float value, float fallback) {
-    if (rpm_parameter_valid(name, value)) return value;
+    if (paramValueValid(name, value)) return value;
     ++s_invalid_stored_count;
     return fallback;
 }
@@ -684,7 +697,7 @@ bool set(const char* name, float value, bool* persisted, bool* deferred) {
     if (deferred) *deferred = false;
     int i = indexOf(name);
     if (i < 0) return false;
-    if (!rpm_parameter_valid(name, value)) return false;
+    if (!paramValueValid(name, value)) return false;
     if (strcmp(name, "FRAME_CLASS") == 0 &&
         value != 0.0f && (!SROT_ENABLE_GEOMETRIC_FRAMES || !frames::selectable(value)))
         return false;

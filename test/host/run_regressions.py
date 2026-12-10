@@ -62,6 +62,7 @@ cases = {
     'calibration_reports_mongla7': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp'],
     'inbox': ['comms/command_inbox.cpp'],
     'persistence': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
+    'persistence_icm': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_fused': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
@@ -291,13 +292,19 @@ for name, modules in cases.items():
             start=source.index('static bool setArmed(bool armed) {')
             end=source.index('// Source of the in-flight', start)
             (Path(d)/'inbox_arming.inc').write_text(source[start:end])
-        if name in ('inbox', 'persistence'):
+        if name in ('inbox', 'persistence', 'persistence_icm'):
             source=(root/'src/comms/params.cpp').read_text()
+            start=source.index('static bool paramValueValid(')
+            end=source.index('static uint16_t s_invalid_stored_count',start)
+            (Path(d)/'param_value_valid.inc').write_text(source[start:end])
             start=source.index('static bool s_pending_write[')
             (Path(d)/'params_pending.inc').write_text(source[start:source.index('static char  s_names',start)])
             start=source.index('bool persistenceAllowed(')
             (Path(d)/'params_set.inc').write_text(source[start:source.index('static bool saveAll(')])
-        if name == 'persistence':
+            if name == 'persistence_icm':
+                start=source.index('    { "ATC_ACC_R_MAX"')
+                (Path(d)/'icm_accel_params.inc').write_text(source[start:source.index('#endif',start)])
+        if name in ('persistence', 'persistence_icm'):
             source=(root/'src/comms/params.cpp').read_text()
             start=source.index('static uint16_t s_invalid_stored_count')
             (Path(d)/'params_stored.inc').write_text(source[start:source.index('void init()',start)])
@@ -433,7 +440,8 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
-        if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated', 'arming_icm_control', 'arming_icm_isolated'):
+        if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated',
+                    'arming_icm_control', 'arming_icm_isolated', 'persistence_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name in ('icm_output_isolated', 'arming_icm_isolated'):
@@ -449,6 +457,8 @@ for name, modules in cases.items():
             cmd.insert(1, '-DSROT_FUSED_DISTANCE=1')
         if name == 'message_requests_fused':
             cmd[-1] = str(HERE/'fixtures'/'message_requests.cpp')
+        if name == 'persistence_icm':
+            cmd[-1] = str(HERE/'fixtures'/'persistence.cpp')
         if name in ('motor_tune', 'motor_tune_mongla7'):
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
         if name == 'calibration_reports_mongla7':
