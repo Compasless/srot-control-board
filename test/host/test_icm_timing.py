@@ -23,6 +23,23 @@ def capture(origin=1000, late=False, legacy=False):
 
 
 class TimingTest(unittest.TestCase):
+    def test_raw_only_and_hidden_reference_losses_cannot_pass_combined(self):
+        rows = capture()
+        self.assertEqual(summarize(rows)["result"], "pass")
+        self.assertEqual(summarize(rows, require_control=True)["result"], "fail")
+        for elapsed, stamp, name, _ in tuple(rows):
+            if name == "ICM_OK":
+                rows.extend((elapsed, stamp, flag, value)
+                            for flag, value in (("ICM_CTRL", 1), ("ICM_REF", 1), ("ICM_CTL_LO", 0)))
+        rows.sort(key=lambda row: row[0])
+        self.assertEqual(summarize(rows, require_control=True)["result"], "pass")
+        failed = [(t, stamp, name, int(t >= 10) if name == "ICM_CTL_LO" else value)
+                  for t, stamp, name, value in rows]
+        report = summarize(failed, require_control=True)
+        self.assertEqual(report["result"], "fail")
+        self.assertEqual(report["control"]["loss_events"], 1)
+        self.assertEqual(report["control"]["invalid_reference_snapshots"], 0)
+
     def test_clean_timing_across_clock_wrap(self):
         report = summarize(capture(0xffffffff-1000))
         self.assertEqual(report["result"], "pass")

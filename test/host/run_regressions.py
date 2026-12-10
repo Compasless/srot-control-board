@@ -277,6 +277,8 @@ for name, modules in cases.items():
             start=source.index('        // Publish the reference before any synchronous calibration save.')
             (Path(d)/'icm_reference.inc').write_text(source[start:source.index('#endif',start)])
             source=(root/'src/tasks/task_icm_read.cpp').read_text()
+            start=source.index('        const uint32_t estimateNow = micros();')
+            (Path(d)/'icm_worker_health.inc').write_text(source[start:source.index('        const bool holdover',start)])
             start=source.index('                const uint32_t nowUs = micros();')
             end=source.index('            }\n        }\n        const TickType_t now',start)
             (Path(d)/'icm_worker_publish.inc').write_text(source[start:end])

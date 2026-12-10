@@ -165,6 +165,7 @@ struct SensorState {
     Vec3f bno_gyro, bno_angles, bno_linear;
     uint32_t bno_gyro_stamp_ms = 0, bno_attitude_stamp_ms = 0, bno_linear_stamp_ms = 0;
     uint32_t control_gyro_stamp_us = 0;
+    uint32_t icm_control_losses = 0;
     bool bno_valid = false;
     bool icm_holdover = false; // valid control attitude with a stale independent tilt reference
 #endif

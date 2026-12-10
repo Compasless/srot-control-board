@@ -30,6 +30,8 @@ void Task_IcmRead(void*) {
     rotation::Vector angles;
     float previousLevelRoll = 0, previousLevelPitch = 0, previousYawOffset = 0;
     bool reportedHoldover = false;
+    bool previousFullyReady = false;
+    uint32_t controlLosses = 0;
 #endif
 
     for (;;) {
@@ -84,10 +86,15 @@ void Task_IcmRead(void*) {
             }
         }
         const uint32_t estimateNow = micros();
-        const bool holdover = estimate.fresh(estimateNow) && !estimate.referenceFresh(estimateNow);
+        const bool estimateFresh = estimate.fresh(estimateNow);
+        const bool referenceFresh = estimate.referenceFresh(estimateNow);
+        const bool fullyReady = estimateFresh && referenceFresh;
+        if (previousFullyReady && !fullyReady) ++controlLosses;
+        previousFullyReady = fullyReady;
+        const bool holdover = estimateFresh && !referenceFresh;
         if (holdover && !reportedHoldover) {
             mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "BNO tilt stale - ICM attitude holdover");
-        } else if (reportedHoldover && estimate.referenceFresh(estimateNow)) {
+        } else if (reportedHoldover && fullyReady) {
             mav_stream::queueStatusText(MAV_SEVERITY_INFO, "BNO tilt reference restored");
         }
         reportedHoldover = holdover;
@@ -125,6 +132,7 @@ void Task_IcmRead(void*) {
                 s.icm_holdover = usable && !estimate.referenceFresh(nowUs);
                 s.imu_linear_stamp_ms = s.icm_holdover ? 0 : stamp;
                 s.imu_generation = estimate.generation();
+                s.icm_control_losses = controlLosses;
                 s.imu_valid = usable;
                 s.control_gyro_stamp_us = usable ? estimate.stamp() : 0;
                 if (usable) {

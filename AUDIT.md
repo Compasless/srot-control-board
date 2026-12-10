@@ -1,5 +1,26 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — ICM dropout with both IMUs on I²C0
+
+A full power cycle recovered ICM-42605 samples on the installed wiring. The
+acceptance limit is a sample gap below 20 ms. The production image was restored
+and verified after each output-inhibited run.
+
+| Shared bus configuration | Accepted samples/s | Longest gap | ICM restarts in window |
+|---|---:|---:|---:|
+| 400 kHz baseline with both IMUs | 196.43 | 666.32 ms | 2 |
+| 200 kHz with both IMUs | 190.51 | 766.97 ms | 4 |
+| 400 kHz, BNO polling paused, Bar30 active | 200.55 | 14.94 ms | 0 |
+| 400 kHz, reduced BNO report rates | 198.10 | 464.77 ms | 1 |
+| 400 kHz, BNO ready-pin gate and paced retries | 198.22 | 465.11 ms | 1 |
+| 400 kHz, 1 ms peripheral clock-stretch allowance | 197.98 | 665.37 ms | 2 |
+
+The BNO-paused run qualifies raw acquisition only. None of these runs
+qualified the combined controller. The results implicate shared-bus activity
+with the BNO085 present and active. They do not identify the electrical cause
+of each failed transfer. The rate, ready-pin and stretch variants remained
+temporary bench builds. Keep both IMUs active for final qualification.
+
 ## 2026-12-10 — BNO085 reconnect panic
 
 A passive 75-second USB capture on the installed firmware recorded two identical

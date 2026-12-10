@@ -124,6 +124,13 @@ from the chip axes to the vehicle's forward-right-down body, in degrees.
 Verify all three positive rotations on the hull after applying the measured
 mount. A single gravity pose constrains only two mounting degrees of freedom.
 `ICM_CTRL=1` indicates usable ICM attitude and rates in this build.
+`ICM_REF=1` also requires a fresh accepted BNO tilt correction.
+`ICM_CTL_LO` counts transitions from both conditions being ready to
+holdover or unusable attitude. For combined bench qualification run
+`python tools/icm_timing.py --require-control capture COM9 icm-control.json`
+with the measured mount. This checks both conditions during the measurement
+window and rejects loss events that occurred between reports. A raw acquisition
+pass alone cannot qualify the controller.
 
 Add `-DSROT_ICM_OUTPUT_ISOLATED` for controller bench validation. The
 firmware refuses arming, asserts Pico e-stop, and sends disabled outputs

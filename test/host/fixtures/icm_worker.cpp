@@ -29,6 +29,9 @@ static void publishBno(const bno085::Sample& imu, bool imu_new = true) {
 }
 
 static void publishIcm(const icm42605::Sample& icm, const inertial::Attitude& estimate) {
+    static bool previousFullyReady = false;
+    static uint32_t controlLosses = 0;
+#include "icm_worker_health.inc"
     const auto angles = estimate.attitude().euler();
     const uint32_t taskMaxUs = 1000;
     SensorState& s = g_state.sensors;
@@ -61,6 +64,7 @@ int main() {
     }
     publishIcm(icm, estimate);
     assert(s.imuFresh(millis()) && !s.icm_holdover && s.imu_linear_stamp_ms);
+    assert(s.icm_control_losses == 0);
     const auto bnoStamp = s.bno_attitude_stamp_ms;
     const auto controllerGeneration = s.imu_generation;
 
@@ -74,6 +78,7 @@ int main() {
         assert(s.imuFresh(millis()) && s.bno_attitude_stamp_ms == bnoStamp);
     }
     assert(s.icm_holdover && !s.imu_linear_stamp_ms);
+    assert(s.icm_control_losses == 1);
     assert(s.imu_generation == controllerGeneration);
 
     // A new BNO report can't extend the ICM's deadline during a worker pause.
@@ -90,5 +95,6 @@ int main() {
     assert(!s.bno_valid && !s.icm_reference.stamp_us);
     publishIcm(icm, estimate);
     assert(!s.imu_valid && !s.control_gyro_stamp_us && s.icm_stamp_us == icm.stamp_us);
+    assert(s.icm_control_losses == 1); // a holdover and expiry count as one continuous loss
     puts("ICM/BNO publication isolation, holdover and expiry PASS");
 }

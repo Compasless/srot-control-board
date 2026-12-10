@@ -51,6 +51,8 @@ struct Snap {
 #ifdef SROT_ICM_CONTROL
     Vec3f bno_gyro;
     bool  bno_imu_ok = false;
+    bool  icm_reference_ok = false;
+    uint32_t icm_control_losses = 0;
 #endif
 #ifdef SROT_ICM42605
     Vec3f icm_gyro, icm_accel;
@@ -143,6 +145,8 @@ static void snapshot(Snap& s) {
 #ifdef SROT_ICM_CONTROL
             const uint32_t now = millis();
             s.bno_gyro = x.bno_gyro;
+            s.icm_reference_ok = s.imu_ok && !x.icm_holdover;
+            s.icm_control_losses = x.icm_control_losses;
             s.bno_imu_ok = x.bno_valid && x.bno_gyro_stamp_ms && x.bno_attitude_stamp_ms &&
                 now-x.bno_gyro_stamp_ms < IMU_STALE_MS && now-x.bno_attitude_stamp_ms < IMU_STALE_MS;
 #endif
@@ -1422,6 +1426,8 @@ void update(uint32_t now) {
         sendNamed(now, "ICM_TASK", s.icm_task_max_us/1000.f);
 #ifdef SROT_ICM_CONTROL
         sendNamed(now, "ICM_CTRL", s.imu_ok ? 1 : 0);
+        sendNamed(now, "ICM_REF", s.icm_reference_ok ? 1 : 0);
+        sendNamed(now, "ICM_CTL_LO", (float)s.icm_control_losses);
 #endif
         if (s.icm_fresh) {
             sendNamed(now, "ICM_GX", s.icm_gyro.x);
