@@ -22,12 +22,11 @@
 #include "drivers/sd_log.h"
 
 static void sendIcmUsbLog(uint32_t now) {
-    static constexpr uint8_t magic[] = {'S', 'R', 'O', 'T', 'I', 'C', 'M', '2'};
     static constexpr unsigned batchSize = 3;
     static uint8_t payload[MAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN]{};
     static unsigned pending = 0;
     static uint32_t lastRpmMs = 0;
-    static_assert(sizeof(magic) + batchSize * sizeof(sd_log::IcmRecord) == sizeof(payload),
+    static_assert(sd_log::ICM_MAGIC_SIZE + batchSize * sizeof(sd_log::IcmRecord) == sizeof(payload),
                   "ICM batch must fit the MAVLink TUNNEL payload");
 
     // Keep this lower priority than command replies and normal telemetry.
@@ -44,16 +43,16 @@ static void sendIcmUsbLog(uint32_t now) {
             }
             pending += sd_log::drainIcmUsb(records + pending, batchSize - pending);
             if (!pending) return;
-            memcpy(payload, magic, sizeof(magic));
-            memcpy(payload + sizeof(magic), records, pending * sizeof(records[0]));
-            memset(payload + sizeof(magic) + pending * sizeof(records[0]), 0,
+            memcpy(payload, sd_log::ICM_MAGIC, sd_log::ICM_MAGIC_SIZE);
+            memcpy(payload + sd_log::ICM_MAGIC_SIZE, records, pending * sizeof(records[0]));
+            memset(payload + sd_log::ICM_MAGIC_SIZE + pending * sizeof(records[0]), 0,
                    (batchSize - pending) * sizeof(records[0]));
         }
         mavlink_message_t msg;
         // TUNNEL is outside the LoRa tap's message allowlist.
         mavlink_msg_tunnel_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg, 0, 0,
                                MAV_TUNNEL_PAYLOAD_TYPE_UNKNOWN,
-                               sizeof(magic) + pending * sizeof(sd_log::IcmRecord), payload);
+                               sd_log::ICM_MAGIC_SIZE + pending * sizeof(sd_log::IcmRecord), payload);
         if (!mav::tx(msg)) return;
         pending = 0;
     }

@@ -1,5 +1,24 @@
 # Hengla — firmware audit
 
+## 2026-12-10 — Paired RPM notch measurement
+
+An 80 s output-isolated SROTICM3 USB capture on the installed wiring used
+the provisional 180-degree ICM pitch rotation. The accepted acquisition
+rate was 199.85 Hz in the last 58.52 s. Both ICM attitude and the BNO
+reference stayed ready through that window, with zero readiness losses
+after first becoming ready. The longest accepted gyro interval since boot
+was 11.323 ms. The steady window had 52 missed data-ready edges and no
+on-wire ICM errors.
+
+The USB capture has no raw, controller, or filter sequence gaps. Each of
+the 13,209 notch pairs matches a recorded acquisition timestamp. The
+filter span contains 13,420 acquisition samples, of which 211 have no
+filter pair. This difference measures the samples that the control task
+did not record. It includes any skips in the latest-sample handoff or
+invalid measurement periods, so it cannot be treated as USB loss.
+The notch was bypassed while disarmed, and all input and output vectors
+were identical. Phase and vibration attenuation still require loaded data.
+
 ## 2026-12-10 — Direct USB acquisition log on the shared IMU bus
 
 The output-isolated USB build captured 75 s with the same I2C wiring.

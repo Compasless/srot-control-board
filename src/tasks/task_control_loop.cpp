@@ -436,10 +436,14 @@ void Task_ControlLoop(void* pv) {
 #ifdef SROT_ICM_CONTROL
         in.imu_ok = in.imu_ok && in.control_gyro_stamp_us &&
                     micros()-in.control_gyro_stamp_us < inertial::Attitude::gyroMaxAgeUs;
+        const rotation::Vector rawRates{in.gx, in.gy, in.gz};
+        const uint32_t gyroStamp = in.imu_ok ? in.control_gyro_stamp_us : 0;
+        bool filterRates = false;
+        rotation::Vector rates = rawRates;
 #ifdef SROT_ICM_NOTCH_SOURCES
         static attitude::RpmNotchBank<kNotchCount> notch;
         static uint16_t previousEpoch = 0;
-        const bool filterRates = in.armed && in.imu_ok && in.mode != FlightMode::AUTOTUNE &&
+        filterRates = in.armed && in.imu_ok && in.mode != FlightMode::AUTOTUNE &&
                                  (!in.autotune || in.mode == FlightMode::SURFACE);
         if (!filterRates || in.rpm_evidence_epoch != previousEpoch) {
             notch = {};
@@ -457,12 +461,12 @@ void Task_ControlLoop(void* pv) {
                                                  kNotchSources[i].order, frameTransitUs);
             }
         }
-        const auto rates = notch.update({in.gx,in.gy,in.gz},
-                                       in.imu_ok ? in.control_gyro_stamp_us : 0, hz);
-        attitude::setMeasurement(in.attitude, in.imu_ok ? in.control_gyro_stamp_us : 0,
-                                  filterRates ? &rates : nullptr);
-#else
-        attitude::setMeasurement(in.attitude, in.imu_ok ? in.control_gyro_stamp_us : 0);
+        rates = notch.update(rawRates, gyroStamp, hz);
+#endif
+        attitude::setMeasurement(in.attitude, gyroStamp, filterRates ? &rates : nullptr);
+#ifdef SROT_ICM_VIBRATION_LOG
+        sd_log::queueIcmFilter(gyroStamp, rawRates, filterRates ? rates : rawRates,
+                               static_cast<uint8_t>(in.mode), in.armed, filterRates);
 #endif
 #endif
         const int kill_state = !in.kill_valid ? 2 : (in.kill ? 1 : 0);

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-HEADERS = (b"SROTICM1\x28\x00", b"SROTICM2\x28\x00")
+HEADERS = (b"SROTICM1\x28\x00", b"SROTICM2\x28\x00", b"SROTICM3\x28\x00")
 RECORD = np.dtype({
     "names": ["stamp", "seq", "kind", "valid", "drive", "armed", "axes", "rpm", "age"],
     "formats": ["<u8", "<u4", "u1", "u1", "u1", "u1", ("<f4", 6), ("<u2", 8), ("u1", 8)],
@@ -24,10 +24,10 @@ PEAK_TOLERANCE_HZ = 2
 def read_records(blob):
     header_size = len(HEADERS[0])
     if not blob.startswith(HEADERS):
-        raise ValueError("Expected a SROTICM1 or SROTICM2 log with 40-byte records")
+        raise ValueError("Expected a SROTICM1, SROTICM2, or SROTICM3 log with 40-byte records")
     total, trailing = divmod(len(blob) - header_size, RECORD.itemsize)
     records = np.frombuffer(blob, dtype=RECORD, offset=header_size, count=total)
-    max_kind = 3 if blob.startswith(HEADERS[1]) else 2
+    max_kind = HEADERS.index(blob[:header_size]) + 2
     if np.any((records["kind"] < 1) | (records["kind"] > max_kind)):
         raise ValueError("Unknown record type in SROT ICM log")
     return records, trailing
@@ -134,11 +134,11 @@ def analyze_tracking(blob):
     gaps = np.diff(stamp)
     seq = np.diff(control["seq"])
     if len(control) < 2:
-        raise ValueError("Need at least two SROTICM2 controller records")
+        raise ValueError("Need at least two SROT ICM controller records")
     if (np.any(stamp <= 0) or np.any(gaps <= 0) or np.any(seq == 0) or np.any(seq > 0x7fffffff)
             or np.any(control["armed"] > 1) or np.any(control["valid"] > 7)
             or np.any(~np.isfinite(control["axes"]))):
-        raise ValueError("Invalid or unordered SROTICM2 controller records")
+        raise ValueError("Invalid or unordered SROT ICM controller records")
 
     # CONTROL records share the header slots but use them for limit bits, mode,
     # and validity of the rate-controller command and measurement.
@@ -173,19 +173,110 @@ def analyze_tracking(blob):
     }
 
 
+def analyze_filter(blob):
+    records, trailing = read_records(blob)
+    pairs = records[records["kind"] == 4]
+    stamps = pairs["stamp"].astype(np.int64)
+    gaps = np.diff(stamps)
+    seq = np.diff(pairs["seq"])
+    if len(pairs) < 2:
+        raise ValueError("Need at least two SROTICM3 filter records")
+    if (np.any(stamps <= 0) or np.any(gaps <= 0) or np.any(seq == 0) or np.any(seq > 0x7fffffff)
+            or np.any(pairs["valid"] > 1) or np.any(pairs["armed"] > 1)
+            or np.any(pairs["valid"] & ~pairs["armed"])
+            or np.any(~np.isfinite(pairs["axes"]))):
+        raise ValueError("Invalid or unordered SROTICM3 filter records")
+    bypass = pairs[pairs["valid"] == 0]
+    if np.any(bypass["axes"][:, :3] != bypass["axes"][:, 3:]):
+        raise ValueError("Bypassed filter records must have identical input and output")
+
+    # Two-second windows resolve slow body motion as well as propulsive harmonics.
+    # Resample paired measurements together, and exclude any window that contains
+    # a recording gap, a stale gyro interval, a mode change or an unfiltered edge.
+    window_us = 2 * WINDOW_US
+    grid_offset = np.arange(2 * RATE) * (WINDOW_US // RATE)
+    window = np.hanning(len(grid_offset))
+    frequency = np.fft.rfftfreq(len(window), 1 / RATE)
+    power = np.zeros((len(frequency), 6))
+    cross = np.zeros((len(frequency), 3), complex)
+    used_windows = 0
+    for start in range(int(stamps[0]), int(stamps[-1]) - window_us + 1, window_us):
+        grid = start + grid_offset
+        first = np.searchsorted(stamps, start, side="right") - 1
+        last = np.searchsorted(stamps, grid[-1], side="left") + 1
+        span = pairs[first:last]
+        if (np.any(span["valid"] == 0) or np.any(span["drive"] != span["drive"][0])
+                or np.any(gaps[first:last-1] > MAX_SAMPLE_GAP_US) or np.any(seq[first:last-1] != 1)):
+            continue
+        rates = np.stack([np.interp(grid, stamps[first:last], channel)
+                          for channel in span["axes"].T], axis=1)
+        spectrum = np.fft.rfft((rates - rates.mean(axis=0)) * window[:, None], axis=0)
+        power += np.abs(spectrum)**2
+        cross += spectrum[:, 3:] * spectrum[:, :3].conj()
+        used_windows += 1
+
+    axes = {}
+    bands = {"motion": (1, 7), "vibration": (8, 70)}
+    for i, axis in enumerate(("roll", "pitch", "yaw")):
+        summaries = {}
+        for band, (low, high) in bands.items():
+            bins = np.where((frequency >= low) & (frequency <= high))[0]
+            original = float(power[bins, i].sum())
+            filtered = float(power[bins, i+3].sum())
+            peak = bins[np.argmax(power[bins, i])]
+            peak_cross = cross[peak, i]
+            peak_ratio = power[peak, i] * power[peak, i+3]
+            coherence = min(1.0, float(abs(peak_cross)**2 / peak_ratio)) if peak_ratio else None
+            summaries[band] = {
+                "gain_db": round(float(10 * np.log10(filtered / original)), 3) if original and filtered else None,
+                "peak_input_hz": float(frequency[peak]) if original else None,
+                "peak_coherence": round(coherence, 3) if coherence is not None and used_windows >= 3 else None,
+                "peak_phase_deg": round(float(np.angle(peak_cross, deg=True)), 3)
+                    if used_windows >= 3 and coherence is not None and coherence >= 0.8 else None,
+            }
+        axes[axis] = summaries
+    gyro_stamps = records["stamp"][records["kind"] == 1]
+    overlapping = gyro_stamps[(gyro_stamps >= pairs["stamp"][0]) & (gyro_stamps <= pairs["stamp"][-1])]
+    matched = len(np.intersect1d(overlapping, pairs["stamp"]))
+
+    return {
+        "filter_records": len(pairs),
+        "eligible_records": len(pairs) - len(bypass),
+        "acquisition_samples_in_filter_span": len(overlapping),
+        "acquisition_samples_without_filter_record": len(overlapping) - matched,
+        "filter_records_without_acquisition_sample": len(pairs) - matched,
+        "filter_records_missing": int(np.sum(seq, dtype=np.uint64)) - len(seq),
+        "max_filter_gap_ms": float(max(gaps) / 1000),
+        "usable_windows": used_windows,
+        "trailing_bytes": trailing,
+        "axes": axes,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("log", type=Path, help="SROTICM1 or SROTICM2 capture file")
-    parser.add_argument("--tracking", action="store_true",
-                        help="report rate tracking and allocator limiting by mode")
+    parser.add_argument("log", type=Path, help="SROTICM1, SROTICM2, or SROTICM3 capture file")
+    analysis = parser.add_mutually_exclusive_group()
+    analysis.add_argument("--tracking", action="store_true",
+                          help="report rate tracking and allocator limiting by mode")
+    analysis.add_argument("--filter-response", action="store_true",
+                          help="compare paired gyro input and output around the RPM notch")
     args = parser.parse_args()
     try:
         data = args.log.read_bytes()
-        report = analyze_tracking(data) if args.tracking else analyze(data)
+        if args.filter_response:
+            report = analyze_filter(data)
+            result = report["usable_windows"]
+        elif args.tracking:
+            report = analyze_tracking(data)
+            result = report["modes"]
+        else:
+            report = analyze(data)
+            result = report["candidates"]
     except (OSError, ValueError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2, allow_nan=False))
-    return int(not report["modes" if args.tracking else "candidates"])
+    return int(not result)
 
 
 if __name__ == "__main__":

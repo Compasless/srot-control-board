@@ -10,7 +10,10 @@ import unittest
 from pymavlink.dialects.v20 import ardupilotmega as mav
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from icm_usb_capture import Capture, LOG_HEADER, MAGIC
+from icm_usb_capture import Capture
+
+MAGIC = b"SROTICM2"
+LOG_HEADER = MAGIC + b"\x28\x00"
 
 
 def record(stamp, kind):
@@ -29,8 +32,8 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNone(self.decoder.parse_char(packet[:6]))
         self.capture.accept(self.decoder.parse_char(packet[6:]))
 
-    def tunnel(self, records, length=None, payload_type=0):
-        payload = MAGIC + records
+    def tunnel(self, records, length=None, payload_type=0, magic=MAGIC):
+        payload = magic + records
         return mav.MAVLink_tunnel_message(
             0, 0, payload_type, len(payload) if length is None else length,
             payload.ljust(128, b"\0"),
@@ -49,13 +52,21 @@ class CaptureTests(unittest.TestCase):
         self.sender.srcSystem = 1
         self.accept(self.tunnel(record(5100, 1), payload_type=1))
         self.accept(mav.MAVLink_tunnel_message(0, 0, 0, 48, bytes(128)))
-        self.assertEqual(self.output.getvalue(), LOG_HEADER)
+        self.assertEqual(self.output.getvalue(), b"")
+
+    def test_version_three_and_format_changes(self):
+        pair = record(5000, 4)
+        self.accept(self.tunnel(pair, magic=b"SROTICM3"))
+        self.assertEqual(self.output.getvalue(), b"SROTICM3\x28\x00" + pair)
+        with self.assertRaisesRegex(ValueError, "format changed"):
+            self.accept(self.tunnel(record(6000, 1)))
 
     def test_malformed_length_or_kind(self):
         with self.assertRaisesRegex(ValueError, "packet length"):
             self.accept(self.tunnel(record(4200, 1), length=49))
         with self.assertRaisesRegex(ValueError, "record type"):
             self.accept(self.tunnel(record(4200, 4)))
+        self.assertEqual(self.output.getvalue(), b"")
 
     def test_refuses_a_restart_and_an_armed_heartbeat(self):
         self.accept(self.tunnel(record(4200, 1)))

@@ -236,12 +236,26 @@ also shows gaps and missing records. Confirm each candidate under normal
 combined thrust and check phase lag near the control bandwidth before
 selecting the build flags.
 
-Run `python tools/icm_vibration.py icmNNN.bin --tracking` on a SROTICM2
+Run `python tools/icm_vibration.py icmNNN.bin --tracking` on a SROTICM2 or SROTICM3
 capture to see rate error by mode and axis. The report includes the
 commanded RMS rate, RMS and 95th percentile tracking error, counts of
 allocator-limited samples, and RMS error during samples with full
 allocator authority. Compare runs over equivalent manoeuvres, command
 amplitudes and loads.
+
+Use `python tools/icm_vibration.py capture.bin --filter-response` on a
+SROTICM3 capture with the RPM notch selected under load. It compares paired
+gyro input and output in continuous two-second windows and excludes
+bypass, sequence gaps, and mode changes within a window. It reports
+output/input power in dB over the 1–7 Hz motion band and the 8–70 Hz
+vibration band. At the strongest input frequency in each band it reports
+phase only when at least three windows provide coherent evidence. A
+negative phase indicates output lag at that frequency. The report also
+matches timestamps to raw acquisition records to expose gyro edges with
+no filter record. This count can include invalid control estimates or
+an edge that the controller never observed. Use matched runs
+with deliberate excitation in the motion band to evaluate delay and the
+individual ESC harmonic report to decide which vibration peaks to target.
 
 ### Standard profile
 

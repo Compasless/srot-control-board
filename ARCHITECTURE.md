@@ -163,7 +163,7 @@ existing SD/LoRa scheduling and firmware reports logger startup or write
 failure through STATUSTEXT. Measure slot loss and sensor timing with the
 logger enabled during commissioning.
 
-The ICM control build writes SROTICM2 and adds controller comparisons at
+The ICM control build writes SROTICM3 and includes controller comparisons at
 up to 100 Hz. Each records the shaped body-rate target before the PID
 target filter, the measured body rate before the RPM notch, the mode,
 and the axes limited by the allocation calculation. A tracking flag
@@ -171,10 +171,18 @@ excludes inactive, overridden, stale-sensor and unpublished output
 ticks. The flag represents the firmware's requested control path.
 Actual ESC response is separately observable in the RPM records.
 
-The output-isolated `esp32-icm-usb-check` build streams the same SROTICM2
+A filter record pairs the body rates entering and leaving the RPM notch at
+each fresh gyro edge consumed by the control task. Both vectors use the
+same gyro timestamp. A flag identifies when the controller selects the
+notch path, which may pass the input through while RPM evidence is unusable.
+A separate sequence exposes capture drops. Disarmed records contain the
+same body rates on both sides. The analysis tools also read the previous
+SROTICM1 raw and SROTICM2 controller captures.
+
+The output-isolated `esp32-icm-usb-check` build streams the same SROTICM3
 records directly to a PC at 1 Mbaud, so commissioning can proceed without
 an SD card. It keeps the usual MAVLink telemetry and uses an opaque MAVLink
-2 TUNNEL payload with a `SROTICM2` signature and up to three records.
+2 TUNNEL payload with a `SROTICM3` signature and up to three records.
 The USB stream is excluded from the LoRa tap. The host capture is passive
 and needs exclusive access to the USB serial port. Use
 `python tools/icm_usb_capture.py COM9 capture.bin --seconds 60 --disarmed`

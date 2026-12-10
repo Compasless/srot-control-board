@@ -34,25 +34,36 @@ bool healthy();
 }  // namespace sd_log
 
 #ifdef SROT_ICM_VIBRATION_LOG
+#include "control/rotation.h"
+
 namespace icm42605 { struct Sample; }
 struct ThrusterState;
 
 namespace sd_log {
 // ICM samples, ESC evidence and controller tracking on the same ESP32 clock.
-// This file is separate from the existing flight log and uses little endian.
+// The SD file and direct USB capture use the same little-endian layout.
+#ifdef SROT_ICM_CONTROL
+constexpr char ICM_MAGIC[] = "SROTICM3";
+#else
+constexpr char ICM_MAGIC[] = "SROTICM1";
+#endif
+constexpr unsigned ICM_MAGIC_SIZE = sizeof(ICM_MAGIC) - 1;
+
 struct IcmRecord {
-    enum Kind : uint8_t { GYRO = 1, RPM = 2, CONTROL = 3 };
+    enum Kind : uint8_t { GYRO = 1, RPM = 2, CONTROL = 3, FILTER = 4 };
     uint64_t stamp_us;
     uint32_t seq;                 // ICM index, Pico epoch, or control record counter
     Kind kind;
     union {
         struct { uint8_t valid_mask, drive_mask, armed; } rpm;
         struct { uint8_t limited_axes, mode, tracking; } control;
+        struct { uint8_t enabled, mode, armed; } filter;
     };
     union {
         struct { float gyro[3], accel[3]; } imu;
         struct { uint16_t magnitude[8]; uint8_t age_ms[8]; } esc;
         struct { float target[3], measured[3]; } rates;
+        struct { float before[3], after[3]; } notch;
     };
 };
 static_assert(sizeof(IcmRecord) == 40, "SROTICM record layout changed");
@@ -62,6 +73,8 @@ static_assert(offsetof(IcmRecord, kind) == 12 && offsetof(IcmRecord, imu) == 16,
 void queueIcm(const icm42605::Sample& sample, uint32_t sequence);
 #ifdef SROT_ICM_CONTROL
 void queueIcmControl(IcmRecord& record);
+void queueIcmFilter(uint32_t stampUs, rotation::Vector before, rotation::Vector after,
+                    uint8_t mode, bool armed, bool enabled);
 #endif
 IcmRecord rpmSnapshot(const ThrusterState& thrusters);
 #ifdef SROT_ICM_USB_LOG

@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from icm_vibration import analyze, analyze_tracking
+from icm_vibration import analyze, analyze_filter, analyze_tracking
 
 
 def recording(mixed=False, fixed_peak=False, stale=False, dropped=False):
@@ -73,6 +73,58 @@ class VibrationTest(unittest.TestCase):
         control = struct.pack("<QIBBBB6f", 10, 1, 3, 0, 1, 1, *([0] * 6))
         with self.assertRaisesRegex(ValueError, "unordered"):
             analyze_tracking(b"SROTICM2\x28\x00" + control + control)
+
+
+class FilterTest(unittest.TestCase):
+    def recording(self, missing=False, bypassed=False):
+        rows = []
+        for i in range(1601):
+            if missing and i == 250:
+                continue
+            t = i / 200
+            phase = math.tau * 3 * t
+            harmonic = math.cos(math.tau * 40 * t)
+            before = math.cos(phase) + 2 * harmonic
+            after = math.cos(phase - math.radians(18)) + .2 * harmonic
+            rows.append(struct.pack("<QIBBBB6f", 4000 + i * 5000, i + 1, 4,
+                                    int(not bypassed), 1, int(not bypassed),
+                                    before, 0, 0, before if bypassed else after, 0, 0))
+        return b"SROTICM3\x28\x00" + b"".join(rows)
+
+    def test_reports_motion_phase_and_vibration_attenuation(self):
+        report = analyze_filter(self.recording(missing=True))
+        self.assertEqual(report["usable_windows"], 3)
+        self.assertEqual(report["filter_records_missing"], 1)
+        roll = report["axes"]["roll"]
+        self.assertEqual(roll["motion"]["peak_input_hz"], 3)
+        self.assertAlmostEqual(roll["motion"]["gain_db"], 0, delta=.02)
+        self.assertAlmostEqual(roll["motion"]["peak_phase_deg"], -18, delta=.02)
+        self.assertEqual(roll["vibration"]["peak_input_hz"], 40)
+        self.assertAlmostEqual(roll["vibration"]["gain_db"], -20, delta=.02)
+        self.assertIsNone(report["axes"]["pitch"]["motion"]["peak_phase_deg"])
+
+    def test_matches_acquisition_stamps_independently_of_queue_loss(self):
+        blob = self.recording(missing=True)
+        # One raw edge matches, one was not observed by the control task,
+        # and one falls before the span containing valid filter measurements.
+        for stamp in (4000, 4000 + 250 * 5000, 3000):
+            blob += struct.pack("<QIBBBB6f", stamp, 1, 1, 0, 0, 0, *([0] * 6))
+        report = analyze_filter(blob)
+        self.assertEqual(report["acquisition_samples_in_filter_span"], 2)
+        self.assertEqual(report["acquisition_samples_without_filter_record"], 1)
+        self.assertEqual(report["filter_records_without_acquisition_sample"], 1599)
+
+    def test_output_isolated_bypass_and_corrupt_flags(self):
+        blob = self.recording(bypassed=True)
+        report = analyze_filter(blob)
+        self.assertEqual(report["eligible_records"], 0)
+        self.assertEqual(report["usable_windows"], 0)
+        changed = bytearray(blob)
+        changed[10 + 13] = 1  # Enabling the filter while disarmed is inconsistent.
+        with self.assertRaisesRegex(ValueError, "Invalid or unordered"):
+            analyze_filter(changed)
+        with self.assertRaisesRegex(ValueError, "Need at least two"):
+            analyze_filter(recording())
 
 
 if __name__ == "__main__":

@@ -55,7 +55,7 @@ private:
 };
 static IcmQueue<128> s_imu;
 #ifdef SROT_ICM_CONTROL
-static IcmQueue<64> s_control;
+static IcmQueue<128> s_control;
 #endif
 #endif
 
@@ -87,13 +87,8 @@ bool begin(SPIClass* spi) {
 #if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
     s_icm_file = SD.open(icm_path, FILE_WRITE);
     if (s_icm_file) {
-#ifdef SROT_ICM_CONTROL
-        static constexpr char icmMagic[] = "SROTICM2";
-#else
-        static constexpr char icmMagic[] = "SROTICM1";
-#endif
         constexpr uint16_t size = sizeof(IcmRecord);
-        const bool headerOk = s_icm_file.write(reinterpret_cast<const uint8_t*>(icmMagic), 8) == 8 &&
+        const bool headerOk = s_icm_file.write(reinterpret_cast<const uint8_t*>(ICM_MAGIC), ICM_MAGIC_SIZE) == ICM_MAGIC_SIZE &&
                               s_icm_file.write(reinterpret_cast<const uint8_t*>(&size), sizeof(size)) == sizeof(size);
         if (headerOk) s_icm_file.flush();
         else s_icm_file.close();
@@ -128,11 +123,14 @@ bool icmHealthy() {
 #endif
 }
 
+static uint64_t expandStamp(uint32_t stampUs) {
+    const uint64_t now = esp_timer_get_time();
+    return now - (static_cast<uint32_t>(now) - stampUs);
+}
+
 void queueIcm(const icm42605::Sample& sample, uint32_t sequence) {
     if (!icmHealthy()) return;
-    const uint64_t now = esp_timer_get_time();
-    const uint64_t stamp = now - (static_cast<uint32_t>(now) - sample.stamp_us);
-    IcmRecord record{stamp, sequence, IcmRecord::GYRO, {}, {}};
+    IcmRecord record{expandStamp(sample.stamp_us), sequence, IcmRecord::GYRO, {}, {}};
     record.imu = {{sample.gyro.x, sample.gyro.y, sample.gyro.z},
                   {sample.accel.x, sample.accel.y, sample.accel.z}};
     s_imu.push(record);
@@ -143,6 +141,18 @@ void queueIcmControl(IcmRecord& record) {
     static uint32_t sequence = 0;
     record.seq = ++sequence;
     record.kind = IcmRecord::CONTROL;
+    s_control.push(record);
+}
+
+void queueIcmFilter(uint32_t stampUs, rotation::Vector before, rotation::Vector after,
+                    uint8_t mode, bool armed, bool enabled) {
+    static uint32_t previousStamp = 0;
+    static uint32_t sequence = 0;
+    if (!stampUs || stampUs == previousStamp || !icmHealthy()) return;
+    previousStamp = stampUs;
+    IcmRecord record{expandStamp(stampUs), ++sequence, IcmRecord::FILTER, {}, {}};
+    record.filter = {static_cast<uint8_t>(enabled), mode, static_cast<uint8_t>(armed)};
+    record.notch = {{before.x, before.y, before.z}, {after.x, after.y, after.z}};
     s_control.push(record);
 }
 #endif
@@ -192,7 +202,7 @@ bool writeIcmBatch(const IcmRecord& rpm) {
     // Limit SD work per pass. The gyro drops logging records on a full ring and
     // keeps controlling. Accepted sample indices reveal any drops on playback.
 #ifdef SROT_ICM_CONTROL
-    static constexpr unsigned maxControl = 12;
+    static constexpr unsigned maxControl = 24;
 #else
     static constexpr unsigned maxControl = 0;
 #endif

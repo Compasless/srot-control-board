@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Passively capture SROTICM2 records over direct 1 Mbaud USB MAVLink."""
+"""Passively capture SROT ICM records over direct 1 Mbaud USB MAVLink."""
 
 import argparse
 from collections import Counter
@@ -8,11 +8,11 @@ from pathlib import Path
 import struct
 import time
 
-MAGIC = b"SROTICM2"
+VERSIONS = {b"SROTICM2": 3, b"SROTICM3": 4}
 RECORD_BYTES = 40
-LOG_HEADER = struct.pack("<8sH", MAGIC, RECORD_BYTES)
+SIGNATURE_BYTES = 8
 SOURCE = (1, 1)
-RECORD_NAMES = {1: "gyro", 2: "rpm", 3: "control"}
+RECORD_NAMES = {1: "gyro", 2: "rpm", 3: "control", 4: "filter"}
 
 
 def tunnel_records(message):
@@ -20,15 +20,16 @@ def tunnel_records(message):
     if (message.get_type() != "TUNNEL" or
             (message.get_srcSystem(), message.get_srcComponent()) != SOURCE or
             message.payload_type != 0):
-        return b""
+        return None
     payload = bytes(message.payload)
-    if not payload.startswith(MAGIC):
-        return b""
+    signature = payload[:SIGNATURE_BYTES]
+    if signature not in VERSIONS:
+        return None
     end = message.payload_length
-    size = end - len(MAGIC)
+    size = end - SIGNATURE_BYTES
     if end > len(payload) or size not in (RECORD_BYTES, 2 * RECORD_BYTES, 3 * RECORD_BYTES):
-        raise ValueError(f"Invalid SROTICM2 packet length {end}")
-    return payload[len(MAGIC):end]
+        raise ValueError(f"Invalid SROT ICM packet length {end}")
+    return signature, payload[SIGNATURE_BYTES:end]
 
 
 class Capture:
@@ -39,7 +40,7 @@ class Capture:
         self.last_stamp = {}
         self.heartbeats = 0
         self.bad_frames = 0
-        output.write(LOG_HEADER)
+        self.signature = None
 
     def accept(self, message):
         kind = message.get_type()
@@ -52,17 +53,24 @@ class Capture:
             self.heartbeats += 1
             if self.disarmed and message.base_mode & 128:
                 raise ValueError("SROT reported an armed heartbeat during disarmed capture")
-        records = tunnel_records(message)
+        packet = tunnel_records(message)
+        if packet is None:
+            return
+        signature, records = packet
+        if self.signature is not None and signature != self.signature:
+            raise ValueError("SROT ICM format changed during the capture")
         for offset in range(0, len(records), RECORD_BYTES):
             stamp, _, record_kind = struct.unpack_from("<QIB", records, offset)
-            if record_kind not in RECORD_NAMES:
-                raise ValueError(f"Unknown SROTICM2 record type {record_kind}")
+            if not 1 <= record_kind <= VERSIONS[signature]:
+                raise ValueError(f"Unknown SROT ICM record type {record_kind}")
             if stamp <= self.last_stamp.get(record_kind, 0):
                 raise ValueError(f"{RECORD_NAMES[record_kind]} clock restarted or records arrived out of order")
             self.last_stamp[record_kind] = stamp
             self.counts[record_kind] += 1
-        if records:
-            self.output.write(records)
+        if self.signature is None:
+            self.signature = signature
+            self.output.write(struct.pack("<8sH", signature, RECORD_BYTES))
+        self.output.write(records)
 
     def summary(self):
         return (", ".join(f"{self.counts[kind]} {name}" for kind, name in RECORD_NAMES.items())
