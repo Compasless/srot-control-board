@@ -34,8 +34,12 @@ void Task_SensorRead(void* pv) {
     bno085::begin();
     bar30::begin();
 #ifdef SROT_ICM42605
-    // Request short transactions. The legacy IDF driver's bus recovery can exceed this.
-    Wire.setTimeOut(4);
+    // The BNO reads' 8 ms minimum, for the Bar30 too. The patched IDF driver skips a
+    // transfer whose budget went waiting behind the ICM for the port; at 4 ms that
+    // skipped ~43 Bar30 transactions a minute at rest, each a counted read failure with
+    // a 500 ms backoff, and runs of them withdrew depth. The legacy IDF driver's bus
+    // recovery can still exceed this.
+    Wire.setTimeOut(8);
     uint32_t bnoMaxUs = 0, baroMaxUs = 0;
 #endif
     TickType_t last = xTaskGetTickCount();

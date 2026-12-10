@@ -45,6 +45,7 @@ cases = {
     'pico_usb': [],
     'pico_health': [],
     'arm_chirp': [],
+    'wire_budget': [],
     'companion_link': [],
     'thruster_recovery': ['control/mixer.cpp', 'control/thrust_trim.cpp'],
     'arming': ['control/arming.cpp'],
@@ -143,6 +144,13 @@ for name, modules in cases.items():
             start = source.index('        if (armed != prev_armed) {')
             end = source.index('        // --- Pico link lost', start)
             (Path(d)/'buzzer_arm_edge.inc').write_text(source[start:end])
+        if name == 'wire_budget':
+            source = (root/'src/drivers/bno085.cpp').read_text()
+            start = source.index('        constexpr uint16_t bnoReadTimeoutMs')
+            (Path(d)/'bno_read_budget.inc').write_text(source[start:source.index(';', start) + 1])
+            source = (root/'src/tasks/task_sensor_read.cpp').read_text()
+            start = source.index('    Wire.setTimeOut(', source.index('#ifdef SROT_ICM42605'))
+            (Path(d)/'sensor_wire_budget.inc').write_text(source[start:source.index(';', start) + 1])
         if name == 'pico_health':
             source = (root/'src/tasks/task_dshot_rmt.cpp').read_text()
             start = source.index('        bool pico_reboot = false;')
