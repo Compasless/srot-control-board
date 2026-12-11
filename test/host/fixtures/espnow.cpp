@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cstdio>
 #include "drivers/espnow_link.h"
+#include "drivers/hull_pressure_gauge.h"
 #include "esp_now.h"
 #include "config.h"
 #include "WiFi.h"
@@ -41,6 +42,16 @@ int main() {
     espnow_hull_pressure_t pressure{ESPNOW_HULL_PRESSURE_MAGIC, ESPNOW_HULL_PRESSURE_VERSION, 10132};
     host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&pressure), sizeof(pressure));
     assert(espnow_link::hullPressure() == 10132);
+    const float reference = hull_pressure_gauge::absoluteKpa(espnow_link::hullPressure());
+    assert(hull_pressure_gauge::validReference(reference));
+    assert(!hull_pressure_gauge::validReference(0.0f));
+    assert(!hull_pressure_gauge::validReference(110.1f));
+    assert(hull_pressure_gauge::deltaTenthsKpa(10132, reference) == 0);
+    assert(hull_pressure_gauge::deltaTenthsKpa(10128, reference) == 0);
+    assert(hull_pressure_gauge::deltaTenthsKpa(10137, reference) == 1);
+    assert(hull_pressure_gauge::deltaTenthsKpa(10127, reference) == -1);
+    assert(hull_pressure_gauge::deltaTenthsKpa(9832, reference) == -30);
+    assert(hull_pressure_gauge::deltaTenthsKpa(10332, reference) == 20);
     espnow_link::poll(kill, volts, fresh, fault);
     assert(!fresh && !kill && !fault && volts == 14.4f);
 

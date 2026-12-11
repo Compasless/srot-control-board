@@ -15,6 +15,8 @@
 #include "control/calibration.h"
 #include "control/movement.h"
 #include "drivers/analog_mon.h"   // voltMultLooksStale() — PM1_VMULT advisory on set
+#include "drivers/espnow_link.h"
+#include "drivers/hull_pressure_gauge.h"
 #include "config.h"
 #include "control/mixer.h"
 #include "state_types.h"
@@ -997,6 +999,26 @@ static void onParamSet(const mavlink_message_t& msg) {
     if (!isfinite(ps.param_value)) {
         mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "PARAM_SET rejected: non-finite value");
         return;
+    }
+    if (strcmp(name, hull_pressure_gauge::PARAM_NAME) == 0) {
+        if (disarmedGate("Hull gauge zero") != MAV_RESULT_ACCEPTED) {
+            sendParamByName(name);
+            return;
+        }
+        if (ps.param_value == hull_pressure_gauge::CAPTURE_AMBIENT) {
+            const uint16_t pressure = params::espnowWanted() ? espnow_link::hullPressure() : 0;
+            if (!pressure) {
+                mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "Hull zero refused: pressure unavailable");
+                sendParamByName(name);
+                return;
+            }
+            ps.param_value = hull_pressure_gauge::absoluteKpa(pressure);
+        }
+        if (ps.param_value != 0.0f && !hull_pressure_gauge::validReference(ps.param_value)) {
+            mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "Hull ref: use -1, 0 or 30-110 kPa");
+            sendParamByName(name);
+            return;
+        }
     }
     bool persisted = false, deferred = false;
     if (params::set(name, ps.param_value, &persisted, &deferred)) {

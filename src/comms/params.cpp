@@ -8,6 +8,7 @@
 // =============================================================================
 
 #include "comms/params.h"
+#include "drivers/hull_pressure_gauge.h"
 #include <Preferences.h>
 #include <nvs_flash.h>     // nvs_flash_init/erase — partition-growth recovery, see init()
 #include <math.h>          // NAN sentinel for the skip-if-unchanged compare
@@ -345,6 +346,7 @@ static const Desc SCALARS[] = {
     { "ATC_RAT_PIT_PDMX", "atc_pit_pdmx", &g_params.rat_pit_pdmx, DEF_ICM_RATE_PDMX },
     { "ATC_RAT_YAW_PDMX", "atc_yaw_pdmx", &g_params.rat_yaw_pdmx, DEF_ICM_RATE_PDMX },
 #endif
+    { hull_pressure_gauge::PARAM_NAME, "HULL_REF_KPA", &g_params.hull_ref_kpa, 0.0f },
 };
 static const uint16_t N_SCALARS = sizeof(SCALARS) / sizeof(SCALARS[0]);
 
@@ -440,6 +442,8 @@ static bool s_mag_yaw_ref_migrated = false;
 static bool s_pm1_pins_migrated = false;
 
 static bool paramValueValid(const char* name, float value) {
+    if (!strcmp(name, hull_pressure_gauge::PARAM_NAME))
+        return value == 0.0f || hull_pressure_gauge::validReference(value);
 #ifdef SROT_ICM_CONTROL
     if (!strcmp(name, "ATC_ACC_R_MAX") || !strcmp(name, "ATC_ACC_P_MAX") ||
         !strcmp(name, "ATC_ACC_Y_MAX")) return value >= ATC_ACC_MIN && value <= ATC_ACC_MAX;

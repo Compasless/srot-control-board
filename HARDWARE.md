@@ -245,9 +245,13 @@ magic `0x53`, `thruster_kill`, `aux_voltage`.
 
 The [Hall power board](https://github.com/Compasless/srot_power_subsystem)
 can also send absolute air pressure from an optional BME280 on its I²C
-connector. The SROT OLED top row reads thruster volts, SROT, hull pressure
-in kPa, then SBC volts. The rounded pressure badge shows `P --` when a
-reading is unavailable or older than 2.5 seconds. This is an independent
+connector. The SROT OLED top row reads thruster volts, SROT, hull gauge
+pressure in kPa, then SBC volts. With SROT disarmed and the hull vented to
+room air, set `HULL_REF_KPA` to `-1` in Bondor to save the current reading
+as zero. The reference survives a reboot and stays fixed during a test.
+Positive means above the saved reference and negative means below it.
+The badge shows `P ZERO` before zeroing and `P --` when a reading is
+unavailable or older than 2.5 seconds. This is an independent
 four-byte ESP-NOW frame, so boards running older firmware can still exchange
 the regular voltage and kill telemetry.
 

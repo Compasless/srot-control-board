@@ -204,6 +204,7 @@ tuned, treat "duration × speed" as repeatable only at a **constant** state of c
 | `DEPTH_I` **[R]** | 0.1 | Depth integral gain. The integral can supply up to 1 m·s × the gain, capped at full normalized heave. |
 | `DEPTH_D` **[R]** | 0.01 | Gain on filtered downward rate from fresh Bar30 samples. |
 | `BARO_JIT_MAX` | 15.0 | Maximum pressure step or residual peak-to-peak change, in mbar. The health gate allows a bounded steady pressure trend. |
+| `HULL_REF_KPA` | 0 | Ambient absolute pressure for the OLED hull gauge. While disarmed, send `-1` with the hull vented to save the current BME280 reading, enter a measured reference of 30–110 kPa, or enter `0` to clear the reference. |
 
 ### Thrust shaping & pilot feel (precision low-speed control)
 | Param | Unit | Default | What it does |

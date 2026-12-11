@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "drivers/oled.h"
+#include "drivers/hull_pressure_gauge.h"
 #include <Adafruit_GFX.h>
 #include <Adafruit_SH110X.h>
 #include <string.h>
@@ -101,7 +102,7 @@ void render(const View& v) {
     s_disp.setTextSize(1);
     s_disp.setTextColor(SH110X_WHITE);
 
-    // ---- Top row: thruster volts · SROT · hull kPa · SBC volts ----
+    // ---- Top row: thruster volts · SROT · hull gauge kPa · SBC volts ----
     const auto badge = [](int x, int width, const char* label) {
         s_disp.drawRoundRect(x, 0, width, 11, 2, SH110X_WHITE);
         // Classic font advances 6 px per character with a trailing blank column.
@@ -124,12 +125,14 @@ void render(const View& v) {
     constexpr int pressure_x = 56, pressure_width = 44;
     if (!v.hull_pressure_dhpa) {
         badge(pressure_x, pressure_width, "P --");
+    } else if (!hull_pressure_gauge::validReference(v.hull_ref_kpa)) {
+        badge(pressure_x, pressure_width, "P ZERO");
     } else {
-        // 0.1 kPa on the OLED. The compact suffix leaves room for five
-        // full-size characters, including 110.0 at the sensor limit.
-        const unsigned tenths_kpa = (v.hull_pressure_dhpa + 5u) / 10u;
+        const int delta = hull_pressure_gauge::deltaTenthsKpa(v.hull_pressure_dhpa, v.hull_ref_kpa);
+        const int magnitude = delta < 0 ? -delta : delta;
         char pressure[7];
-        snprintf(pressure, sizeof(pressure), "%u.%u", tenths_kpa / 10, tenths_kpa % 10);
+        snprintf(pressure, sizeof(pressure), "%s%d.%d",
+                 delta < 0 ? "-" : delta > 0 ? "+" : "", magnitude / 10, magnitude % 10);
         constexpr uint8_t kpa[] = {
             0x8c, 0x00, // #...##.....
             0xaa, 0x00, // #.#.#.#....

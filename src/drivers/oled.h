@@ -22,6 +22,7 @@ struct View {
     //  path at all. Removed rather than left as a decoy.)
     float   pm1, pm2;
     uint16_t hull_pressure_dhpa; // 0 when unavailable
+    float hull_ref_kpa;           // 0 before zeroing
     float   roll, pitch, yaw;   // rad
     bool    cal_active;
     float   cal_progress;

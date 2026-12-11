@@ -176,6 +176,7 @@ void Task_UI_Status(void* pv) {
         if (now - oled_last >= 100) {
             oled_last = now;
             v.hull_pressure_dhpa = params::espnowWanted() ? espnow_link::hullPressure() : 0;
+            v.hull_ref_kpa = g_params.hull_ref_kpa;
             oled::render(v);
             g_stack_hw[3] = uxTaskGetStackHighWaterMark(nullptr);   // ~10 Hz probe
         }
