@@ -9,6 +9,7 @@
 #include "control/calibration.h"
 #include "control/frames.h"
 #include "rpm_config_validation.h"
+#include "drivers/hull_pressure_gauge.h"
 
 SystemState g_state;
 Params g_params{};
@@ -64,6 +65,11 @@ static uint8_t storage(float action) {
 
 int main() {
     g_state.initMutexes();
+    const char* hull_reference = hull_pressure_gauge::PARAM_NAME;
+    assert(params::paramValueValid(hull_reference, 0.0f));
+    assert(params::paramValueValid(hull_reference, 101.02f));
+    assert(!params::paramValueValid(hull_reference, -1.0f));
+    assert(!params::paramValueValid(hull_reference, 110.1f));
     Preferences::on_begin = [] {
         assert(!g_state.control.armed);
         assert(!g_state.mtx_control->held && !g_state.mtx_cal->held);

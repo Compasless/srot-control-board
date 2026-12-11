@@ -8,6 +8,7 @@
 #include "state_types.h"
 #include "rpm_config_validation.h"
 #include "control/frames.h"   // params::set asks frames::selectable
+#include "drivers/hull_pressure_gauge.h"
 SystemState g_state;
 static std::function<void()> preempt;
 class Preferences {
