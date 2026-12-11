@@ -101,7 +101,7 @@ void render(const View& v) {
     s_disp.setTextSize(1);
     s_disp.setTextColor(SH110X_WHITE);
 
-    // ---- Top row: thruster volts · SROT · hull hPa · SBC volts ----
+    // ---- Top row: thruster volts · SROT · hull kPa · SBC volts ----
     const auto badge = [](int x, int width, const char* label) {
         s_disp.drawRoundRect(x, 0, width, 11, 2, SH110X_WHITE);
         // Classic font advances 6 px per character with a trailing blank column.
@@ -119,15 +119,32 @@ void render(const View& v) {
     if (v.pm1_present && isfinite(v.pm1) && v.pm1 >= 0 && v.pm1 < 99.95f) {
         snprintf(pm1, sizeof(pm1), "%.1f", v.pm1);
     }
-    char pressure[7] = "P --";
-    if (v.hull_pressure_dhpa) {
-        snprintf(pressure, sizeof(pressure), "%u.%u", (unsigned)(v.hull_pressure_dhpa / 10),
-                 (unsigned)(v.hull_pressure_dhpa % 10));
+    badge(0, 26, pm2);
+    badge(28, 26, "SROT");
+    constexpr int pressure_x = 56, pressure_width = 44;
+    if (!v.hull_pressure_dhpa) {
+        badge(pressure_x, pressure_width, "P --");
+    } else {
+        // 0.1 kPa on the OLED. The compact suffix leaves room for five
+        // full-size characters, including 110.0 at the sensor limit.
+        const unsigned tenths_kpa = (v.hull_pressure_dhpa + 5u) / 10u;
+        char pressure[7];
+        snprintf(pressure, sizeof(pressure), "%u.%u", tenths_kpa / 10, tenths_kpa % 10);
+        constexpr uint8_t kpa[] = {
+            0x8c, 0x00, // #...##.....
+            0xaa, 0x00, // #.#.#.#....
+            0xcc, 0x60, // ##..##...##
+            0xa8, 0xe0, // #.#.#...###
+            0xa8, 0xe0, // #.#.#...###
+        };
+        s_disp.drawRoundRect(pressure_x, 0, pressure_width, 11, 2, SH110X_WHITE);
+        const int number_width = 6 * (int)strlen(pressure);
+        const int x = pressure_x + (pressure_width - (number_width + 11)) / 2;
+        s_disp.setCursor(x, 2);
+        s_disp.print(pressure);
+        s_disp.drawBitmap(x + number_width, 3, kpa, 11, 5, SH110X_WHITE);
     }
-    badge(0, 28, pm2);
-    badge(30, 28, "SROT");
-    badge(60, 38, pressure);
-    badge(100, 28, pm1);
+    badge(102, 26, pm1);
 
     // ---- Row 1: depth box | cal/servo cell | arm circle | network box ----
     // Depth box: bucket (fills bottom-up) + value; "NC" (blink) if the Bar30 is dead/missing.
