@@ -11,6 +11,7 @@
 #include "drivers/pca9685_aux.h"
 #include "drivers/neopixel_rgb.h"
 #include "drivers/oled.h"
+#include "drivers/espnow_link.h"
 #include "drivers/lora_mission.h"
 
 // Second I2C bus, created in main.cpp.
@@ -174,6 +175,7 @@ void Task_UI_Status(void* pv) {
         }
         if (now - oled_last >= 100) {
             oled_last = now;
+            v.hull_pressure_dhpa = params::espnowWanted() ? espnow_link::hullPressure() : 0;
             oled::render(v);
             g_stack_hw[3] = uxTaskGetStackHighWaterMark(nullptr);   // ~10 Hz probe
         }

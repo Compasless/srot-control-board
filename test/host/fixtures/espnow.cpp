@@ -20,6 +20,7 @@ int main() {
     host_wifi_mode_ok = true;
     assert(espnow_link::begin() && host_esp_rx);
     assert(espnow_link::begin()); // An already-disabled sleep preference is valid.
+    assert(espnow_link::hullPressure() == 0);
     for (uint8_t code: {0,1,2,255}) {
         espnow_from_second_t packet{0x53,code,16.0f};
         host_millis+=10;
@@ -32,5 +33,36 @@ int main() {
         espnow_link::poll(kill,volts,fresh,fault);
         assert(!fresh && !kill && !fault);
     }
-    puts("ESP-NOW: startup errors, delayed STA sleep, kill reasons and link expiry");
+    bool kill = false, fresh = false, fault = false;
+    float volts = 0;
+    const espnow_from_second_t power{ESPNOW_MSG_MAGIC, ESPNOW_KILL_PHYSICAL, 14.4f};
+    host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&power), sizeof(power));
+    host_millis += ESPNOW_STALE_MS;
+    espnow_hull_pressure_t pressure{ESPNOW_HULL_PRESSURE_MAGIC, ESPNOW_HULL_PRESSURE_VERSION, 10132};
+    host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&pressure), sizeof(pressure));
+    assert(espnow_link::hullPressure() == 10132);
+    espnow_link::poll(kill, volts, fresh, fault);
+    assert(!fresh && !kill && !fault && volts == 14.4f);
+
+    // A newer legacy power frame neither clears nor refreshes the optional value.
+    ++host_millis;
+    host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&power), sizeof(power));
+    assert(espnow_link::hullPressure() == 10132);
+    host_millis += ESPNOW_HULL_PRESSURE_STALE_MS - 2;
+    pressure.pressure_dhpa = 0;
+    host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&pressure), sizeof(pressure));
+    assert(espnow_link::hullPressure() == 10132);
+    pressure.pressure_dhpa = 10132;
+    ++pressure.version;
+    host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&pressure), sizeof(pressure));
+    assert(espnow_link::hullPressure() == 10132);
+    ++host_millis;
+    assert(espnow_link::hullPressure() == 0);
+
+    host_millis = UINT32_MAX - 100;
+    pressure.version = ESPNOW_HULL_PRESSURE_VERSION;
+    host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&pressure), sizeof(pressure));
+    host_millis += 1000;
+    assert(espnow_link::hullPressure() == 10132);
+    puts("ESP-NOW: startup, kill reasons, independent hull pressure and link expiry");
 }

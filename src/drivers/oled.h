@@ -21,6 +21,7 @@ struct View {
     //  drew it, and its presence made it look as though the thruster voltage had no display
     //  path at all. Removed rather than left as a decoy.)
     float   pm1, pm2;
+    uint16_t hull_pressure_dhpa; // 0 when unavailable
     float   roll, pitch, yaw;   // rad
     bool    cal_active;
     float   cal_progress;

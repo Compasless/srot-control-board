@@ -31,4 +31,8 @@ bool begin();
 // callers must use fresh to distinguish absence from a reported clear state.
 void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault);
 
+// Optional absolute hull pressure in tenths of hPa. Zero means unavailable.
+// Pressure frames have their own freshness and never refresh the power state.
+uint16_t hullPressure();
+
 }  // namespace espnow_link

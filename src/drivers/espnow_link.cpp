@@ -20,10 +20,26 @@ static uint8_t  s_kill_code = ESPNOW_KILL_CLEAR;
 static float    s_aux = 0;
 static uint32_t s_last_ms = 0;
 static bool     s_got = false;
+static uint16_t s_hull_pressure = 0;
+static uint32_t s_hull_pressure_ms = 0;
 
 // arduino-esp32 2.0.17 RX callback signature.
 static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
     (void)mac;
+    if (len == (int)sizeof(espnow_hull_pressure_t)) {
+        espnow_hull_pressure_t pressure;
+        memcpy(&pressure, data, sizeof(pressure));
+        if (pressure.magic != ESPNOW_HULL_PRESSURE_MAGIC ||
+            pressure.version != ESPNOW_HULL_PRESSURE_VERSION ||
+            pressure.pressure_dhpa < ESPNOW_HULL_PRESSURE_MIN ||
+            pressure.pressure_dhpa > ESPNOW_HULL_PRESSURE_MAX) return;
+        const uint32_t received_ms = millis();
+        portENTER_CRITICAL(&s_rx_mux);
+        s_hull_pressure = pressure.pressure_dhpa;
+        s_hull_pressure_ms = received_ms;
+        portEXIT_CRITICAL(&s_rx_mux);
+        return;
+    }
     if (len < (int)sizeof(FromSecond)) return;
     FromSecond p;
     memcpy(&p, data, sizeof(p));
@@ -67,6 +83,14 @@ void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
     encoder_fault = fresh && (kill_code == ESPNOW_KILL_ENCODER_FAULT);
 }
 
+uint16_t hullPressure() {
+    portENTER_CRITICAL(&s_rx_mux);
+    const uint16_t pressure = s_hull_pressure;
+    const uint32_t received_ms = s_hull_pressure_ms;
+    portEXIT_CRITICAL(&s_rx_mux);
+    return millis() - received_ms < ESPNOW_HULL_PRESSURE_STALE_MS ? pressure : 0;
+}
+
 }  // namespace espnow_link
 
 #else  // ESPNOW_ENABLE == 0
@@ -76,6 +100,7 @@ bool begin() { return false; }
 void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
     kill = false; aux_v = 0; fresh = false; encoder_fault = false;
 }
+uint16_t hullPressure() { return 0; }
 }  // namespace espnow_link
 
 #endif

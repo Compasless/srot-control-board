@@ -101,19 +101,33 @@ void render(const View& v) {
     s_disp.setTextSize(1);
     s_disp.setTextColor(SH110X_WHITE);
 
-    // ---- Top row: PM2 box (left) · SROT box (centre) · PM1 box (right) ----
-    s_disp.drawRoundRect(0, 0, 30, 11, 2, SH110X_WHITE);
-    s_disp.setCursor(2, 2);
-    // "OFF" = the source is disabled, "--" = enabled but no fresh data. Distinct on purpose:
-    // "--" alone could not tell "ESPNOW_EN is 0" from "the 2nd board is not transmitting".
-    if (v.pm2_present)      s_disp.printf("%.1f", v.pm2);
-    else if (v.pm2_src_off) s_disp.print("OFF");
-    else                    s_disp.print("--");
-    s_disp.drawRoundRect(49, 0, 30, 11, 3, SH110X_WHITE);   // centred on x64
-    s_disp.setCursor(52, 2);  s_disp.print("SROT");
-    s_disp.drawRoundRect(98, 0, 30, 11, 2, SH110X_WHITE);
-    s_disp.setCursor(101, 2);
-    if (v.pm1_present) s_disp.printf("%.1f", v.pm1); else s_disp.print("--");
+    // ---- Top row: thruster volts · SROT · hull hPa · SBC volts ----
+    const auto badge = [](int x, int width, const char* label) {
+        s_disp.drawRoundRect(x, 0, width, 11, 2, SH110X_WHITE);
+        // Classic font advances 6 px per character with a trailing blank column.
+        const int ink_width = 6 * (int)strlen(label) - 1;
+        s_disp.setCursor(x + (width - ink_width) / 2, 2);
+        s_disp.print(label);
+    };
+    char pm2[5] = "--";
+    if (v.pm2_present && isfinite(v.pm2) && v.pm2 >= 0 && v.pm2 < 99.95f) {
+        snprintf(pm2, sizeof(pm2), "%.1f", v.pm2);
+    } else if (v.pm2_src_off) {
+        strcpy(pm2, "OFF");
+    }
+    char pm1[5] = "--";
+    if (v.pm1_present && isfinite(v.pm1) && v.pm1 >= 0 && v.pm1 < 99.95f) {
+        snprintf(pm1, sizeof(pm1), "%.1f", v.pm1);
+    }
+    char pressure[7] = "P --";
+    if (v.hull_pressure_dhpa) {
+        snprintf(pressure, sizeof(pressure), "%u.%u", (unsigned)(v.hull_pressure_dhpa / 10),
+                 (unsigned)(v.hull_pressure_dhpa % 10));
+    }
+    badge(0, 28, pm2);
+    badge(30, 28, "SROT");
+    badge(60, 38, pressure);
+    badge(100, 28, pm1);
 
     // ---- Row 1: depth box | cal/servo cell | arm circle | network box ----
     // Depth box: bucket (fills bottom-up) + value; "NC" (blink) if the Bar30 is dead/missing.

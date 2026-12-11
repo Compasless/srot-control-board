@@ -6,6 +6,10 @@ Hengla reports behaviour revision 20. Signed ARC support begins at revision 16,
 which remains the minimum for Mongla PR #619's `move_arc` entry point.
 The firmware mirror and source pin advance with this integration.
 
+The optional BME280 hull-pressure frame from `srot_power_subsystem` is
+local to SROT's OLED. The Bar30 depth source and the companion's MAVLink
+depth and battery fields retain their existing meanings.
+
 ## Revision 20 torpedo drive contract
 
 `FRAME_CLASS=4` adds the owner's seven-output stern-pusher layout. Output order
