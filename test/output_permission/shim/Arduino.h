@@ -10,6 +10,9 @@
 #include <map>
 #include <string>
 #include <vector>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #define PI 3.14159265358979323846f
 #define TWO_PI (2.0f * PI)
 #define DEG_TO_RAD (PI / 180.0f)

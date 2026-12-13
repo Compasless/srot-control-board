@@ -46,7 +46,7 @@ void vTaskDelayUntil(TickType_t* previous, TickType_t n) {
     }
     if (elapsed() > 200) throw std::runtime_error("end deterministic schedule");
     if (scenario == "normal" || scenario == "rollover" || scenario == "authority_mutex" ||
-        scenario == "authority_sliced")
+        scenario == "authority_sliced" || scenario == "torpedo7" || scenario == "stats_only")
         publish(true);
     if (scenario == "thruster_mutex") g_state.mtx_thrusters->held = true;
     if (scenario == "authority_mutex") g_state.mtx_control->held = true;
@@ -101,15 +101,45 @@ static void record(const int16_t* cmd, bool armed, bool estop) {
 }
 
 namespace thruster_link {
+#if THRUSTER_BACKEND == THRUSTER_PICO
 void begin() {}
-void send(const int16_t* cmd, bool armed, bool estop, bool, bool) { record(cmd, armed, estop); }
-bool poll(int16_t*, uint8_t*, uint8_t&) { return false; }
-bool linkOk() { return true; }
+void send(const int16_t* cmd, bool armed, bool estop, bool rpm, bool, uint8_t mask) {
+    if (scenario == "torpedo7") {
+        assert(mask == 0x7f && cmd[7] == DSHOT_DISARMED);
+        assert(rpm == (g_params.rpm_loop > 0.5f));
+        for (int i = 0; i < 7; ++i) assert(cmd[i] == (rpm ? 1000 : 600));
+    }
+    record(cmd, armed, estop);
+}
+bool poll(int16_t* rpm, uint8_t* status, uint8_t& fault) {
+    if (scenario == "stats_only") return false;
+    fault = 0;
+    for (int i = 0; i < NUM_THRUSTERS; ++i) {
+        rpm[i] = 0;
+        status[i] = (mixer::activeOutputMask() & (1u << i)) ? TL_ST_PRESENT : 0;
+    }
+    return true;
+}
+bool linkOk() { return scenario != "stats_only"; }
+uint32_t picoResetSequence() { return 0; }
+bool buildIdentity(tl_identity_t& identity, uint32_t& stamp) {
+    identity.protocol_rev = TL_PROTOCOL_REV;
+    stamp = linkOk() ? host_millis : 0;
+    return linkOk();
+}
+bool rpmEvidence(tl_rpm_evidence_t&, uint64_t&, uint16_t&) { return false; }
+void escStats(tl_esc_stats_t& frame, uint32_t& stamp) {
+    // Even a fresh statistics frame cannot establish normal link authority.
+    frame.window_ms = 1000;
+    frame.counts[0].erpm = 2000;
+    stamp = host_millis;
+}
 uint32_t picoUptime() { return host_millis; }
 bool bytesRecent() { return true; }
 void resyncRx() {}
 uint32_t flapCount() { return 0; }
 void sendConfig(float,float,float,float,float,float,float,uint8_t,uint8_t,float,float) {}
+#endif
 }
 namespace dshot_out {
 bool begin() { return true; }
@@ -121,18 +151,14 @@ bool write(const int16_t* cmd) {
     return true;
 }
 }
-namespace thrust_trim {
-void reset() {}
-void update(const float*, const int16_t*, uint8_t, float, bool) {}
-}
 namespace ui_log { void set(const char*) {} }
 namespace mav_stream {
 void queueStatusText(uint8_t severity, const char* message) {
-    if (std::string(message) == "Output authority lost - stop requested") {
+    if (std::string(message).find("Output authority lost w") == 0) {
         assert(!frames.empty() && frames.back().elapsed == elapsed() && !frames.back().active);
     }
     if (severity == MAV_SEVERITY_ERROR) ++fault_messages;
-    if (severity == MAV_SEVERITY_INFO) ++recovery_messages;
+    if (std::string(message) == "Output recovered disarmed - re-arm required") ++recovery_messages;
     if (std::string(message) == "Output stopped by disarm") {
         assert(severity == MAV_SEVERITY_INFO);
         ++disarm_stop_messages;
@@ -187,6 +213,7 @@ int main(int argc, char** argv) {
     start_ms = scenario == "rollover" ? UINT32_MAX - 9 : 0;
     host_millis = start_ms;
     g_state.initMutexes();
+    if (scenario == "torpedo7") mixer::selectFrame(4);
     g_state.control.armed = scenario != "disarmed";
     publish(scenario != "disarmed");
     if (scenario == "unpublished") g_state.thrusters.output_valid = false;
@@ -202,8 +229,10 @@ int main(int argc, char** argv) {
     for (const auto& f : frames) {
         active_count += f.active;
         if (!f.active && first_stop == UINT32_MAX) first_stop = f.elapsed;
-        if (scenario == "normal" || scenario == "rollover" || scenario == "authority_sliced")
+        if (scenario == "normal" || scenario == "rollover" || scenario == "authority_sliced" ||
+            scenario == "torpedo7")
             assert(f.active);
+        else if (scenario == "stats_only") assert(!f.active);
         else if (scenario == "disarmed" || scenario == "unpublished") assert(!f.active);
         else if (scenario == "kill_inhibit") assert(f.active == (f.elapsed >= 140));
         else if (scenario == "recover")
@@ -213,12 +242,19 @@ int main(int argc, char** argv) {
         else if (scenario == "authoritative_disarm") assert(f.active == (f.elapsed < 10));
         else assert(f.active == (f.elapsed <= CTRL_OUTPUT_MAX_AGE_MS));
         if (THRUSTER_BACKEND == THRUSTER_PICO && !f.active &&
-            scenario != "disarmed" && !(scenario == "recover" && f.elapsed >= 140))
+            scenario != "disarmed" && scenario != "stats_only" &&
+            !(scenario == "kill_inhibit" && f.elapsed >= 100) &&
+            !(scenario == "recover" && f.elapsed >= 140))
             assert(f.estop);
     }
     if (scenario == "frozen" || scenario == "thruster_mutex" || scenario == "authority_mutex")
         assert(first_stop == 22 && active_count == 11 && fault_messages == 1);
     if (scenario == "scheduler_gap") assert(first_stop == 200 && fault_messages == 1);
+    if (scenario == "stats_only") {
+        assert(g_state.thrusters.esc_stats_stamp_ms == 200);
+        assert(!g_state.thrusters.link_ok && g_state.thrusters.pico_recovery_pending);
+        assert(!g_state.thrusters.esc_present && !g_state.thrusters.pico_tlm_stamp_ms);
+    }
     if (scenario == "authority_sliced") assert(fault_messages == 0 && active_count == frames.size());
     if (scenario == "recover") assert(fault_messages == 1 && recovery_messages == 1);
     if (scenario == "rmt_busy") assert(fault_messages == 1 && recovery_messages == 1);

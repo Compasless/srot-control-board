@@ -9,10 +9,13 @@
 
 SystemState g_state;
 Params g_params{};
+namespace mav_stream { void queueStatusText(uint8_t, const char*) {} }
 
 static void publish(const LoopIn& in) {
     bool armed = in.armed;
     bool test_active = false;
+    bool kill_inhibit = false, s_fs_surface = false;
+    uint32_t pico_recovery_ack = 0;
     float norm[NUM_THRUSTERS]{};
     int16_t dshot[NUM_THRUSTERS]{};
     mixer::toDshot(norm, in.dir, armed, dshot);
