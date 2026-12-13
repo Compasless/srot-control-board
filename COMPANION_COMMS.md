@@ -754,6 +754,21 @@ and 7 sleep. A long phase with zero completions and a running ICM narrows
 the investigation. It cannot distinguish a preempted task from a blocked
 one by itself. No diagnostic changes the validity of an input or command.
 
+`CTL_IN_US`, `CTL_PRE_US`, `CTL_PID_US` and `CTL_OUT_US` are average
+wall times per control pass in microseconds for input snapshots, preparation
+and safety checks, computeDemands (including movement and controllers), and
+remaining work including mixing and publication. They include preemption
+and wait time. They do not measure exclusive CPU cycles.
+
+For nonblocking MAVLink TX attempts, `TX_LOW` is the minimum estimated
+remaining UART queue space in bytes at admission. `TX_NAM_B` and `TX_OTH_B`
+count admitted named-value and other bytes. `TX_DROP` counts rejected frames,
+including `TX_HB_DRP` heartbeats. Reliable command replies use a separate path.
+ICM builds pace bulk named diagnostics at up to four frames per 10 ms pass
+with a 512-byte reserve. Values retain their snapshot time and expire after
+400 ms or on replacement. KILL, KILL_FAULT, ICM_CTRL, ICM_REF and FRAME_ACT
+remain immediate.
+
 ### ESC reply diagnostics
 
 For the current presence check, read `count[0..3]` in both

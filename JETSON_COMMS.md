@@ -169,6 +169,10 @@ limited raw error-time, giving a ceiling of Ki times IMAX, so existing tunes nee
 wet requalification. Bondor labels the corrected units. Mongla commissioning
 must record this firmware change alongside its gain snapshot.
 
+ICM firmware paces bulk named values while preserving snapshot timestamps.
+The optional control timing and transmit counters are documented in
+`COMPANION_COMMS.md` under navigation timing. No host command changes.
+
 ## Pressure scheduling update
 
 Standard and high-resolution firmware advance Bar30 conversions and

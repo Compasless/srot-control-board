@@ -61,7 +61,18 @@ struct Window {
         if (overrun) ++loops[task].overrun;
     }
 
-    static constexpr unsigned fieldCount = 3*7 + 3*2 + 3;
+    uint32_t ctlUs[4], profiles;
+    uint32_t txLow, txCount, txNamed, txOther, txDrops, txHbDrops;
+
+    void recordTx(unsigned room, unsigned len, bool named, bool heartbeat) {
+        const bool fits = room >= len;
+        const unsigned remaining = fits ? room - len : room;
+        if (!txCount++ || remaining < txLow) txLow = remaining;
+        if (fits) (named ? txNamed : txOther) += len;
+        else { ++txDrops; if (heartbeat) ++txHbDrops; }
+    }
+
+    static constexpr unsigned fieldCount = 3*7 + 3*2 + 3 + 4 + 5;
     // Executed only by the MAVLink task, on the closed interval.
     float field(unsigned i, char (&name)[11]) const {
         static const char* const devices[] = {"BNO", "ICM", "BAR"};
@@ -85,6 +96,14 @@ struct Window {
             snprintf(name, sizeof(name), "%s_%s", tasks[task], (i-21)%2 ? "OVR" : "N");
             return (i-21)%2 ? loops[task].overrun : loops[task].count;
         }
+        if (i >= 30) {
+            static const char* const labels[] = {"CTL_IN_US", "CTL_PRE_US", "CTL_PID_US", "CTL_OUT_US",
+                                                "TX_LOW", "TX_NAM_B", "TX_OTH_B", "TX_DROP", "TX_HB_DRP"};
+            snprintf(name, sizeof(name), "%s", labels[i-30]);
+            if (i < 34) return profiles ? float(ctlUs[i-30])/profiles : NAN;
+            if (i == 34) return txCount ? float(txLow) : NAN;
+            return i == 35 ? txNamed : i == 36 ? txOther : i == 37 ? txDrops : txHbDrops;
+        }
         const char* label = i==27 ? "NAV_WIN" : i==28 ? "SNS_STEP" : "SNS_MS";
         snprintf(name, sizeof(name), "%s", label);
         return i==27 ? duration_ms : i==28 ? (uint32_t)step : step_ms;
@@ -92,6 +111,8 @@ struct Window {
 };
 
 void tick(Task task, bool overrun);
+void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out);
+void tx(unsigned room, unsigned len, bool named, bool heartbeat);
 void mark(Step step);
 const Window& closeWindow(uint32_t now);
 

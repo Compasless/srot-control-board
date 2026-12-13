@@ -4,6 +4,9 @@
 
 #include "comms/mavlink_bridge.h"
 #include "config.h"
+#ifdef SROT_ICM42605
+#include "drivers/nav_timing.h"
+#endif
 #include <atomic>
 #include <math.h>
 #include <freertos/FreeRTOS.h>
@@ -145,7 +148,12 @@ bool tx(const mavlink_message_t& msg) {
     xSemaphoreTake(txMutex(), portMAX_DELAY);
     // Only write if the whole message fits in the free TX buffer — otherwise the
     // Arduino write() would block until space frees up, stalling the task. Drop instead.
-    bool ok = ((int)MAVLINK_SERIAL.availableForWrite() >= (int)len);
+    const int room = MAVLINK_SERIAL.availableForWrite();
+    bool ok = room >= (int)len;
+#ifdef SROT_ICM42605
+    nav_timing::tx(room > 0 ? room : 0, len, msg.msgid == MAVLINK_MSG_ID_NAMED_VALUE_FLOAT,
+                   msg.msgid == MAVLINK_MSG_ID_HEARTBEAT);
+#endif
     if (ok) MAVLINK_SERIAL.write(buf, len);
     xSemaphoreGive(txMutex());
     return ok;

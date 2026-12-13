@@ -24,6 +24,7 @@
 #include <esp_timer.h>
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
+#include "comms/named_batch.h"
 #endif
 
 // Diagnostics globals (defined in main.cpp).
@@ -1482,68 +1483,77 @@ void update(uint32_t now) {
         t_rpm_evidence = now;
         sendRpmEvidence();
     }
+#ifdef SROT_ICM42605
+    static NamedBatch batch;
+#endif
     if (iv_nvf && now - t_nvf >= iv_nvf) {
         t_nvf = now;
 #ifdef SROT_ICM42605
-        sendNamed(now, "ICM_OK", s.icm_fresh ? 1 : 0);
-        sendNamed(now, "ICM_MISS", (float)s.icm_missed);
-        sendNamed(now, "ICM_N", (float)s.icm_received);
-        sendNamed(now, "ICM_IO", (float)s.icm_io_errors);
-        sendNamed(now, "ICM_EDGE", (float)s.icm_gpio_edges);
-        sendNamed(now, "ICM_SKIP", (float)s.icm_late_starts);
-        sendNamed(now, "ICM_DEFER", (float)s.icm_admission_deferrals);
-        sendNamed(now, "ICM_OVR", (float)s.icm_superseded_reads);
-        sendNamed(now, "ICM_REINIT", (float)s.icm_restarts);
-        sendNamed(now, "ICM_ST_RDY", (float)s.icm_stalled_ready);
-        sendNamed(now, "ICM_ST_0", (float)s.icm_stalled_idle);
-        sendNamed(now, "ICM_ST_IO", (float)s.icm_stalled_io);
-        sendNamed(now, "ICM_AGE", s.icm_max_age_us/1000.f);
-        sendNamed(now, "ICM_GAP", s.icm_max_gap_us/1000.f);
-        sendNamed(now, "ICM_LATE", (float)s.icm_late_gaps);
-        sendNamed(now, "ICM_BNO", s.icm_bno_max_us/1000.f);
-        sendNamed(now, "ICM_BARO", s.icm_baro_max_us/1000.f);
-        sendNamed(now, "ICM_TASK", s.icm_task_max_us/1000.f);
+        batch.begin(now);
+        auto diagnostic = [](const char* key, float value) { batch.add(key, value); };
+#else
+        auto diagnostic = [now](const char* key, float value) { sendNamed(now, key, value); };
+#endif
+#ifdef SROT_ICM42605
+        diagnostic("ICM_OK", s.icm_fresh ? 1 : 0);
+        diagnostic("ICM_MISS", (float)s.icm_missed);
+        diagnostic("ICM_N", (float)s.icm_received);
+        diagnostic("ICM_IO", (float)s.icm_io_errors);
+        diagnostic("ICM_EDGE", (float)s.icm_gpio_edges);
+        diagnostic("ICM_SKIP", (float)s.icm_late_starts);
+        diagnostic("ICM_DEFER", (float)s.icm_admission_deferrals);
+        diagnostic("ICM_OVR", (float)s.icm_superseded_reads);
+        diagnostic("ICM_REINIT", (float)s.icm_restarts);
+        diagnostic("ICM_ST_RDY", (float)s.icm_stalled_ready);
+        diagnostic("ICM_ST_0", (float)s.icm_stalled_idle);
+        diagnostic("ICM_ST_IO", (float)s.icm_stalled_io);
+        diagnostic("ICM_AGE", s.icm_max_age_us/1000.f);
+        diagnostic("ICM_GAP", s.icm_max_gap_us/1000.f);
+        diagnostic("ICM_LATE", (float)s.icm_late_gaps);
+        diagnostic("ICM_BNO", s.icm_bno_max_us/1000.f);
+        diagnostic("ICM_BARO", s.icm_baro_max_us/1000.f);
+        diagnostic("ICM_TASK", s.icm_task_max_us/1000.f);
 #ifdef SROT_ICM_CONTROL
         sendNamed(now, "ICM_CTRL", s.imu_ok ? 1 : 0);
         sendNamed(now, "ICM_REF", s.icm_reference_ok ? 1 : 0);
-        sendNamed(now, "ICM_CTL_LO", (float)s.icm_control_losses);
-        sendNamed(now, "ICM_ARM_LK", (float)s.icm_arm_lock_misses);
-        sendNamed(now, "PD_RLL", s.rate_feedback_scale.x);
-        sendNamed(now, "PD_PIT", s.rate_feedback_scale.y);
-        sendNamed(now, "PD_YAW", s.rate_feedback_scale.z);
+        diagnostic("ICM_CTL_LO", (float)s.icm_control_losses);
+        diagnostic("ICM_ARM_LK", (float)s.icm_arm_lock_misses);
+        diagnostic("PD_RLL", s.rate_feedback_scale.x);
+        diagnostic("PD_PIT", s.rate_feedback_scale.y);
+        diagnostic("PD_YAW", s.rate_feedback_scale.z);
 #endif
         if (s.icm_fresh) {
-            sendNamed(now, "ICM_GX", s.icm_gyro.x);
-            sendNamed(now, "ICM_GY", s.icm_gyro.y);
-            sendNamed(now, "ICM_GZ", s.icm_gyro.z);
-            sendNamed(now, "ICM_AX", s.icm_accel.x);
-            sendNamed(now, "ICM_AY", s.icm_accel.y);
-            sendNamed(now, "ICM_AZ", s.icm_accel.z);
+            diagnostic("ICM_GX", s.icm_gyro.x);
+            diagnostic("ICM_GY", s.icm_gyro.y);
+            diagnostic("ICM_GZ", s.icm_gyro.z);
+            diagnostic("ICM_AX", s.icm_accel.x);
+            diagnostic("ICM_AY", s.icm_accel.y);
+            diagnostic("ICM_AZ", s.icm_accel.z);
         }
 #endif
         sendPilotSource(s, now);
-        sendNamed(now, "ESC_PRES", (float)s_esc_ever_seen);
-        sendNamed(now, "ESC_WARN", s.esc_warning);
-        sendNamed(now, "RPM_DIR", s.rpm_direction);
-        sendNamed(now, "RPM_REV", s.rpm_reversing);
+        diagnostic("ESC_PRES", (float)s_esc_ever_seen);
+        diagnostic("ESC_WARN", s.esc_warning);
+        diagnostic("RPM_DIR", s.rpm_direction);
+        diagnostic("RPM_REV", s.rpm_reversing);
         // LEAK also rides SYS_STATUS's extended health bits now (see sendSysStatus). Kept here
         // for ONE release as a deprecated duplicate so the companion has a migration window --
         // pymavlink caches one message per msgid, so LEAK sharing NAMED_VALUE_FLOAT with
         // MV_STATE/WTEMP/GAIN made leak REPORTING probabilistic. Their finding, and a good one.
-        sendNamed(now, "LEAK", s.leak ? 1.0f : 0.0f);
+        diagnostic("LEAK", s.leak ? 1.0f : 0.0f);
         // Suppressed when the baro is unhealthy or stale. A consumer caching NAMED_VALUE_FLOAT
         // simply ages it out; a fabricated -160 it cannot distinguish from a measurement.
-        if (s.depth_ok) sendNamed(now, "WTEMP", s.wtemp);
-        sendNamed(now, "STUNT_PRG", s.stunt_prog);
-        sendNamed(now, "ATUNE", s.atune ? 1.0f : 0.0f);
+        if (s.depth_ok) diagnostic("WTEMP", s.wtemp);
+        diagnostic("STUNT_PRG", s.stunt_prog);
+        diagnostic("ATUNE", s.atune ? 1.0f : 0.0f);
         // Limit-cycle measurement, live, so an autotune run can be WATCHED instead of only
         // explained after it aborts. AT_TU and AT_OKPCT read 0 during collection and settle
         // when the phase ends -- the median is not meaningful half-formed.
         if (s.atune) {
-            sendNamed(now, "AT_N",     (float)autotune::sampleCount());
-            sendNamed(now, "AT_AMP",   autotune::amplitude());
-            sendNamed(now, "AT_TU",    autotune::periodTu());
-            sendNamed(now, "AT_OKPCT", autotune::consensusPct());
+            diagnostic("AT_N",     (float)autotune::sampleCount());
+            diagnostic("AT_AMP",   autotune::amplitude());
+            diagnostic("AT_TU",    autotune::periodTu());
+            diagnostic("AT_OKPCT", autotune::consensusPct());
         }
         // Suppress rather than zero. The kill state crosses from the second board over
         // ESP-NOW, and with that link down `s.kill == false` is a default, not a reading:
@@ -1556,14 +1566,14 @@ void update(uint32_t now) {
         // FRAME_REVERSE. In AUTO the board ramps its own demand, which the companion
         // otherwise never sees, so models that learn hull speed from demand went silent
         // for exactly the verbs a mission uses most.
-        sendNamed(now, "DEM_FWD", controlDemandFwd());
-        sendNamed(now, "DEM_LAT", controlDemandLat());
-        sendNamed(now, "CURR", s.curr);
+        diagnostic("DEM_FWD", controlDemandFwd());
+        diagnostic("DEM_LAT", controlDemandLat());
+        diagnostic("CURR", s.curr);
         static uint32_t last_move_cap_ms = 0;
         if (now - last_move_cap_ms >= 1000) {
             last_move_cap_ms = now;
             sendMoveCapability(now);
-            sendNamed(now, "RPM_CAP", TL_RPM_SCHEMA);
+            diagnostic("RPM_CAP", TL_RPM_SCHEMA);
             sendPicoBuildIdentity(now);
         }
         // Which MANUAL_CONTROL extension axes this board reads (manual_axes.h), once
@@ -1573,7 +1583,7 @@ void update(uint32_t now) {
         static uint32_t last_manual_ext_ms = 0;
         if (now - last_manual_ext_ms >= 1000) {
             last_manual_ext_ms = now;
-            sendNamed(now, manual_ext_name,
+            diagnostic(manual_ext_name,
                       (float)(manual_axes::EXT_PITCH | manual_axes::EXT_ROLL));
         }
 #ifdef SROT_DISTANCE_CONTROL
@@ -1581,20 +1591,20 @@ void update(uint32_t now) {
         static uint32_t last_distance_cap_ms = 0;
         if (now - last_distance_cap_ms >= 1000) {
             last_distance_cap_ms = now;
-            sendNamed(now, distance_cap_name, 1.0f);
+            diagnostic(distance_cap_name, 1.0f);
 #ifdef SROT_FUSED_DISTANCE
-            sendNamed(now, "FLOW_CAP", 1.0f);
+            diagnostic("FLOW_CAP", 1.0f);
 #endif
         }
 #endif
         // Live pilot gain — the gain buttons change this at runtime, so a joystick UI has
         // no other way to know the current value (JS_GAIN_DEFAULT is only the boot value).
-        sendNamed(now, "GAIN", mav_commands::pilotGain());
+        diagnostic("GAIN", mav_commands::pilotGain());
         // BNO085 magnetic accuracy 0..3. Published because "mag not calibrated" was
         // previously an unfalsifiable claim: the operator could calibrate repeatedly with no
         // way to see whether the number the refusal keys on was moving at all. yaw_ref needs
         // >= 2, and the DCD save fires at >= 2.
-        sendNamed(now, "MAGACC", (float)s.mag_acc);
+        diagnostic("MAGACC", (float)s.mag_acc);
         // YAW_REF — the alignment state itself (yaw_ref::State enum), which nothing published.
         //
         // Without it there is no way to tell an ABSOLUTE heading from a relative one. If the
@@ -1610,27 +1620,27 @@ void update(uint32_t now) {
         //
         // 0 IDLE, 1 SAMPLING, 2 LOCKED, 3 REFUSED_CAL, 4 REFUSED_FIELD, 5 REFUSED_NOISE.
         // Only 2 means the heading is absolute.
-        sendNamed(now, "YAW_REF", (float)yaw_ref::state());
+        diagnostic("YAW_REF", (float)yaw_ref::state());
         // FLARE_* only once an order has been latched. Silence before that is the signal:
         // publishing 0 would be a value the host has to know to distrust.
         {
             uint32_t digits, stamp_ms;
             uint16_t nonce;
             if (flare_order::get(digits, nonce, stamp_ms)) {
-                sendNamed(now, "FLARE_ORD", (float)digits);
-                sendNamed(now, "FLARE_NON", (float)nonce);
-                sendNamed(now, "FLARE_AGE", (float)(millis() - stamp_ms) / 1000.0f);
+                diagnostic("FLARE_ORD", (float)digits);
+                diagnostic("FLARE_NON", (float)nonce);
+                diagnostic("FLARE_AGE", (float)(millis() - stamp_ms) / 1000.0f);
             }
         }
         // Raw pressure change includes depth motion. BARO_HEALT carries the
         // health decision. Publish both even when depth has been withdrawn.
-        sendNamed(now, "BARO_P2P", bar30::jitterP2P());
+        diagnostic("BARO_P2P", bar30::jitterP2P());
         // WHY the baro is (un)healthy, not just that depth vanished. Ungated for the same
         // reason BARO_P2P is: its whole job is to explain a withdrawal, so gating it on the
         // health it reports would hide it exactly when it matters.
         // 0 healthy | 1 jitter | 2 read failures | 3 awaiting initialisation/sample
-        sendNamed(now, "BARO_HEALTH", (float)bar30::healthReason());
-        sendNamed(now, "BARO_INIT", static_cast<float>(bar30::initStatus()));
+        diagnostic("BARO_HEALTH", (float)bar30::healthReason());
+        diagnostic("BARO_INIT", static_cast<float>(bar30::initStatus()));
         // COMP_SEEN: has the CONFIGURED companion (FS_GCS_SYSID/COMPID) been heard since
         // boot? 0 = never, 1 = yes.
         //
@@ -1644,7 +1654,7 @@ void update(uint32_t now) {
         // With this, the warning and the bench-mode offer can be gated on the one condition
         // that actually matters: the companion has been seen, so arming Bondor-only really
         // would trip "companion lost".
-        sendNamed(now, "COMP_SEEN", mav_commands::companionSeen() ? 1.0f : 0.0f);
+        diagnostic("COMP_SEEN", mav_commands::companionSeen() ? 1.0f : 0.0f);
         // DEPTH LOOP OBSERVABILITY (AUDIT R1). This loop has never run closed, and the
         // documented bench check ("hand-move the vehicle in DEPTH_HOLD") only works in
         // WATER — in air a metre of height is ~1.2 mm of equivalent depth. So the sign was
@@ -1668,7 +1678,7 @@ void update(uint32_t now) {
             // range and makes it TRACK the measurement, so the response is visible too:
             // s.depth is POSITIVE-DOWN, so at the surface (~0 m) the demand is negative
             // (descend toward 0.10 m) and rises toward 0 as the vehicle actually gets deeper.
-            sendNamed(now, "DEPTH_CMD", depth::preview(s.depth, 0.10f));
+            diagnostic("DEPTH_CMD", depth::preview(s.depth, 0.10f));
             // DEPTH_ERR / DEPTH_OUT come from the REAL controller, so they are only
             // meaningful while it is running. Publishing them unconditionally made them a
             // frozen register whenever it was not: disarmed they held whatever they had when
@@ -1683,8 +1693,8 @@ void update(uint32_t now) {
             // gap. DEPTH_CMD above is unaffected -- it is a preview() computed on demand and
             // is genuinely live at all times.
             if (depth::outputFresh()) {
-                sendNamed(now, "DEPTH_ERR", depth::lastError());
-                sendNamed(now, "DEPTH_OUT", depth::lastOutput());
+                diagnostic("DEPTH_ERR", depth::lastError());
+                diagnostic("DEPTH_OUT", depth::lastOutput());
             }
         }
         // MIXER SIGN, previewed with NOTHING SPINNING.
@@ -1711,21 +1721,21 @@ void update(uint32_t now) {
             mixer::mix(0, 0, 0, /*throttle=ascend*/ 1.0f, 0, 0, probe);
             mixer::VerticalPreview vertical;
             mixer::previewVertical(probe, vertical);
-            sendNamed(now, "MIX_VERT", vertical.first);
-            sendNamed(now, "MIX_VSGN", (float)vertical.sign_agree);
-            sendNamed(now, "MIX_ZSUM", vertical.up_sum);
-            sendNamed(now, "MIX_ZNUM", (float)vertical.count);
+            diagnostic("MIX_VERT", vertical.first);
+            diagnostic("MIX_VSGN", (float)vertical.sign_agree);
+            diagnostic("MIX_ZSUM", vertical.up_sum);
+            diagnostic("MIX_ZNUM", (float)vertical.count);
         }
         {
             // The worst the allocation cut the flight loop since the last line: 1 = it
             // delivered everything, 0.667 = a third of that axis was scaled away.
             float sat_yaw, sat_vertical;
             mixer::takeWorstAuthority(sat_yaw, sat_vertical);
-            sendNamed(now, "MIX_SAT_H", sat_yaw);
-            sendNamed(now, "MIX_SAT_V", sat_vertical);
+            diagnostic("MIX_SAT_H", sat_yaw);
+            diagnostic("MIX_SAT_V", sat_vertical);
             // The pack fraction thrust is compensated for: 0 = compensation off (not
             // configured, or no thruster-pack voltage has arrived), else V/V_max.
-            sendNamed(now, "BAT_COMP", mixer::batteryScale());
+            diagnostic("BAT_COMP", mixer::batteryScale());
             // Late companions need the active allocator, including legacy class 0.
             sendNamed(now, "FRAME_ACT", (float)mixer::activeFrameClass());
         }
@@ -1746,6 +1756,10 @@ void update(uint32_t now) {
         // HEAP never shows in a current value.
         sendNamed(now, "HEAP_MIN", (float)ESP.getMinFreeHeap());
     }
+#ifdef SROT_ICM42605
+    if (iv_nvf) batch.drain(now, [] { return MAVLINK_SERIAL.availableForWrite(); }, sendNamed);
+    else batch.begin(now);
+#endif
     sendEscReplyRate(s, iv_nvf);
 #ifdef SROT_ICM42605
     sendNavTiming(now, iv_nvf);
