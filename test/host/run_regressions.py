@@ -28,6 +28,7 @@ cases = {
     'icm_output_isolated': [],
     'icm_driver': [],
     'nav_timing': [],
+    'flight_schedule': [],
     'icm_worker': ['control/icm_control_sample.cpp'],
     'i2c_boot_recovery': [],
     'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
@@ -97,6 +98,12 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/(name + (".exe" if sys.platform == "win32" else ""))
+        if name == 'flight_schedule':
+            for task in ('control_loop', 'dshot_rmt'):
+                source = (root/f'src/tasks/task_{task}.cpp').read_text()
+                end = source.rindex('        vTaskDelayUntil(&last, period);')
+                start = source.rindex('#ifdef SROT_ICM42605', 0, end)
+                (Path(d)/f'{task}.inc').write_text(source[start:source.index(';', end)+1])
         if name == 'nav_timing':
             source = (root/'src/comms/mav_stream.cpp').read_text()
             start = source.index('static void sendNavTiming(')
@@ -259,6 +266,8 @@ for name, modules in cases.items():
             senders=source[source.index('static void sendEscStatus('):source.index('static void sendNamed(')]
             version=source[source.index('bool sendAutopilotVersion('):source.index('// COMMAND_ACK addressed back')]
             (Path(d)/'requested_messages.inc').write_text(snap+senders+version)
+            start=source.index('    if (now - t_hb >= iv_hb',source.index('void update(uint32_t now)'))
+            (Path(d)/'scheduled_heartbeat.inc').write_text(source[start:source.index('\n',start)])
             source=(root/'src/comms/mav_commands.cpp').read_text()
             helper=source[source.index('static bool integerInRange('):source.index('// p[0..6]')]
             case=source[source.index('        case MAV_CMD_REQUEST_MESSAGE:'):source.index('        case MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES:')]
@@ -311,7 +320,8 @@ for name, modules in cases.items():
             start=source.index('            if (imu_new) {',source.index('// --- Publish under'))
             (Path(d)/'imu_publish.inc').write_text(source[start:source.index('            if (baro_new)',start)])
         if name=='icm_worker':
-            start=source.index('        // Publish the reference before any synchronous calibration save.')
+            start=source.index('        // Publish tilt before pressure')
+            assert source.index('bool imu_new = bno085::poll(') < start < source.index('bar30::poll(')
             (Path(d)/'icm_reference.inc').write_text(source[start:source.index('#endif',start)])
             source=(root/'src/tasks/task_icm_read.cpp').read_text()
             start=source.index('        const uint32_t estimateNow = micros();')

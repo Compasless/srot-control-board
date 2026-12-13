@@ -169,10 +169,16 @@ limited raw error-time, giving a ceiling of Ki times IMAX, so existing tunes nee
 wet requalification. Bondor labels the corrected units. Mongla commissioning
 must record this firmware change alongside its gain snapshot.
 
+ICM firmware paces bulk named values while preserving snapshot timestamps.
+The optional control timing and transmit counters are documented in
+`COMPANION_COMMS.md` under navigation timing. No host command changes.
+
 ## Pressure scheduling update
 
 Standard and high-resolution firmware advance Bar30 conversions and
 startup/recovery PROM reads across sensor ticks. Standard OSR 256 retains 20 Hz sampling.
+SCALED_PRESSURE2 defaults to 5 Hz. Scheduled heartbeat, pressure and attitude
+messages retry with the next fresh snapshot after an enqueue failure.
 Pressure/depth units and stale-data admission are unchanged. The sensor task
 reuses the accepted sample when auto-zero commits, avoiding a second conversion.
 Use `BARO_HEALT` (0 healthy, 1 jitter, 2 read failures, 3 awaiting

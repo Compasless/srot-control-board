@@ -27,6 +27,11 @@ uint32_t received() { return 200; }
 uint32_t ioErrors() { return 0; }
 }
 
+namespace yaw_ref { float offset() { return 0; } }
+namespace nav_timing {
+static int misses = 0;
+void referenceLockMiss() { ++misses; }
+}
 static void publishBno(const bno085::Sample& imu, bool imu_new = true) {
     const float gx = imu.gyro_x, gy = imu.gyro_y, gz = imu.gyro_z;
     const float level_r = 0, level_p = 0, yaw_abs_off = 0;
@@ -192,7 +197,10 @@ int main() {
     host_millis = 1000;
     bno.attitude_receipt_us = micros();
     bno.attitude_stamp_ms = millis();
+    g_state.mtx_sensors->fail_next = 1;
     publishBno(bno);
+    assert(!s.icm_reference.stamp_us && nav_timing::misses == 1);
+    publishBno(bno, false);
     assert(s.bno_valid && s.icm_reference.stamp_us == micros());
     assert(!s.imuFresh(millis()) && !s.icm_stamp_us);
 
@@ -204,6 +212,21 @@ int main() {
         icm.stamp_us = micros();
         estimate.advance(icm.stamp_us, icm.gyro, icm.accel, s.icm_reference.stamp_us,
                          s.icm_reference.attitude, ArmState::Disarmed, true);
+    }
+    {
+        auto test = estimate;
+        inertial::ReferenceCheck check;
+        auto checkRef = [&](uint32_t elapsed, uint32_t age, float rate) {
+            uint32_t t = icm.stamp_us + elapsed;
+            test.advance(t, {rate,0,0}, icm.accel, t-age, {}, ArmState::Armed, false, &check);
+            return check.result;
+        };
+        for (uint32_t i=1; i<=9; ++i) checkRef(i*5000, i*5000, 0);
+        assert(checkRef(50000, 40000, 0) == inertial::ReferenceCheck::Old);
+        assert(checkRef(55000, 45000, 0) == inertial::ReferenceCheck::None);
+        assert(checkRef(60000, 3000, .6f) == inertial::ReferenceCheck::Rate);
+        assert(checkRef(65000, 1000, 0) == inertial::ReferenceCheck::Accepted);
+        assert(check.ageUs == 1000);
     }
     publishIcm(icm, estimate);
     assert(s.imuFresh(millis()) && !s.icm_holdover && s.imu_linear_stamp_ms);

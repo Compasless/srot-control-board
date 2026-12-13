@@ -208,6 +208,14 @@ int main() {
     pico_sender::sendBuildIdentity(host_millis);
     assert(pico_sender::Serial1.bytes.size() == sizeof(tl_identity_t));
     const auto wire = pico_sender::Serial1.bytes;
+    pico_sender::Serial1.bytes.clear();
+    pico_sender::sendBuildIdentity(host_millis+199, true);
+    assert(pico_sender::Serial1.bytes.empty());
+    pico_sender::sendBuildIdentity(host_millis+200, true);
+    assert(pico_sender::Serial1.bytes.size() == sizeof(tl_identity_t));
+    pico_sender::Serial1.bytes.clear();
+    pico_sender::sendBuildIdentity(host_millis+400, false);
+    assert(pico_sender::Serial1.bytes.empty());
     // A partial identity cannot establish freshness or change RPM reception.
     for (size_t i=0; i<wire.size()/2; ++i) thruster_link::s_uart.bytes.push_back(wire[i]);
     assert(!thruster_link::poll(rpm,st,fault));
@@ -243,12 +251,19 @@ int main() {
     held.uptime_ms = 1000;
     receive(held); assert(thruster_link::poll(rpm,st,fault));
     assert(!thruster_link::buildIdentity(identity,stamp));
+    // Truncation must not discard an immediately following valid identity.
+    const auto errors_before = thruster_link::s_crc_errs;
+    receive(held);
+    assert(thruster_link::s_uart.bytes.back() != TL_MAGIC_TLM_0);
+    thruster_link::s_uart.bytes.pop_back();
     for (uint8_t byte : wire) thruster_link::s_uart.bytes.push_back(byte);
     assert(!thruster_link::poll(rpm,st,fault));
+    assert(thruster_link::s_crc_errs == errors_before + 1);
     assert(thruster_link::buildIdentity(identity,stamp));
     held.uptime_ms = 1;
     receive(held); assert(thruster_link::poll(rpm,st,fault));
     assert(!thruster_link::buildIdentity(identity,stamp));
+    assert(!thruster_link::continuousIdentity()); // uptime regression
     // CRC failure and unknown identity schemas cannot establish an ID.
     auto invalid = wire;
     invalid.back() ^= 1;
@@ -269,10 +284,29 @@ int main() {
     assert(!thruster_link::buildIdentity(identity,stamp));
     receive_identity(TL_ID_SCHEMA);
     assert(thruster_link::buildIdentity(identity,stamp));
-    host_millis += TL_ID_TIMEOUT_MS;
-    held.uptime_ms += TL_ID_TIMEOUT_MS;
+    for (unsigned i=0; i<30; ++i) {
+        host_millis += 100;
+        held.uptime_ms += 100;
+        receive(held); assert(thruster_link::poll(rpm,st,fault));
+    }
+    assert(!thruster_link::buildIdentity(identity,stamp)); // pre-arm still requires a recent report
+    assert(thruster_link::continuousIdentity()); // live session, uninterrupted primary telemetry
+    receive_identity(99);
+    assert(!thruster_link::continuousIdentity());
+    // A false long packet with a complete valid identity inside it.
+    thruster_link::s_uart.bytes.push_back(TL_MAGIC_TLM_0);
+    thruster_link::s_uart.bytes.push_back(TL_MAGIC_RPM_1);
+    receive_identity(TL_ID_SCHEMA);
+    assert(!thruster_link::continuousIdentity());
+    for (unsigned i=0; i<sizeof(tl_rpm_evidence_t); ++i) thruster_link::s_uart.bytes.push_back(0);
+    assert(!thruster_link::poll(rpm,st,fault));
+    assert(thruster_link::continuousIdentity());
+    host_millis += PICO_LINK_TIMEOUT_MS;
+    held.uptime_ms += PICO_LINK_TIMEOUT_MS;
+    assert(!thruster_link::continuousIdentity());
     receive(held); assert(thruster_link::poll(rpm,st,fault));
     assert(!thruster_link::buildIdentity(identity,stamp));
+    assert(!thruster_link::continuousIdentity()); // link returned, no new identity yet
     host_millis = held.uptime_ms = UINT32_MAX - 100;
     receive(held); assert(thruster_link::poll(rpm,st,fault));
     receive_identity(TL_ID_SCHEMA);

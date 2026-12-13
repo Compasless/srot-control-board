@@ -429,7 +429,7 @@
 // --- Core 1 tasks ---
 #define TASK_SENSOR_CORE        CORE_FLIGHT
 #ifdef SROT_ICM42605
-#define TASK_SENSOR_PRIO        4           // BNO transactions yield to ICM, control and DShot
+#define TASK_SENSOR_PRIO        5           // share flight slices with control/DShot, below ICM
 #define TASK_ICM_PRIO           6
 #define TASK_ICM_STACK          4096
 #else

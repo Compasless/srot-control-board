@@ -11,6 +11,7 @@
 #include "comms/mav_stream.h"
 #include "control/icm_control_sample.h"
 #include "control/inertial_attitude.h"
+#include "drivers/nav_timing.h"
 #include "control/mixer.h"
 #endif
 
@@ -103,10 +104,13 @@ void Task_IcmRead(void*) {
             const auto trim = rotation::Quaternion::fromEuler(previousLevelRoll, previousLevelPitch, 0);
             const auto yawReference = rotation::Quaternion::fromVector({0,0,previousYawOffset});
             const auto ref = (yawReference*bno.attitude*trim.inverse()).normalized();
+            inertial::ReferenceCheck check;
             if (estimate.advance(icm.stamp_us, mount.rotate(icm.gyro), mount.rotate(icm.accel - accelBias),
-                                 bno.stamp_us, ref, armState, propulsionQuiet)) {
+                                 bno.stamp_us, ref, armState, propulsionQuiet, &check)) {
                 angles = estimate.attitude().euler();
             }
+            if (check.result != inertial::ReferenceCheck::None)
+                nav_timing::reference(check, icm.stamp_us);
         }
         const uint32_t estimateNow = micros();
         const bool estimateFresh = estimate.fresh(estimateNow);

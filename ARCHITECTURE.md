@@ -14,7 +14,7 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 
 | Task | Core | Prio | Rate | Job |
 |---|---|---|---|---|
-| `Task_SensorRead` | 1 | 6 (4 with ICM) | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
+| `Task_SensorRead` | 1 | 6 (5 with ICM) | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
 | `Task_IcmRead` (ICM profiles) | 1 | 6 | 200 Hz data-ready wake, 1 ms retry timeout | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
 | `Task_ControlLoop` | 1 | 5 | 500 Hz | modes → cascade PID → mixer → `ThrusterState` |
 | `Task_DShot_RMT` | 1 | 5 | 500 Hz | thruster output (RMT DShot, or Pico link) |
@@ -24,6 +24,26 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 | `Task_LoRa_SD` | 0 | 1 | 8 Hz LoRa slots, 20 Hz maintenance | LoRa mission RX and GCS link, SD log, ESP-NOW |
 
 Control and DShot run every **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
+In ICM builds, SensorRead shares priority 5 with both loops so that overdue
+work cannot starve the BNO085 and Bar30. IcmRead retains priority 6. Control
+and DShot count a just-due release as an overrun and can start it immediately.
+If the release has already passed, each drops the backlog and waits for the
+next tick before resuming its 2 ms schedule. This changes scheduling only.
+Sensor age limits, output authority and safety messages are unchanged.
+ICM control builds publish each BNO tilt reference immediately after polling,
+before pressure and calibration processing. The sensor mutex wait is one tick.
+A retry retains the original receipt stamp. Alignment changes apply with the
+next BNO reference. Publication misses and estimator decisions are counted
+in the five-second navigation window.
+
+UART2 starts draining the Pico RX FIFO at 32 bytes. A failed CRC advances
+the scanner one byte before searching for another frame in the bounded batch.
+A new run needs a recent compatible build ID. Once armed, uninterrupted,
+CRC-valid primary telemetry keeps that boot qualified if identity repeats
+go missing. A link timeout, uptime regression, startup neutral, invalid ID
+or incompatible protocol ends continuity. Recovery still requires a fresh
+compatible identity. Recovery reports the cause on entry via STATUSTEXT.
+The original identity stamp still expires for pre-arm and MAVLink reporting.
 
 ### Shared-state contract
 - Take one mutex, copy fast, release. **Never nest locks; never hold a lock across I/O**
@@ -263,7 +283,14 @@ pressure conversion following a CRC-checked calibration load. Depth freshness
 and the controller's pressure derivative use the pressure conversion midpoint
 on the ESP32 clock. The standard
 profile retains OSR 256 at a wall-clock 20 Hz.
-The optional `esp32-bar30-osr8192` profile uses continuous OSR 8192 conversions.
+The ICM Torpedo 7 profile, its USB check and `esp32-bar30-osr8192` use
+continuous OSR 8192 conversions. On the Torpedo 7 bench, OSR 256 gave
+26–35 mbar spikes with the hull stationary, causing repeated pressure
+withdrawals. The jitter gate and freshness checks stay in effect.
+Scheduled SCALED_PRESSURE2 runs just after heartbeat. A rejected heartbeat,
+pressure or attitude write stays due for the next fresh snapshot. Small
+pressure slips preserve phase. A slip of half an interval or more restarts
+the pressure schedule.
 Neither path waits for conversion completion inside a sensor tick. I2C transaction
 latency and timing alongside the IMU still require installed-hardware checks.
 

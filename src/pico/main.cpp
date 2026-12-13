@@ -633,9 +633,9 @@ void setup1() {
 extern "C" const uint32_t __pico_build_note[];
 
 // SerialUART reports 0/1 writability. Whole-frame writes stay on comms core 1.
-static void sendBuildIdentity(uint32_t now) {
+static void sendBuildIdentity(uint32_t now, bool requested = false) {
     static uint32_t last_identity_ms = 0;
-    if (now - last_identity_ms < 1000 || Serial1.availableForWrite() <= 0) return;
+    if (now - last_identity_ms < (requested ? 200u : 1000u) || Serial1.availableForWrite() <= 0) return;
     tl_identity_t identity{};
     identity.magic0 = TL_MAGIC_TLM_0;
     identity.magic1 = TL_MAGIC_ID_1;
@@ -749,6 +749,7 @@ void loop1() {
     // A brief ESP32 hiccup (skipped command / late poll) no longer stops telemetry, so the
     // link can't flap on an ESP32-side stall. Only a real Pico stop can end the stream.
     uint32_t now = millis();
+    static bool id_requested = false;
     if (now - last_tlm_ms >= 5) {
         last_tlm_ms = now;
         tl_tlm_t t;
@@ -763,13 +764,14 @@ void loop1() {
             pending_stats = s_sh.esc_stats;
             s_sh.esc_stats.window_ms = 0;
         }
+        id_requested = s_sh.flags & TL_FLAG_ID_REQUEST;
         if (!(s_sh.flags & TL_FLAG_ESC_STATS)) pending_stats.window_ms = 0;
         mutex_exit(&s_mtx);
         t.uptime_ms  = now;                            // Pico uptime (reset detector)
         t.crc = tl_tlm_crc(&t);
         Serial1.write((const uint8_t*)&t, sizeof(t));
     }
-    sendBuildIdentity(now);
+    sendBuildIdentity(now, id_requested);
     sendRpmEvidence(now);
     if (pending_stats.window_ms) sendEscStats(millis(), pending_stats);
 }

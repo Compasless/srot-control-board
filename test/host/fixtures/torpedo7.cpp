@@ -119,7 +119,7 @@ int main() {
     tl_cmd_t command{}; command.active_mask = 0x7f; command.crc = tl_cmd_crc(&command);
     command.active_mask = 0xff; assert(command.crc != tl_cmd_crc(&command));
     assert(TL_PROTOCOL_REV == 3 && sizeof(command) == 23);
-    thruster_link::send(out, true, false, true, false, mixer::activeOutputMask());
+    thruster_link::send(out, true, false, true, false, mixer::activeOutputMask(), false);
     assert(thruster_link::s_uart.bytes.size() == sizeof(tl_cmd_t));
     memcpy(&command, thruster_link::s_uart.bytes.data(), sizeof(command));
     assert(command.active_mask == 0x7f && command.crc == tl_cmd_crc(&command));
@@ -128,8 +128,13 @@ int main() {
     assert(command.flags == (TL_FLAG_ARMED | TL_FLAG_MODE_RPM | TL_FLAG_ESC_STATS));
     thruster_link::s_uart.room = sizeof(tl_cmd_t) - 1;
     thruster_link::s_uart.bytes.clear();
-    thruster_link::send(out, true, false, false, false, 0x7f);
+    thruster_link::send(out, true, false, false, false, 0x7f, true);
     assert(thruster_link::s_uart.bytes.empty());
+    thruster_link::s_uart.room = sizeof(tl_cmd_t);
+    thruster_link::send(out, false, false, false, false, 0x7f, true);
+    memcpy(&command, thruster_link::s_uart.bytes.data(), sizeof(command));
+    assert(command.flags == (TL_FLAG_ESC_STATS | TL_FLAG_ID_REQUEST));
+    assert(command.crc == tl_cmd_crc(&command));
     // An old numbering's learned polarity cannot enter the new frame's direction bank.
     Preferences::data["mdir0"] = -1;
     g_params.frame_class = 4; calibration::loadFromNVS();

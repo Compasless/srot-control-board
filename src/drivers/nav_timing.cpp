@@ -29,6 +29,44 @@ void tick(Task task, bool overrun) {
     portEXIT_CRITICAL(&mux);
 }
 
+void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out) {
+    portENTER_CRITICAL(&mux);
+    auto& w = windows[active];
+    w.ctlUs[0] += in;
+    w.ctlUs[1] += pre;
+    w.ctlUs[2] += pid;
+    w.ctlUs[3] += out;
+    ++w.profiles;
+    portEXIT_CRITICAL(&mux);
+}
+
+void tx(unsigned room, unsigned len, bool named, bool heartbeat) {
+    portENTER_CRITICAL(&mux);
+    windows[active].recordTx(room, len, named, heartbeat);
+    portEXIT_CRITICAL(&mux);
+}
+
+void pico(PicoEvent event) {
+    portENTER_CRITICAL(&mux);
+    ++windows[active].picoCount[event];
+    portEXIT_CRITICAL(&mux);
+}
+
+void referenceLockMiss() {
+    portENTER_CRITICAL(&mux);
+    ++windows[active].refCounts[0];
+    portEXIT_CRITICAL(&mux);
+}
+
+void reference(inertial::ReferenceCheck check, uint32_t stamp) {
+    static uint32_t previous = 0;
+    const uint32_t gap = previous ? stamp-previous : 0;
+    if (check.result == inertial::ReferenceCheck::Accepted) previous = stamp;
+    portENTER_CRITICAL(&mux);
+    windows[active].recordRef(check, gap);
+    portEXIT_CRITICAL(&mux);
+}
+
 void mark(Step step) {
     const uint32_t now = millis();
     portENTER_CRITICAL(&mux);

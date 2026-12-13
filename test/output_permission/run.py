@@ -21,7 +21,9 @@ with tempfile.TemporaryDirectory(prefix="hengla-output-permission-") as director
             "-DTHRUSTER_BACKEND=" + backend, "-I" + str(HERE / "shim"),
             "-I" + str(root / "include"), "-I" + str(root / "src"),
             "-I" + str(root / "shared"), "-I" + str(root / "lib/mavlink"),
-            str(HERE / "output_task.cpp"), "-o", str(binary)], check=True)
+            str(HERE / "output_task.cpp"), str(root / "src/control/mixer.cpp"),
+            str(root / "src/control/allocator.cpp"), str(root / "src/control/thrust_trim.cpp"),
+            "-o", str(binary)], check=True)
         for scenario in scenarios:
             subprocess.run([str(binary), scenario], check=True)
         if backend == "THRUSTER_RMT":
@@ -29,4 +31,7 @@ with tempfile.TemporaryDirectory(prefix="hengla-output-permission-") as director
         if backend == "THRUSTER_PICO":
             for scenario in scenarios:
                 subprocess.run([str(binary), scenario, "rpm"], check=True)
-print("37 real-output-task schedules passed; all timings are simulated, no hardware operated")
+            for scenario in ("torpedo7", "stats_only", "id_late", "id_missing", "id_reset"):
+                subprocess.run([str(binary), scenario], check=True)
+                subprocess.run([str(binary), scenario, "rpm"], check=True)
+print("47 real-output-task schedules passed. All timings simulated. No hardware operated.")

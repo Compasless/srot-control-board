@@ -58,6 +58,7 @@ jobs:
         if: matrix.environment == 'esp32-mongla7-fused-distance'
         run: |
           set -o pipefail
+          python3 test/output_permission/run.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/output-permission.log"
           bash tools/run_native_tests.sh 2>&1 | tee "$RUNNER_TEMP/command-evidence/native-regressions.log"
       - name: Install the explicit build tool version
         run: |

@@ -4,6 +4,7 @@
 #include <set>
 #include <string>
 #include "drivers/nav_timing.h"
+#include "comms/named_batch.h"
 #include "Arduino.h"
 #include "config.h"
 
@@ -49,6 +50,40 @@ int main() {
     w.tick(Control, false);
     assert(w.loops[Sensor].count == 1 && w.loops[Control].count == 2);
     assert(w.loops[Control].overrun == 1 && !w.loops[Sensor].overrun);
+    assert(std::isnan(w.refP99()));
+    inertial::ReferenceCheck ref;
+    ref.result = inertial::ReferenceCheck::Accepted;
+    ref.ageUs = 7800;
+    for (unsigned i=0; i<99; ++i) w.recordRef(ref,10000);
+    ref.ageUs = 34000;
+    w.recordRef(ref,55000);
+    ref.result = inertial::ReferenceCheck::Old;
+    ref.ageUs = 51000;
+    w.recordRef(ref,72000);
+    assert(w.refMaxUs == 34000 && w.refP99() == 8000 && w.refGapUs == 55000);
+    assert(w.refCounts[inertial::ReferenceCheck::Old] == 1);
+    w.recordTx(100, 30, true, false);
+    w.recordTx(70, 40, false, false);
+    w.recordTx(18, 21, false, true);
+    w.recordTx(17, 30, true, false);
+    assert(w.txLow == 17 && w.txNamed == 30 && w.txOther == 40);
+    assert(w.txDrops == 2 && w.txHbDrops == 1);
+    mav_stream::NamedBatch batch{};
+    batch.begin(UINT32_MAX-19);
+    for (int i=0; i<10; ++i) batch.add("ICM_N", i);
+    int room = 541, delivered = 0;
+    auto drain = [&](uint32_t now) {
+        batch.drain(now, [&] { return room; }, [&](uint32_t stamp, const char* name, float v) {
+            assert(stamp == UINT32_MAX-19 && !strcmp(name,"ICM_N") && v == delivered);
+            ++delivered;
+            room -= 30;
+        });
+    };
+    drain(0); assert(!delivered);
+    room = 1024; drain(10); assert(delivered == 4);
+    room = 542; drain(20); assert(delivered == 5 && room == 512);
+    room = 1024; drain(380); assert(delivered == 5);
+    batch.begin(390); drain(400); assert(delivered == 5);
     std::set<std::string> keys;
     for (unsigned i=0; i<Window::fieldCount; ++i) {
         char name[11]{};
@@ -57,8 +92,11 @@ int main() {
         if (!strcmp(name,"BNO_MAXUS")) assert(value == 837422);
         if (!strcmp(name,"ICM_MAXUS")) assert(std::isnan(value));
         if (!strcmp(name,"CTL_OVR")) assert(value == 1);
+        if (!strcmp(name,"TX_LOW")) assert(value == 17);
+        if (!strcmp(name,"TX_HB_DRP")) assert(value == 1);
     }
     assert(keys.count("BNO_P99US") && keys.count("BAR_CLR") && keys.count("ICM_MAXUS"));
+    assert(keys.count("PIC_ID_OK") && keys.count("PIC_ID_CRC") && keys.count("PIC_TLM_N"));
     assert(keys.count("SNS_N") && keys.count("CTL_OVR") && keys.count("DSH_OVR"));
     snapshot = w;
     sendNavTiming(5000, 0);
@@ -71,7 +109,7 @@ int main() {
         sendNavTiming(5020 + i*10, 500);
         assert(sent == i + 1);
     }
-    sendNavTiming(5500, 500);
+    sendNavTiming(5600, 500);
     assert(sent == Window::fieldCount);
     sendNavTiming(10010, 500);
     sendNavTiming(12510, 500);

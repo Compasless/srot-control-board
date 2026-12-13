@@ -754,6 +754,45 @@ and 7 sleep. A long phase with zero completions and a running ICM narrows
 the investigation. It cannot distinguish a preempted task from a blocked
 one by itself. No diagnostic changes the validity of an input or command.
 
+`CTL_IN_US`, `CTL_PRE_US`, `CTL_PID_US` and `CTL_OUT_US` are average
+wall times per control pass in microseconds for input snapshots, preparation
+and safety checks, computeDemands (including movement and controllers), and
+remaining work including mixing and publication. They include preemption
+and wait time. They do not measure exclusive CPU cycles.
+
+For nonblocking MAVLink TX attempts, `TX_LOW` is the minimum estimated
+remaining UART queue space in bytes at admission. `TX_NAM_B` and `TX_OTH_B`
+count admitted named-value and other bytes. `TX_DROP` counts rejected frames,
+including `TX_HB_DRP` heartbeats. Reliable command replies use a separate path.
+ICM builds pace bulk named diagnostics at up to four frames per 10 ms pass
+with a 512-byte reserve. Values retain their snapshot time and expire after
+400 ms or on replacement. KILL, KILL_FAULT, ICM_CTRL, ICM_REF and FRAME_ACT
+remain immediate.
+
+After bias seeding, each new aligned BNO reference is classified once.
+`REF_OLD` counts ages above 35 ms, `REF_HIST` missing alignment history,
+`REF_GRAV` force or gravity disagreement, `REF_RATE` excessive transverse
+rate, `REF_ERR` excessive tilt error and `REF_OK` accepted corrections.
+`REF_LOCK` counts failed one-tick publication takes. `REF_P99US` (1 ms bin
+upper edge) and `REF_MAXUS` measure receipt-to-ICM-edge age of accepted
+corrections. `REF_GAPUS` is the longest completed interval between accepted
+corrections. It crosses window boundaries and cannot measure an ongoing gap.
+
+UART2 diagnostics in the same window count accepted identities (`PIC_ID_OK`),
+rejected identity contents or timing (`PIC_ID_BAD`), identity CRC failures
+(`PIC_ID_CRC`), accepted primary telemetry (`PIC_TLM_N`) and telemetry
+and RPM CRC failures (`PIC_TL_CRC`, `PIC_RP_CRC`). `PIC_RESCAN` counts
+failed candidates rescanned and `PIC_RX_OVF` counts UART FIFO or ring
+buffer overflow events. A missing frame or
+unrecognized header need not increase any CRC counter.
+
+A missing PIC_SCHEMA during an already qualified run indicates missing
+build reports. It does not alone establish a telemetry outage. The ESP32
+requests a 5 Hz identity retry via optional command flag 0x20 until a fresh
+report arrives. Earlier protocol 3 Picos ignore this bit and repeat at 1 Hz.
+Pre-arm still checks the actual receipt timestamp. Reboot or loss of primary
+telemetry invalidates the identity immediately on detection.
+
 ### ESC reply diagnostics
 
 For the current presence check, read `count[0..3]` in both

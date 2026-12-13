@@ -10,6 +10,7 @@
 #include "config.h"
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
+#include "flight_schedule.h"
 #endif
 #include "state_types.h"
 #include "control/output_permission.h"
@@ -72,6 +73,7 @@ void Task_DShot_RMT(void* pv) {
     ThrusterRecovery recovery;
     uint32_t recovery_ack = 0;
     bool pico_starting = true;
+    bool run_qualified = false;
 #endif
 
     for (;;) {
@@ -163,11 +165,21 @@ void Task_DShot_RMT(void* pv) {
         }
         tl_identity_t identity{};
         uint32_t identity_stamp = 0;
-        const bool qualified_link = thruster_link::linkOk() &&
-            thruster_link::buildIdentity(identity, identity_stamp) &&
-            identity.protocol_rev == TL_PROTOCOL_REV;
+        const bool fresh_id = thruster_link::buildIdentity(identity, identity_stamp);
+        const bool qualified_link = (fresh_id && identity.protocol_rev == TL_PROTOCOL_REV) ||
+            (run_qualified && thruster_link::continuousIdentity());
+        run_qualified = armed && !kill_inhibit && qualified_link && !pico_reboot && !pico_starting;
+        const uint32_t beforeRecovery = recovery.sequence();
         const auto recovery_output = recovery.update(demand_armed && !kill_inhibit, armed, qualified_link,
             pico_reboot, recovery_ack, millis(), !pico_starting);
+        if (beforeRecovery != recovery.sequence()) {
+            const char* reason = pico_reboot ? "Pico recovery: reboot" :
+                !thruster_link::linkOk() ? "Pico recovery: telemetry expired" :
+                !identity_stamp ? "Pico recovery: identity unavailable" :
+                !qualified_link ? "Pico recovery: protocol mismatch" :
+                                  "Pico recovery: startup neutral";
+            mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL, reason);
+        }
         {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
             if (lk.ok()) {
@@ -232,9 +244,9 @@ void Task_DShot_RMT(void* pv) {
                 float r = nrm[i] * rpm_full;
                 tgt[i] = (int16_t)constrain(r, -32000.0f, 32000.0f);
             }
-            thruster_link::send(tgt, pico_armed, output_fault, true, beep, active_mask);
+            thruster_link::send(tgt, pico_armed, output_fault, true, beep, active_mask, !fresh_id);
         } else {
-            thruster_link::send(out, pico_armed, output_fault, false, beep, active_mask);
+            thruster_link::send(out, pico_armed, output_fault, false, beep, active_mask, !fresh_id);
         }
         // Announce a stalled thruster HERE rather than in mav_stream: this is the only
         // place the commanded value and the measured rpm are in scope on the same cycle,
@@ -356,7 +368,7 @@ void Task_DShot_RMT(void* pv) {
         }
 
 #ifdef SROT_ICM42605
-        nav_timing::tick(nav_timing::Dshot, xTaskGetTickCount()-last >= period);
+        nav_timing::tick(nav_timing::Dshot, flight_schedule::resync(last, period, xTaskGetTickCount()));
 #endif
         vTaskDelayUntil(&last, period);
     }

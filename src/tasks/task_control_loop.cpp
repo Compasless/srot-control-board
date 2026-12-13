@@ -8,6 +8,7 @@
 #include "config.h"
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
+#include "flight_schedule.h"
 #endif
 #include "state_types.h"
 #include "control/mixer.h"
@@ -441,7 +442,13 @@ void Task_ControlLoop(void* pv) {
     extern volatile bool g_mtune_active;   // tells the DShot task to send RAW during MOTOR_TUNE
 
     for (;;) {
+#ifdef SROT_ICM42605
+        const uint32_t profileStart = micros();
+#endif
         readInputs(in);
+#ifdef SROT_ICM42605
+        const uint32_t profileRead = micros();
+#endif
 #ifdef SROT_ICM_CONTROL
         // Take the latest coherent estimate after the slower state snapshots.
         const auto icm = icm_control_sample::take();
@@ -1349,6 +1356,10 @@ void Task_ControlLoop(void* pv) {
         uint8_t limitedAxes = 0;
 #endif
 #endif
+#ifdef SROT_ICM42605
+        const uint32_t profilePre = micros();
+        uint32_t profileDemand = 0;
+#endif
         if (kill_inhibit) {
             for (int i = 0; i < NUM_THRUSTERS; ++i) dshot[i] = DSHOT_DISARMED;
         } else if (test_active) {
@@ -1457,7 +1468,13 @@ void Task_ControlLoop(void* pv) {
                     }
                 }
             } else {
+#ifdef SROT_ICM42605
+                const uint32_t demandStart = micros();
+#endif
                 computeDemands(in, dt, roll, pitch, yaw, thr, fwd, lat);
+#ifdef SROT_ICM42605
+                profileDemand = micros()-demandStart;
+#endif
                 // Learn CoB trim only when the pilot sticks are near centre.
                 // Never learn while the IMU is lost: the trim is learned from the rate
                 // integrators, which are being held at zero below.
@@ -1655,7 +1672,11 @@ void Task_ControlLoop(void* pv) {
         }
 
 #ifdef SROT_ICM42605
-        nav_timing::tick(nav_timing::Control, xTaskGetTickCount()-last >= period);
+        nav_timing::profile(profileRead-profileStart, profilePre-profileRead, profileDemand,
+                            micros()-profilePre-profileDemand);
+#endif
+#ifdef SROT_ICM42605
+        nav_timing::tick(nav_timing::Control, flight_schedule::resync(last, period, xTaskGetTickCount()));
 #endif
         vTaskDelayUntil(&last, period);
     }
