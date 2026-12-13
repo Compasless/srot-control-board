@@ -283,7 +283,10 @@ pressure conversion following a CRC-checked calibration load. Depth freshness
 and the controller's pressure derivative use the pressure conversion midpoint
 on the ESP32 clock. The standard
 profile retains OSR 256 at a wall-clock 20 Hz.
-The optional `esp32-bar30-osr8192` profile uses continuous OSR 8192 conversions.
+The ICM Torpedo 7 profile, its USB check and `esp32-bar30-osr8192` use
+continuous OSR 8192 conversions. On the Torpedo 7 bench, OSR 256 gave
+26–35 mbar spikes with the hull stationary, causing repeated pressure
+withdrawals. The jitter gate and freshness checks stay in effect.
 Scheduled SCALED_PRESSURE2 runs just after heartbeat. A rejected heartbeat,
 pressure or attitude write stays due for the next fresh snapshot. Small
 pressure slips preserve phase. A slip of half an interval or more restarts
