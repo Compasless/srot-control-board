@@ -216,10 +216,14 @@ for name, modules in cases.items():
             (Path(d)/'pico_config_accept.inc').write_text(source[start:source.index('// Map our protocol',start)])
             start=source.index('    if (s_config_pending) {')
             (Path(d)/'pico_config_apply.inc').write_text(source[start:source.index('    mutex_exit(&s_mtx);',start)])
+        if name in ('rpm_freshness', 'pico_usb'):
+            source=(root/'src/pico/main.cpp').read_text()
+            start=source.index('static uint16_t s_tc_erpm')
+            (Path(d)/'pico_counters.inc').write_text(source[start:source.index('// ESC beacon beep',start)])
         if name=='rpm_freshness':
             source=(root/'src/drivers/thruster_link.cpp').read_text()
             start=source.index('bool poll(')
-            invalidate=source[source.index('static void invalidateRpmEvidence('):source.index('void begin()')]
+            invalidate=source[source.index('static tl_esc_stats_t s_esc_stats'):source.index('void begin()')]
             (Path(d)/'rpm_poll.inc').write_text(invalidate+source[start:source.index('// "SILENT"',start)])
             start=source.index('void resyncRx(')
             (Path(d)/'rpm_resync.inc').write_text(source[start:source.index('uint32_t flapCount()',start)])
@@ -464,6 +468,11 @@ for name, modules in cases.items():
             start=source.index('static uint8_t s_esc_ever_seen = 0;')
             end=source.index('// Per-thruster RPM.', start)
             (Path(d)/'esc_diagnostics.inc').write_text(source[start:end])
+            start=source.index('static void sendNamed(')
+            pack=source[start:source.index('static void sendPilotSource(',start)]
+            start=source.index('static void sendEscReplyRate(')
+            (Path(d)/'esc_reply_rates.inc').write_text(pack+source[start:source.index('void update(',start)])
+            assert 'sendEscReplyRate(s, iv_nvf);' in source[source.index('void update(',start):]
         if name=='pico_stall':
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static const int16_t  RPM_FAULT_RPM')

@@ -40,6 +40,7 @@ static void mutex_enter_blocking(int* depth) { assert((*depth)++==0); }
 static void mutex_exit(int* depth) { assert(--(*depth)==0); }
 static uint64_t time_us_64() { return (uint64_t)host_millis*1000; }
 static constexpr uint32_t RPM_FEEDBACK_TIMEOUT_US=50000;
+#include "pico_counters.inc"
 #include "pico_shared.inc"
 static struct {
     int room = 1; // SerialUART exposes writability as 0/1.
@@ -77,6 +78,91 @@ static uint8_t learning_mask(uint32_t nowt) {
     int16_t rpm_now[NUM_THRUSTERS]{};
 #include "rpm_learning_mask.inc"
     return present;
+}
+
+static void checkEscReplies() {
+    using namespace pico_sender;
+    host_millis = 10000;
+    Serial1.bytes.clear();
+    for (int i=0; i<8; ++i) s_tc_erpm[i] = 65500;
+    captureEscStats(9000, false);
+    captureEscStats(9010, true);
+    captureEscStats(10009, true);
+    assert(!s_sh.esc_stats.window_ms);
+    for (int i=0; i<8; ++i) {
+        s_tc_erpm[i] += i*100;
+        s_tc_edt[i] += i*10;
+        s_tc_crc[i] += i;
+        s_tc_none[i] += 2000-i*111;
+    }
+    captureEscStats(10010, true);
+    auto pending = s_sh.esc_stats;
+    assert(pending.window_ms==1000 && pending.counts[0].none==2000);
+    assert(pending.counts[7].erpm==700 && pending.counts[7].edt==70);
+    assert(pending.counts[7].crc_error==7 && pending.counts[7].none==1223);
+    Serial1.room=0;
+    sendEscStats(10010, pending);
+    assert(Serial1.bytes.empty() && pending.window_ms);
+    Serial1.room=1;
+    sendEscStats(10011, pending);
+    assert(!pending.window_ms && Serial1.bytes.size()==sizeof(tl_esc_stats_t));
+    pending=s_sh.esc_stats;
+    sendEscStats(10010+TL_ESC_SEND_MS, pending);
+    assert(!pending.window_ms && Serial1.bytes.size()==sizeof(tl_esc_stats_t));
+    captureEscStats(10012, false);
+    captureEscStats(15000, true);
+    assert(!s_sh.esc_stats.window_ms);
+
+    tl_tlm_t tlm{};
+    tlm.uptime_ms=10011;
+    int16_t rpm[8]{};
+    uint8_t status[8]{}, fault=0;
+    auto poll=[&]() { return thruster_link::poll(rpm,status,fault); };
+    receive(tlm);
+    assert(poll());
+    for (auto byte : Serial1.bytes) {
+        thruster_link::s_uart.bytes.push_back(byte);
+        assert(!poll());
+    }
+    publish(false,rpm,status,fault);
+    const auto& thr=g_state.thrusters;
+    const auto accepted=thr.esc_stats_stamp_ms;
+    assert(accepted==10000 && thr.esc_stats.counts[0].none==2000);
+    assert(thr.esc_stats.counts[1].erpm==100 && thr.esc_stats.counts[1].crc_error==1);
+    const auto original=thr.esc_stats;
+    auto push=[&](tl_esc_stats_t packet, bool corrupt=false) {
+        packet.crc=tl_esc_stats_crc(&packet) ^ (corrupt ? 1 : 0);
+        const auto* bytes=reinterpret_cast<const uint8_t*>(&packet);
+        for (size_t i=0;i<sizeof(packet);++i) thruster_link::s_uart.bytes.push_back(bytes[i]);
+        assert(!poll());
+        publish(false,rpm,status,fault);
+    };
+    host_millis+=20;
+    push(original); // replay
+    assert(thr.esc_stats_stamp_ms==accepted);
+    auto bad=original;
+    bad.uptime_ms++;
+    push(bad,true);
+    ++bad.schema;
+    push(bad);
+    bad=original; ++bad.uptime_ms; ++bad.counts[1].edt;
+    push(bad);
+    bad=original; ++bad.uptime_ms; bad.window_ms=0;
+    push(bad);
+    bad=original; bad.uptime_ms+=200;
+    push(bad);
+    assert(thr.esc_stats_stamp_ms==accepted);
+    assert(thruster_link::s_last_tlm_ms==accepted); // diagnostics cannot keep the link alive
+    host_millis=accepted+PICO_LINK_TIMEOUT_MS;
+    push(original);
+    assert(!thr.esc_stats_stamp_ms && !thruster_link::linkOk());
+    receive(tlm); assert(poll());
+    push(original);
+    assert(thr.esc_stats_stamp_ms==host_millis);
+    tlm.uptime_ms=5; receive(tlm); assert(poll());
+    publish(true,rpm,status,fault);
+    assert(!thr.esc_stats_stamp_ms && !thr.esc_present);
+    puts("ESC replies: eight pins, rollover, silence, UART pressure, CRC, replay, link loss and reboot PASS");
 }
 
 int main() {
@@ -305,5 +391,6 @@ int main() {
     thruster_link::s_uart.refill = false;
     thruster_link::resyncRx();
     assert(thruster_link::s_uart.bytes.empty());
+    checkEscReplies();
     puts("RPM freshness: burst updates, held data, direction gates, CRC refusal, early reboot and uptime rollover PASS");
 }

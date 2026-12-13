@@ -95,13 +95,25 @@ static const uint32_t RPM_FEEDBACK_TIMEOUT_US = 50000; // same age budget as MOT
 static uint32_t s_nospin_ms[TL_NUM_THRUSTERS] = {0};  // start of a suspected no-spin
 static uint32_t s_last_tlm_ms[TL_NUM_THRUSTERS] = {0}; // last valid telemetry -> "present"
 static int      s_prev_dir[TL_NUM_THRUSTERS] = {1};   // direction of the frame we last SENT
-// Telemetry-type tallies since the last debug print — makes a bench failure self-diagnosing:
+// Free-running tallies. USB backpressure must not stretch the UART observation window.
 // none counting up = nothing coming back (wiring/power/mode); crc = signal integrity;
 // edt but no erpm = ESC answering with Extended DShot Telemetry only.
 static uint16_t s_tc_erpm[TL_NUM_THRUSTERS] = {0};
 static uint16_t s_tc_edt[TL_NUM_THRUSTERS]  = {0};
 static uint16_t s_tc_crc[TL_NUM_THRUSTERS]  = {0};
 static uint16_t s_tc_none[TL_NUM_THRUSTERS] = {0};
+
+// Each reader keeps its own baseline. Unsigned differences tolerate rollover
+// even at 2 kHz (the one-second UART window is well below 65536 polls).
+static tl_esc_counts_t escDelta(int i, tl_esc_counts_t& last) {
+    const tl_esc_counts_t current{s_tc_erpm[i], s_tc_edt[i], s_tc_crc[i], s_tc_none[i]};
+    const tl_esc_counts_t delta{uint16_t(current.erpm - last.erpm),
+                                uint16_t(current.edt - last.edt),
+                                uint16_t(current.crc_error - last.crc_error),
+                                uint16_t(current.none - last.none)};
+    last = current;
+    return delta;
+}
 
 // ESC beacon beep (Pixhawk-style chirp). DShot command 1..5 = BLHeli beacon tones;
 // sendRaw11Bit() sets the telemetry bit as commands require. Only while disarmed.
@@ -123,8 +135,31 @@ struct Shared {
     int16_t rpm[TL_NUM_THRUSTERS];      // signed mechanical RPM back to ESP32
     uint8_t status[TL_NUM_THRUSTERS];
     uint8_t fault_mask;
+    tl_esc_stats_t esc_stats;           // window_ms is zero until a full window is ready
 };
 static Shared s_sh = {};
+
+// Core 0, inside the existing publication lock. Discard partial windows on
+// mode or link changes. Core 1 handles framing and writes outside the lock.
+static void captureEscStats(uint32_t now, bool enabled) {
+    static tl_esc_counts_t previous[TL_NUM_THRUSTERS]{};
+    static uint32_t start_ms = 0;
+    static bool started = false;
+    if (!enabled) {
+        started = false;
+        s_sh.esc_stats.window_ms = 0;
+        return;
+    }
+    const uint32_t elapsed = now - start_ms;
+    if (started && elapsed < TL_ESC_WINDOW_MS) return;
+    for (int i = 0; i < TL_NUM_THRUSTERS; ++i)
+        s_sh.esc_stats.counts[i] = escDelta(i, previous[i]);
+    s_sh.esc_stats.window_ms = started && elapsed <= TL_ESC_MAX_WINDOW_MS ? elapsed : 0;
+    s_sh.esc_stats.uptime_ms = now;
+    start_ms = now;
+    started = true;
+}
+
 static tl_cfg_t s_pending_cfg{};
 static bool s_config_pending = false;
 static volatile uint32_t s_config_rejected = 0;
@@ -509,6 +544,7 @@ void loop() {
         s_sh.direction[i] = s_rpm_known[i] ? s_rpm_sign[i] : 0;
     }
     s_sh.fault_mask = fault;
+    captureEscStats(now, s_bidir && link_ok && (flags & TL_FLAG_ESC_STATS));
     mutex_exit(&s_mtx);
 
     // --- USB debug (~2 Hz): open the Pico's USB serial @115200. Reading it:
@@ -520,6 +556,7 @@ void loop() {
     //     n=<n> only     -> nothing coming back at all: wiring / common ground / ESC power.
     //     pres=1 rpm=0 with no motor attached is the correct healthy bench result. ---
     static uint32_t dbg_ms = 0;
+    static tl_esc_counts_t debug_previous[TL_NUM_THRUSTERS]{};
     static char dbg_line[1024];
     static size_t dbg_size = 0, dbg_sent = 0;
     if (now - dbg_ms >= 500 && dbg_sent == dbg_size) {
@@ -533,16 +570,16 @@ void loop() {
             // mode); out = the DShot value actually clocked out (-1 = beacon chirp).
             // A steady healthy `out` while the motor only judders means the firmware is
             // doing its job and the fault is in the ESC settings or motor wiring.
+            const auto delta = escDelta(i, debug_previous[i]);
             const int length = snprintf(dbg_line + dbg_size, sizeof(dbg_line) - dbg_size,
                 "M%d[cmd=%d out=%d rpm=%d pres=%d e=%u d=%u c=%u n=%u] ",
                 i + 1, cmd[i], rv[i], rpm[i], (status[i] & TL_ST_PRESENT) ? 1 : 0,
-                s_tc_erpm[i], s_tc_edt[i], s_tc_crc[i], s_tc_none[i]);
+                delta.erpm, delta.edt, delta.crc_error, delta.none);
             if (length < 0 || static_cast<size_t>(length) >= sizeof(dbg_line) - dbg_size) {
                 dbg_size = 0;
                 break;
             }
             dbg_size += length;
-            s_tc_erpm[i] = s_tc_edt[i] = s_tc_crc[i] = s_tc_none[i] = 0;
         }
         if (dbg_size && dbg_size < sizeof(dbg_line)) dbg_line[dbg_size++] = '\n';
     }
@@ -648,6 +685,23 @@ static void sendRpmEvidence(uint32_t now) {
         last_evidence_ms = now;
 }
 
+// Lowest priority on the link. At 1 Mbaud a frame takes 750 us. Skip
+// expired observations and wait for space after the regular telemetry.
+static void sendEscStats(uint32_t now, tl_esc_stats_t& pending) {
+    if (!pending.window_ms) return;
+    if (now - pending.uptime_ms >= TL_ESC_SEND_MS) {
+        pending.window_ms = 0;
+        return;
+    }
+    if (Serial1.availableForWrite() <= 0) return;
+    pending.magic0 = TL_MAGIC_TLM_0;
+    pending.magic1 = TL_MAGIC_ESC_1;
+    pending.schema = TL_ESC_SCHEMA;
+    pending.crc = tl_esc_stats_crc(&pending);
+    if (Serial1.write((const uint8_t*)&pending, sizeof(pending)) == sizeof(pending))
+        pending.window_ms = 0;
+}
+
 void loop1() {
     static const uint16_t BUFCAP = sizeof(tl_cmd_t) > sizeof(tl_cfg_t) ? sizeof(tl_cmd_t)
                                                                        : sizeof(tl_cfg_t);
@@ -656,6 +710,7 @@ void loop1() {
     static uint16_t expect = 0;      // frame length once the type is known
     static bool     is_cfg = false;  // cmd (0x55) vs cfg (0x57) frame
     static uint32_t last_tlm_ms = 0;
+    static tl_esc_stats_t pending_stats{};
 
     updateStatusLed();
 
@@ -704,6 +759,11 @@ void loop1() {
         memcpy(t.rpm, s_sh.rpm, sizeof(t.rpm));
         memcpy(t.status, s_sh.status, sizeof(t.status));
         t.fault_mask = s_sh.fault_mask;
+        if (s_sh.esc_stats.window_ms) {
+            pending_stats = s_sh.esc_stats;
+            s_sh.esc_stats.window_ms = 0;
+        }
+        if (!(s_sh.flags & TL_FLAG_ESC_STATS)) pending_stats.window_ms = 0;
         mutex_exit(&s_mtx);
         t.uptime_ms  = now;                            // Pico uptime (reset detector)
         t.crc = tl_tlm_crc(&t);
@@ -711,4 +771,5 @@ void loop1() {
     }
     sendBuildIdentity(now);
     sendRpmEvidence(now);
+    if (pending_stats.window_ms) sendEscStats(millis(), pending_stats);
 }

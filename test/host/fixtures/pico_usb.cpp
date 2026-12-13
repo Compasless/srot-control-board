@@ -18,8 +18,7 @@ struct UsbBoundary {
 } pico_usb;
 
 #define Serial pico_usb
-static uint16_t s_tc_erpm[TL_NUM_THRUSTERS], s_tc_edt[TL_NUM_THRUSTERS],
-                s_tc_crc[TL_NUM_THRUSTERS], s_tc_none[TL_NUM_THRUSTERS];
+#include "pico_counters.inc"
 static uint32_t s_config_rejected = UINT32_MAX;
 static void tick(uint32_t now) {
     bool link_ok = true, armed = false, s_bidir = true, rpm_mode = false;
@@ -37,6 +36,9 @@ int main() {
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i)
         s_tc_erpm[i] = s_tc_edt[i] = s_tc_crc[i] = s_tc_none[i] = 65535;
     tick(500);
+    // USB must not consume the counters exported independently over UART.
+    assert(s_tc_erpm[0] == 65535 && s_tc_edt[1] == 65535);
+    assert(s_tc_crc[2] == 65535 && s_tc_none[3] == 65535);
     for (int i = 0; i < 2000; ++i) tick(501 + i);
     assert(pico_usb.calls == 0 && pico_usb.bytes.empty());
 
