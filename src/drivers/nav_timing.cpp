@@ -1,0 +1,56 @@
+#ifdef SROT_ICM42605
+#include "drivers/nav_timing.h"
+#include "config.h"
+#include <Arduino.h>
+#include <esp_err.h>
+
+namespace nav_timing {
+static_assert(I2C_ADDR_BAR30 == 0x76 && (I2C_ADDR_BNO085 == 0x4a || I2C_ADDR_BNO085 == 0x4b),
+              "Recheck I2C0 timing address map");
+static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+static Window windows[2]{};
+static unsigned active = 0;
+static Step stage = Startup;
+static uint32_t stage_ms = 0;
+
+// Called by the pinned master driver in task context after releasing its bus.
+extern "C" void srot_nav_complete(uint8_t address, uint32_t elapsed, int error, unsigned clears) {
+    const Device d = device(address);
+    const Result result = error == ESP_ERR_NOT_FINISHED ? Deferred :
+                          error == ESP_ERR_TIMEOUT ? TimedOut : error == ESP_FAIL ? Nack : Ok;
+    portENTER_CRITICAL(&mux);
+    windows[active].add(d, elapsed, result, clears);
+    portEXIT_CRITICAL(&mux);
+}
+
+void tick(Task task, bool overrun) {
+    portENTER_CRITICAL(&mux);
+    windows[active].tick(task, overrun);
+    portEXIT_CRITICAL(&mux);
+}
+
+void mark(Step step) {
+    const uint32_t now = millis();
+    portENTER_CRITICAL(&mux);
+    stage = step;
+    stage_ms = now;
+    portEXIT_CRITICAL(&mux);
+}
+
+const Window& closeWindow(uint32_t now) {
+    // Only Core 0 changes the index. No clearing, bin scans or formatting
+    // while Core 1 is blocked.
+    static uint32_t last = 0;
+    windows[active ^ 1] = {};
+    portENTER_CRITICAL(&mux);
+    auto& closed = windows[active];
+    active ^= 1;
+    closed.step = stage;
+    closed.step_ms = (int32_t)(now-stage_ms) > 0 ? now-stage_ms : 0;
+    portEXIT_CRITICAL(&mux);
+    closed.duration_ms = now-last;
+    last = now;
+    return closed;
+}
+} // namespace nav_timing
+#endif

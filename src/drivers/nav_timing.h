@@ -1,0 +1,98 @@
+#pragma once
+
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+
+namespace nav_timing {
+
+enum Device : uint8_t { Bno, Icm, Baro, Unknown };
+enum Result : uint8_t { Ok, Deferred, TimedOut, Nack };
+enum Task : uint8_t { Sensor, Control, Dshot };
+enum Step : uint8_t { Startup, Snapshot, Imu, Pressure, Analog, Calibration, Publish, Sleep };
+
+inline Device device(uint8_t address) {
+    switch (address) {
+    case 0x4a: case 0x4b: return Bno;
+    case 0x68: return Icm;
+    case 0x76: return Baro;
+    default: return Unknown;
+    }
+}
+
+struct Bus {
+    uint32_t count, worst, nack, timeout, deferred, clears;
+    // 250 us bins to 10 ms. Use the measured maximum for the overflow bin.
+    uint32_t bins[41];
+    float p99() const {
+        if (!count) return NAN;
+        uint32_t rank = count - count / 100;
+        for (unsigned i=0; i<40; ++i) {
+            if (rank <= bins[i]) return (i + 1) * 250;
+            rank -= bins[i];
+        }
+        return worst;
+    }
+};
+
+struct Window {
+    Bus bus[3];
+    struct { uint32_t count, overrun; } loops[3];
+    uint32_t duration_ms, step_ms;
+    Step step;
+
+    void add(Device d, uint32_t us, Result result, unsigned recoveries) {
+        if (d == Unknown) return;
+        auto& b = bus[d];
+        b.clears += recoveries;
+        if (result == Deferred) {
+            ++b.deferred;
+            return; // IDF declined admission before touching the device
+        }
+        ++b.count;
+        if (us > b.worst) b.worst = us;
+        ++b.bins[us > 10000 ? 40 : (us ? us - 1 : 0) / 250];
+        if (result == Nack) ++b.nack;
+        if (result == TimedOut) ++b.timeout;
+    }
+
+    void tick(Task task, bool overrun) {
+        ++loops[task].count;
+        if (overrun) ++loops[task].overrun;
+    }
+
+    static constexpr unsigned fieldCount = 3*7 + 3*2 + 3;
+    // Executed only by the MAVLink task, on the closed interval.
+    float field(unsigned i, char (&name)[11]) const {
+        static const char* const devices[] = {"BNO", "ICM", "BAR"};
+        static const char* const fields[] = {"TXN", "MAXUS", "P99US", "NACK", "TO", "DEF", "CLR"};
+        static const char* const tasks[] = {"SNS", "CTL", "DSH"};
+        if (i < 21) {
+            const auto& b = bus[i/7];
+            snprintf(name, sizeof(name), "%s_%s", devices[i/7], fields[i%7]);
+            switch (i%7) {
+            case 0: return b.count;
+            case 1: return b.count ? (float)b.worst : NAN;
+            case 2: return b.p99();
+            case 3: return b.nack;
+            case 4: return b.timeout;
+            case 5: return b.deferred;
+            default: return b.clears;
+            }
+        }
+        if (i < 27) {
+            const unsigned task = (i-21)/2;
+            snprintf(name, sizeof(name), "%s_%s", tasks[task], (i-21)%2 ? "OVR" : "N");
+            return (i-21)%2 ? loops[task].overrun : loops[task].count;
+        }
+        const char* label = i==27 ? "NAV_WIN" : i==28 ? "SNS_STEP" : "SNS_MS";
+        snprintf(name, sizeof(name), "%s", label);
+        return i==27 ? duration_ms : i==28 ? (uint32_t)step : step_ms;
+    }
+};
+
+void tick(Task task, bool overrun);
+void mark(Step step);
+const Window& closeWindow(uint32_t now);
+
+} // namespace nav_timing

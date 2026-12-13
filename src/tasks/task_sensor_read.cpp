@@ -19,6 +19,7 @@
 #include "drivers/analog_mon.h"
 #ifdef SROT_ICM42605
 #include <Wire.h>
+#include "drivers/nav_timing.h"
 #endif
 
 extern volatile uint32_t g_stack_hw[6];   // [1] = this task's stack high-water
@@ -52,6 +53,9 @@ void Task_SensorRead(void* pv) {
     uint8_t anlg_cnt = 0;
 
     for (;;) {
+#ifdef SROT_ICM42605
+        nav_timing::mark(nav_timing::Snapshot);
+#endif
         // --- Snapshot the calibration inputs we need (short lock) ---
         float baro_zero = 1013.25f;
         Vec3f gyro_off;
@@ -68,6 +72,7 @@ void Task_SensorRead(void* pv) {
 
         // --- BNO every cycle ---
 #ifdef SROT_ICM42605
+        nav_timing::mark(nav_timing::Imu);
         const uint32_t bnoStart = micros();
 #endif
         bool imu_new = bno085::poll(imu);
@@ -75,6 +80,7 @@ void Task_SensorRead(void* pv) {
         const uint32_t baroStart = micros();
         const uint32_t bnoDuration = baroStart-bnoStart;
         if (bnoDuration > bnoMaxUs) bnoMaxUs = bnoDuration;
+        nav_timing::mark(nav_timing::Pressure);
 #endif
 
         // --- Bar30, one conversion step per tick; it backs off by itself on failure ---
@@ -135,11 +141,17 @@ void Task_SensorRead(void* pv) {
         // --- Battery / discrete decimated ---
         if (++anlg_cnt >= ANLG_DIV) {
             anlg_cnt = 0;
+#ifdef SROT_ICM42605
+            nav_timing::mark(nav_timing::Analog);
+#endif
             analog_mon::read(an, g_params.pm1_vmult, BATT_CURR_MULT,
                              g_params.leak_en > 0.5f);
         }
 
         // --- Apply calibration (sensor frame) ---
+#ifdef SROT_ICM42605
+        nav_timing::mark(nav_timing::Calibration);
+#endif
         float gx = imu.gyro_x - gyro_off.x;
         float gy = imu.gyro_y - gyro_off.y;
         float gz = imu.gyro_z - gyro_off.z;
@@ -256,6 +268,9 @@ void Task_SensorRead(void* pv) {
         // this loop. bno085::setMagReportEnabled() is left in place, unused, for that work.
 
         // --- Publish under mtx_sensors (short lock, skip cycle if contended) ---
+#ifdef SROT_ICM42605
+        nav_timing::mark(nav_timing::Publish);
+#endif
         // The extra braces MATTER: without them the StateLock lives to the end of the
         // for-body and the mutex is held across vTaskDelayUntil() below — i.e. this task
         // sleeps to its next deadline still owning mtx_sensors. That pushed the lock's
@@ -360,6 +375,8 @@ void Task_SensorRead(void* pv) {
 
 #ifdef SROT_ICM42605
         const TickType_t now = xTaskGetTickCount();
+        nav_timing::tick(nav_timing::Sensor, now-last >= period);
+        nav_timing::mark(nav_timing::Sleep);
         if (now-last >= period) last = now;
 #endif
         vTaskDelayUntil(&last, period);

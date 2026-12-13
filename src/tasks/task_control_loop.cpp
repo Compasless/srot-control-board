@@ -6,6 +6,9 @@
 
 #include "tasks.h"
 #include "config.h"
+#ifdef SROT_ICM42605
+#include "drivers/nav_timing.h"
+#endif
 #include "state_types.h"
 #include "control/mixer.h"
 #include "drivers/bar30.h"   // healthReason() — name WHY depth was refused
@@ -1651,6 +1654,9 @@ void Task_ControlLoop(void* pv) {
             }
         }
 
+#ifdef SROT_ICM42605
+        nav_timing::tick(nav_timing::Control, xTaskGetTickCount()-last >= period);
+#endif
         vTaskDelayUntil(&last, period);
     }
 }
