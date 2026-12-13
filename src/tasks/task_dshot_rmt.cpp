@@ -6,6 +6,7 @@
 //    THRUSTER_PICO — UART link to the Pico 2 co-processor; publishes RPM back.
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include "tasks.h"
 #include "config.h"
 #ifdef SROT_ICM42605
@@ -42,7 +43,7 @@ extern volatile uint32_t g_stack_hw[6];   // [5] = this task
 extern volatile bool g_thr_beep_req;      // set by Task_Buzzer; one-shot ESC beacon chirp
 volatile bool g_mtune_active = false;     // MOTOR_TUNE: force RAW throttle (control loop sets it)
 
-void Task_DShot_RMT(void* pv) {
+SROT_FLIGHT_IRAM void Task_DShot_RMT(void* pv) {
     const TickType_t period = pdMS_TO_TICKS(1000 / TASK_DSHOT_HZ);
     TickType_t last = xTaskGetTickCount();
 

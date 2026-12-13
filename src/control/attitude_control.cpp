@@ -2,6 +2,7 @@
 //  control/attitude_control — implementation
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include <math.h>
 #include "control/attitude_control.h"
 #include "control/pid.h"
@@ -42,7 +43,7 @@ bool trackingTarget(rotation::Vector& target) {
 }
 #endif
 
-void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
+SROT_FLIGHT_IRAM void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates,
                     const icm_control_sample::RateSample* earlier, unsigned count) {
     s_attitude = attitude;
@@ -73,7 +74,7 @@ static float accelerationRad(float degrees) {
     return DEG2RAD * (degrees >= ATC_ACC_MIN && degrees <= ATC_ACC_MAX ? degrees : DEF_ATC_ACC_MAX);
 }
 
-static rotation::Vector bodyAcceleration() {
+SROT_FLIGHT_IRAM static rotation::Vector bodyAcceleration() {
     return {accelerationRad(g_params.atc_acc_roll), accelerationRad(g_params.atc_acc_pitch),
             accelerationRad(g_params.atc_acc_yaw)};
 }
@@ -83,7 +84,7 @@ static float slewTime(rotation::Vector delta, rotation::Vector accel) {
     return fmaxf(fabsf(delta.x)/accel.x, fmaxf(fabsf(delta.y)/accel.y, fabsf(delta.z)/accel.z));
 }
 
-static float closingRate(float error, float gain, float rateLimit, float accel) {
+SROT_FLIGHT_IRAM static float closingRate(float error, float gain, float rateLimit, float accel) {
     const float distance = fabsf(error);
     const float gainSquared = gain*gain;
     const float linearRate = gain*error;
@@ -99,7 +100,7 @@ static float closingRate(float error, float gain, float rateLimit, float accel) 
 }
 #endif
 
-static inline float updateRate(PID& pid, unsigned axis, float target, float rate, float dt,
+SROT_FLIGHT_IRAM static inline float updateRate(PID& pid, unsigned axis, float target, float rate, float dt,
                                float ffGain, float modelTorque = 0.f) {
 #ifdef SROT_ICM_CONTROL
     if (s_rate_filter_valid) rate = s_filtered_rates[axis];
@@ -182,7 +183,7 @@ static float wrapPi(float a) {
     return a - (float)M_PI;
 }
 
-static void loadGains() {
+SROT_FLIGHT_IRAM static void loadGains() {
     s_rate_roll.setGains(g_params.rat_rll_p, g_params.rat_rll_i, g_params.rat_rll_d);
     s_rate_pitch.setGains(g_params.rat_pit_p, g_params.rat_pit_i, g_params.rat_pit_d);
     s_rate_yaw.setGains(g_params.rat_yaw_p, g_params.rat_yaw_i, g_params.rat_yaw_d);
@@ -204,7 +205,7 @@ static void loadGains() {
 }
 
 #ifdef SROT_ICM_CONTROL
-static void commandRates(rotation::Vector target, rotation::Vector feedback, rotation::Vector accel, float dt,
+SROT_FLIGHT_IRAM static void commandRates(rotation::Vector target, rotation::Vector feedback, rotation::Vector accel, float dt,
                          float& roll, float& pitch, float& yaw) {
     const auto delta = target-s_shaped_rate;
     const float duration = slewTime(delta, accel);
@@ -294,7 +295,7 @@ void reset() {
     s_yaw_capture_pending = true;
 }
 
-void holdYaw(float yaw_rad) {
+SROT_FLIGHT_IRAM void holdYaw(float yaw_rad) {
     if (!isfinite(yaw_rad)) return;      // a NaN target would poison the hold forever
     s_yaw_target = wrapPi(yaw_rad);
     s_yaw_capture_pending = false;       // an explicit target beats "capture on next cycle"
@@ -311,7 +312,7 @@ float headingRate(rotation::Vector bodyRates) {
     return bodyRates.dot(s_attitude.inverse().rotate({0,0,1}));
 }
 
-static void stabilizeQuaternion(float targetRoll, float targetPitch, float steeringRate,
+SROT_FLIGHT_IRAM static void stabilizeQuaternion(float targetRoll, float targetPitch, float steeringRate,
                                 float maximumYawRate, rotation::Vector gyro, float dt,
                                 float& roll, float& pitch, float& yaw) {
     const auto down = s_attitude.inverse().rotate({0,0,1});
@@ -352,7 +353,7 @@ static void stabilizeQuaternion(float targetRoll, float targetPitch, float steer
 }
 #endif
 
-void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
+SROT_FLIGHT_IRAM void stabilize(float stick_roll, float stick_pitch, float stick_yaw,
                float meas_roll, float meas_pitch, float meas_yaw,
                float gx, float gy, float gz, float dt,
                float& out_roll, float& out_pitch, float& out_yaw, float yaw_rate_target) {

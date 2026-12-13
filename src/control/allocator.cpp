@@ -25,6 +25,7 @@
 //  on it, and it is straight-line code.
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include "control/allocator.h"
 #include <math.h>
 #include <string.h>
@@ -259,7 +260,7 @@ void thrusterWrench(int j, float wrench[AX_COUNT]) {
         wrench[i] = (s_ready && j >= 0 && j < s_n) ? s_B[i][j] : 0.0f;
 }
 
-void achieved(const float out[ALLOC_MAX_THRUSTERS], float wrench[AX_COUNT]) {
+SROT_FLIGHT_IRAM void achieved(const float out[ALLOC_MAX_THRUSTERS], float wrench[AX_COUNT]) {
     for (int i = 0; i < AX_COUNT; ++i) {
         float s = 0.0f;
         if (s_ready) for (int j = 0; j < s_n; ++j) s += s_B[i][j] * out[j];
@@ -307,7 +308,7 @@ static float redistribute(float* u, int& limiting) {
     return s;
 }
 
-Result allocate(const float demand[AX_COUNT], int priority,
+SROT_FLIGHT_IRAM Result allocate(const float demand[AX_COUNT], int priority,
                 float out[ALLOC_MAX_THRUSTERS]) {
     Result r;
     r.ok = false;

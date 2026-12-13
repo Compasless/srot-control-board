@@ -4,6 +4,7 @@
 //  + thrust shaping. Snapshots shared state under short locks, computes on locals.
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include "tasks.h"
 #include "config.h"
 #ifdef SROT_ICM42605
@@ -138,7 +139,7 @@ struct LoopIn {
 #endif
 };
 
-static void readInputs(LoopIn& in) {
+SROT_FLIGHT_IRAM static void readInputs(LoopIn& in) {
     {
         StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 1);
         if (lk.ok()) {
@@ -293,7 +294,7 @@ static void readInputs(LoopIn& in) {
 // movement primitive and SURFACE zeroes them. Other modes use pilot input.
 // STUNT/PATTERN are handled by their own state machines in P6; until then they
 // fall through to STABILIZE behaviour.
-static void computeDemands(const LoopIn& in, float dt,
+SROT_FLIGHT_IRAM static void computeDemands(const LoopIn& in, float dt,
                            float& roll, float& pitch, float& yaw,
                            float& thr, float& fwd, float& lat) {
     roll = pitch = yaw = thr = fwd = lat = 0;
@@ -428,7 +429,7 @@ static bool usesSharedFlightRates(FlightMode mode) {
 }
 #endif
 
-void Task_ControlLoop(void* pv) {
+SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
     const TickType_t period = pdMS_TO_TICKS(1000 / CONTROL_LOOP_HZ);
     TickType_t last = xTaskGetTickCount();
 #ifdef SROT_ICM42605

@@ -2,6 +2,7 @@
 //  control/movement — implementation
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include "control/movement.h"
 #include "control/stunt.h"
 #ifdef SROT_ICM_CONTROL
@@ -268,7 +269,7 @@ void cancel(float cur_depth, bool depth_valid, MoveOutcome outcome) {
     s_yaw_lock_pending = false;
 }
 
-Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
+SROT_FLIGHT_IRAM Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
               float depth, const int16_t rpm[NUM_THRUSTERS], float dt, bool& running,
               bool attitude_valid, bool depth_valid, uint32_t depth_stamp_ms) {
     (void)rpm;   // RPM no longer integrated (distance estimate removed; timer-based only)

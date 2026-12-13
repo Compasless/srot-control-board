@@ -2,6 +2,7 @@
 //  control/mixer — implementation
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include "control/mixer.h"
 #include "control/thrust_curve.h"
 #include "comms/params.h"
@@ -128,7 +129,7 @@ static float packLimit() {
     return thrust_curve::reachable(g_params.mot_thst_expo, batteryScale());
 }
 
-void mix(float roll, float pitch, float yaw,
+SROT_FLIGHT_IRAM void mix(float roll, float pitch, float yaw,
          float throttle, float forward, float lateral,
          float out[NUM_THRUSTERS], Authority* delivered) {
     const float limit = packLimit();
@@ -223,7 +224,7 @@ void takeWorstAuthority(float& yaw, float& vertical) {
 // ~9 mV-quantised, and must not pass sag transients straight into the motor demand.
 static float s_v_norm = 0.0f;
 
-void setBatteryVoltage(float volts, float dt_s, bool hold) {
+SROT_FLIGHT_IRAM void setBatteryVoltage(float volts, float dt_s, bool hold) {
     float vmax = g_params.mot_bat_v_max;
     if (!isfinite(vmax) || !isfinite(g_params.mot_bat_v_min) || vmax < 1.0f) {
         s_v_norm = 0.0f;
@@ -248,7 +249,7 @@ float batteryScale() {
     return (s_v_norm > 0.05f) ? s_v_norm : 0.0f;   // 0 = no compensation
 }
 
-int16_t oneToDshot(float norm, int8_t dir) {
+SROT_FLIGHT_IRAM int16_t oneToDshot(float norm, int8_t dir) {
     // 3D/bidirectional DShot bands: 1049..2047 forward, 48..1047 reverse, 1048 = the
     // neutral gap = zero thrust while the ESC stays armed. (The reverse band already
     // assumes 3D-configured ESCs.)
@@ -277,7 +278,7 @@ int16_t oneToDshot(float norm, int8_t dir) {
     return dutyToDshot(n >= 0.0f ? shaped : -shaped);
 }
 
-int16_t dutyToDshot(float duty) {
+SROT_FLIGHT_IRAM int16_t dutyToDshot(float duty) {
     if (!isfinite(duty) || duty == 0.0f) return 1048;
     duty = constrain(duty, -1.0f, 1.0f);
     const float shaped = fabsf(duty);
@@ -314,7 +315,7 @@ void motorAngular(int m, float& roll, float& pitch, float& yaw) {
     roll = M[m][0]; pitch = M[m][1]; yaw = M[m][2];
 }
 
-void toDshot(const float norm[NUM_THRUSTERS], const int8_t dir[NUM_THRUSTERS],
+SROT_FLIGHT_IRAM void toDshot(const float norm[NUM_THRUSTERS], const int8_t dir[NUM_THRUSTERS],
              bool armed, int16_t dshot[NUM_THRUSTERS]) {
     for (int m = 0; m < NUM_THRUSTERS; ++m) {
         if (!armed || !(activeOutputMask() & (1u << m))) {
