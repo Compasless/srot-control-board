@@ -3,6 +3,7 @@
 #include <freertos/task.h>
 #include "state_types.h"
 #include "drivers/icm42605.h"
+#include "drivers/nav_timing.h"
 #ifdef SROT_ICM_VIBRATION_LOG
 #include "drivers/sd_log.h"
 #endif
@@ -11,7 +12,6 @@
 #include "comms/mav_stream.h"
 #include "control/icm_control_sample.h"
 #include "control/inertial_attitude.h"
-#include "drivers/nav_timing.h"
 #include "control/mixer.h"
 #endif
 
@@ -56,6 +56,7 @@ void Task_IcmRead(void*) {
 #endif
 
     for (;;) {
+        ++nav_timing::activity.icm;
         const uint32_t serviceUs = micros();
         const uint32_t serviceGap = serviceUs-previousServiceUs;
         if (previousServiceUs && serviceGap > taskMaxUs) taskMaxUs = serviceGap;

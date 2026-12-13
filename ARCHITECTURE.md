@@ -15,8 +15,8 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 | Task | Core | Prio | Rate | Job |
 |---|---|---|---|---|
 | `Task_SensorRead` | 1 | 6 (5 with ICM) | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
-| `Task_IcmRead` (ICM profiles) | 1 | 6 | 200 Hz data-ready wake, 1 ms retry timeout | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
-| `Task_ControlLoop` | 1 | 5 | 500 Hz | modes → cascade PID → mixer → `ThrusterState` |
+| `Task_IcmRead` (ICM profiles) | 1 | 7 | 200 Hz data-ready wake, 1 ms retry timeout | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
+| `Task_ControlLoop` | 1 | 5 (6 with ICM) | 500 Hz | modes → cascade PID → mixer → `ThrusterState` |
 | `Task_DShot_RMT` | 1 | 5 | 500 Hz | thruster output (RMT DShot, or Pico link) |
 | `Task_MAVLink` | 0 | 2 | 100 Hz | MAVLink RX/TX, params, deferred flash |
 | `Task_UI_Status` | 0 | 1 | 30 Hz | OLED (+ "Booting SROT" splash) + PCA9685 aux + RGB |
@@ -25,12 +25,21 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 
 Control and DShot target **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
 This is a requested period. Measure actual rates from the completion counts.
-In ICM builds, SensorRead shares priority 5 with both loops so that overdue
-work cannot starve the BNO085 and Bar30. IcmRead retains priority 6. Control
-and DShot can start a just-due release immediately. Only late passes count as overruns.
-If the release has already passed, each drops the backlog and waits for the
-next tick before resuming its 2 ms schedule. This changes scheduling only.
+In ICM builds, IcmRead runs at priority 7 and Control at 6. DShot and
+SensorRead share 5. Each Control pass must block to give both tasks time.
+This avoids sharing a tick between the AUTO cascade and its consumers. Control
+and DShot use the kernel delay result. If the next release is already due,
+each sleeps one tick and schedules from its actual wake time. This includes
+preemption between reading the clock and blocking. Strict overruns and
+skipped releases are counted separately. Neither loop replays overdue work.
 Sensor age limits, output authority and safety messages are unchanged.
+
+On the Xtensa ESP32 with ICM control, the main control and output loops,
+movement update, attitude and depth controllers and allocation functions
+use instruction RAM to reduce the cost of fetching code from external flash.
+They still call routines in flash and require an enabled cache. Check the
+linked IRAM size and the five-second AUTO timing windows on each release.
+
 ICM control builds publish each BNO tilt reference immediately after polling,
 before pressure and calibration processing. The sensor mutex wait is one tick.
 A retry retains the original receipt stamp. Alignment changes apply with the

@@ -9,6 +9,7 @@ static_assert(I2C_ADDR_BAR30 == 0x76 && (I2C_ADDR_BNO085 == 0x4a || I2C_ADDR_BNO
               "Recheck I2C0 timing address map");
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static Window windows[2]{};
+volatile Activity activity{};
 static unsigned active = 0;
 static Step stage = Startup;
 static uint32_t stage_ms = 0;
@@ -23,9 +24,21 @@ extern "C" void srot_nav_complete(uint8_t address, uint32_t elapsed, int error, 
     portEXIT_CRITICAL(&mux);
 }
 
-void tick(Task task, bool overrun) {
+void observe(uint32_t us, uint32_t cycles, uint32_t mhz, Activity a, Activity b) {
     portENTER_CRITICAL(&mux);
-    windows[active].tick(task, overrun);
+    windows[active].observe(us, cycles, mhz, a, b);
+    portEXIT_CRITICAL(&mux);
+}
+
+void section(Section site, uint32_t us) {
+    portENTER_CRITICAL(&mux);
+    windows[active].section(site, us);
+    portEXIT_CRITICAL(&mux);
+}
+
+void tick(Task task, bool overrun, bool skipped) {
+    portENTER_CRITICAL(&mux);
+    windows[active].tick(task, overrun, skipped);
     portEXIT_CRITICAL(&mux);
 }
 

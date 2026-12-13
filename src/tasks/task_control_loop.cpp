@@ -4,6 +4,7 @@
 //  + thrust shaping. Snapshots shared state under short locks, computes on locals.
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include "tasks.h"
 #include "config.h"
 #ifdef SROT_ICM42605
@@ -368,12 +369,18 @@ static void computeDemands(const LoopIn& in, float dt,
             // Jetson-offloaded movement: heading + smoothed depth hold, translation/turn from
             // the movement primitive (which brakes on-board). STYLE spins via the demand directly.
             bool running = false;
+#ifdef SROT_ICM42605
+            const uint32_t moveStart = micros();
+#endif
 #ifdef SROT_DISTANCE_CONTROL
             movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
 #endif
             movement::Demand md = movement::update(in.roll, in.pitch, in.yaw,
                                                    in.gx, in.gy, in.gz, in.depth, in.rpm, dt, running,
                                                    in.imu_ok, in.depth_ok, in.depth_stamp_ms);
+#ifdef SROT_ICM42605
+            nav_timing::section(nav_timing::Move, micros()-moveStart);
+#endif
             if (md.spin) {
                 roll = md.roll; pitch = md.pitch; yaw = md.yaw; thr = in.sp_throttle;
                 fwd = 0; lat = 0;
@@ -382,11 +389,21 @@ static void computeDemands(const LoopIn& in, float dt,
                 // with, and a finished TURN locks the heading it was commanded to reach. A
                 // Centred yaw then holds exactly that, so "forward 3 s" tracks straight
                 // instead of relying on whatever the attitude loop last latched.
+#ifdef SROT_ICM42605
+                const uint32_t attitudeStart = micros();
+#endif
                 if (md.yaw_lock_valid) attitude::holdYaw(md.yaw_lock);
                 attitude::stabilize(0, 0, 0, in.roll, in.pitch, in.yaw, gx, gy, gz, dt,
                                     roll, pitch, yaw, md.yaw_rate_rad_s);
+#ifdef SROT_ICM42605
+                nav_timing::section(nav_timing::Attitude, micros()-attitudeStart);
+                const uint32_t depthStart = micros();
+#endif
                 depth::setTarget(md.depth_target);
                 float tgt; thr = depth::update(0, in.depth, dt, tgt);
+#ifdef SROT_ICM42605
+                nav_timing::section(nav_timing::Depth, micros()-depthStart);
+#endif
                 fwd = md.fwd; lat = md.lat;
             }
             break;
@@ -412,9 +429,12 @@ static bool usesSharedFlightRates(FlightMode mode) {
 }
 #endif
 
-void Task_ControlLoop(void* pv) {
+SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
     const TickType_t period = pdMS_TO_TICKS(1000 / CONTROL_LOOP_HZ);
     TickType_t last = xTaskGetTickCount();
+#ifdef SROT_ICM42605
+    const uint32_t flightCpuMHz = getCpuFrequencyMhz();
+#endif
 
     LoopIn in{};   // zero-init: a contended first-cycle lock must not feed garbage
     float norm[NUM_THRUSTERS] = {0};
@@ -916,6 +936,9 @@ void Task_ControlLoop(void* pv) {
         // describe what actually happens. See Stage C3 of the L0 plan.
         if (in.mode == FlightMode::AUTO && in.mv_seq != prev_mv_seq &&
             in.mv_seq != in.mv_retired_seq) {
+#ifdef SROT_ICM42605
+            const uint32_t admitStart = micros();
+#endif
             if (kill_inhibit) {
                 bool rejected = false;
                 {
@@ -953,6 +976,9 @@ void Task_ControlLoop(void* pv) {
                     prev_mv_seq = in.mv_seq;
                 }
             }
+#ifdef SROT_ICM42605
+            nav_timing::section(nav_timing::Admit, micros()-admitStart);
+#endif
         }
 
         // Tune modes. AUTOTUNE = flight-loop relay tune (ATUNE param also triggers it).
@@ -1469,11 +1495,18 @@ void Task_ControlLoop(void* pv) {
                 }
             } else {
 #ifdef SROT_ICM42605
+                const auto peers = nav_timing::sampleActivity();
+                const uint32_t cycles = ESP.getCycleCount();
                 const uint32_t demandStart = micros();
 #endif
                 computeDemands(in, dt, roll, pitch, yaw, thr, fwd, lat);
 #ifdef SROT_ICM42605
                 profileDemand = micros()-demandStart;
+                if (in.mode == FlightMode::AUTO) {
+                    const uint32_t elapsedCycles = ESP.getCycleCount()-cycles;
+                    const auto after = nav_timing::sampleActivity();
+                    nav_timing::observe(profileDemand, elapsedCycles, flightCpuMHz, peers, after);
+                }
 #endif
                 // Learn CoB trim only when the pilot sticks are near centre.
                 // Never learn while the IMU is lost: the trim is learned from the rate
@@ -1523,7 +1556,13 @@ void Task_ControlLoop(void* pv) {
             // What the allocation delivered goes back to the controllers for the next
             // tick, so an integrator cannot wind against a cut it cannot see (pid.h).
             mixer::Authority delivered;
+#ifdef SROT_ICM42605
+            const uint32_t mixStart = micros();
+#endif
             mixer::mix(roll, pitch, yaw, thr, fwd, lat, norm, &delivered);
+#ifdef SROT_ICM42605
+            if (in.mode == FlightMode::AUTO) nav_timing::section(nav_timing::Mix, micros()-mixStart);
+#endif
             if (in.pico_recovery_pending || !in.direction_snapshot_valid) {
                 delivered.roll = delivered.pitch = delivered.yaw = delivered.heave = 0.0f;
             }
@@ -1679,8 +1718,10 @@ void Task_ControlLoop(void* pv) {
                             micros()-profilePre-profileDemand);
 #endif
 #ifdef SROT_ICM42605
-        nav_timing::tick(nav_timing::Control, flight_schedule::resync(last, period, xTaskGetTickCount()));
-#endif
+        const auto release = flight_schedule::wait(last, period);
+        nav_timing::tick(nav_timing::Control, release.late, release.skipped);
+#else
         vTaskDelayUntil(&last, period);
+#endif
     }
 }

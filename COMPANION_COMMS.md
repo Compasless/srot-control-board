@@ -747,7 +747,11 @@ since-boot maxima in **ms** for entire driver polls, including any restart.
 
 `SNS_N`, `CTL_N` and `DSH_N` count completed SensorRead, Control and DShot
 loops. The same prefixes with `_OVR` count passes strictly past the next
-release tick. Earlier builds through 9ebfe40 also counted equality. `SNS_STEP` samples the sensor task phase and
+release tick. Earlier builds through 9ebfe40 also counted equality.
+`CTL_SKIP` and `DSH_SKIP` count passes for which the scheduled sleep could
+no longer block, including exactly due deadlines. Both loops block for one
+tick in that case and start the next schedule from the actual wake time.
+`SNS_STEP` samples the sensor task phase and
 `SNS_MS` gives elapsed ms in that phase at window close. Phase 0 is startup,
 1 snapshot, 2 BNO, 3 pressure, 4 analog inputs, 5 calibration, 6 publication
 and 7 sleep. A long phase with zero completions and a running ICM narrows
@@ -792,6 +796,24 @@ requests a 5 Hz identity retry via optional command flag 0x20 until a fresh
 report arrives. Earlier protocol 3 Picos ignore this bit and repeat at 1 Hz.
 Pre-arm still checks the actual receipt timestamp. Reboot or loss of primary
 telemetry invalidates the identity immediately on detection.
+
+### AUTO control timing
+
+The five-second window measures entry to a new MOVE (`A_ADM`), the
+movement update (`A_MOV`), heading lock and attitude control (`A_ATT`),
+the depth target and controller (`A_DEP`), and mixer allocation (`A_MIX`).
+Append `_N` for count, `_US` for mean microseconds and `_MAX` for peak
+microseconds. A section with no calls reports zero count and NaN timings.
+These are wall times including preemption. The input snapshot at L02 reads
+depth before any AUTO calculations. Its cost is separate from the depth PID.
+
+During AUTO, `A_N` counts demand computations. `A_ICM_N`, `A_SNS_N` and
+`A_DSH_N` count computations spanning another pass start by each flight
+task. `A_ALONE_N` counts runs with no such edge. `A_ALONE_US` and
+`A_OTHER_US` give mean elapsed times for those groups, `A_MIN_US` the
+minimum over all runs. `A_CYCLES` is mean elapsed core cycles at `CPU_MHZ`.
+Cycles include interrupts and other work. These markers cannot count every
+context switch, e.g. a peer resuming an existing pass.
 
 ### Control publication timing
 

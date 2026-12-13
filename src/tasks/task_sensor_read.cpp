@@ -54,6 +54,7 @@ void Task_SensorRead(void* pv) {
 
     for (;;) {
 #ifdef SROT_ICM42605
+        ++nav_timing::activity.sensor;
         nav_timing::mark(nav_timing::Snapshot);
 #endif
         // --- Snapshot the calibration inputs we need (short lock) ---

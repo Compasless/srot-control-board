@@ -46,7 +46,11 @@ int main() {
     w.add(Baro, 8494, Ok, 0);
     assert(w.bus[Baro].p99() >= 8494 && w.bus[Baro].p99() <= 10000);
     w.tick(Sensor, false);
-    w.tick(Control, true);
+    w.tick(Control, true, true);
+    w.observe(400, 96000, 240, {}, {});
+    w.observe(1600, 384000, 240, {UINT32_MAX,0,0}, {0,1,1});
+    w.section(Attitude, 100);
+    w.section(Attitude, 300);
     w.tick(Control, false);
     assert(w.loops[Sensor].count == 1 && w.loops[Control].count == 2);
     assert(w.loops[Control].overrun == 1 && !w.loops[Sensor].overrun);
@@ -100,6 +104,14 @@ int main() {
         if (!strcmp(name,"BNO_MAXUS")) assert(value == 837422);
         if (!strcmp(name,"ICM_MAXUS")) assert(std::isnan(value));
         if (!strcmp(name,"CTL_OVR")) assert(value == 1);
+        if (!strcmp(name,"CTL_SKIP")) assert(value == 1);
+        if (!strcmp(name,"A_ATT_US")) assert(value == 200);
+        if (!strcmp(name,"A_ALONE_US")) assert(value == 400);
+        if (!strcmp(name,"A_OTHER_US")) assert(value == 1600);
+        if (!strcmp(name,"A_CYCLES")) assert(value == 240000);
+        if (!strcmp(name,"A_ICM_N")) assert(value == 1);
+        if (!strcmp(name,"A_ATT_MAX")) assert(value == 300);
+        if (!strcmp(name,"A_DEP_US")) assert(std::isnan(value));
         if (!strcmp(name,"L01_MISS")) assert(value == 1);
         if (!strcmp(name,"L01_US")) assert(value == 2400);
         if (!strcmp(name,"L35_US")) assert(value == 3700);

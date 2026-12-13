@@ -2,6 +2,7 @@
 //  control/depth_control — implementation
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include "control/depth_control.h"
 #ifdef SROT_ICM_CONTROL
 #include "control/depth_rate_aid.h"
@@ -110,7 +111,7 @@ static float pressureRate(float depth_m, uint32_t now_ms) {
     return downRate;
 }
 
-float update(float stick_throttle, float meas_depth, float dt, float& target_out) {
+SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, float& target_out) {
     const uint32_t now_ms = millis();
     s_pid.setGains(g_params.depth_p, g_params.depth_i, s_pressure_timing ? 0.0f : g_params.depth_d);
     // The depth tune bounded accumulated error. Convert that bound to the PID's

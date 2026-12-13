@@ -6,6 +6,7 @@
 //    THRUSTER_PICO — UART link to the Pico 2 co-processor; publishes RPM back.
 // =============================================================================
 
+#include "control/flight_iram.h"
 #include "tasks.h"
 #include "config.h"
 #ifdef SROT_ICM42605
@@ -19,8 +20,8 @@
 #include "comms/mav_stream.h"
 #include "comms/mavlink_bridge.h"
 
-// How long the output task waits for mtx_control to observe arming. Two ticks covers one
-// full time slice of an equal-priority holder (Task_ControlLoop) and stays well inside the
+// How long the output task waits for mtx_control to observe arming. Two ticks
+// cover a preempted holder (Task_ControlLoop) and stay well inside the
 // output age limit, so a frozen holder still faults on time.
 static constexpr TickType_t AUTHORITY_LOCK_WAIT_TICKS = 2;
 
@@ -42,7 +43,7 @@ extern volatile uint32_t g_stack_hw[6];   // [5] = this task
 extern volatile bool g_thr_beep_req;      // set by Task_Buzzer; one-shot ESC beacon chirp
 volatile bool g_mtune_active = false;     // MOTOR_TUNE: force RAW throttle (control loop sets it)
 
-void Task_DShot_RMT(void* pv) {
+SROT_FLIGHT_IRAM void Task_DShot_RMT(void* pv) {
     const TickType_t period = pdMS_TO_TICKS(1000 / TASK_DSHOT_HZ);
     TickType_t last = xTaskGetTickCount();
 
@@ -77,6 +78,9 @@ void Task_DShot_RMT(void* pv) {
 #endif
 
     for (;;) {
+#ifdef SROT_ICM42605
+        ++nav_timing::activity.output;
+#endif
         if (++stk_cnt >= TASK_DSHOT_HZ) { stk_cnt = 0; g_stack_hw[5] = uxTaskGetStackHighWaterMark(nullptr); }
 
         // If THIS task didn't run for a while, the flight core (Core 1) was starved — that
@@ -106,7 +110,7 @@ void Task_DShot_RMT(void* pv) {
         // Observe authoritative arming independently of a frozen producer.
         //
         // The wait is bounded, never zero. Task_ControlLoop holds this mutex for
-        // microseconds, but it runs on this core at this priority, so a time slice can end
+        // microseconds, but preemption on this core can happen
         // inside its hold. A zero-wait try then misses; in AUTO the two tasks phase-locked
         // and every try missed for 21-40 ms, past the age limit, so entering AUTO armed
         // latched an output fault and every SROT_MOVE was refused. Waiting lets the holder
@@ -372,8 +376,10 @@ void Task_DShot_RMT(void* pv) {
         }
 
 #ifdef SROT_ICM42605
-        nav_timing::tick(nav_timing::Dshot, flight_schedule::resync(last, period, xTaskGetTickCount()));
-#endif
+        const auto release = flight_schedule::wait(last, period);
+        nav_timing::tick(nav_timing::Dshot, release.late, release.skipped);
+#else
         vTaskDelayUntil(&last, period);
+#endif
     }
 }
