@@ -1415,7 +1415,6 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
 }
 
 void update(uint32_t now) {
-    configBanner(now);
     static uint32_t t_hb = 0, t_sys = 0, t_att = 0, t_imu = 0,
                     t_prs = 0, t_hud = 0, t_bat = 0, t_pwr = 0, t_nvf = 0, t_diag = 0, t_esc = 0, t_rpm_evidence = 0;
     // Live intervals. HEARTBEAT is deliberately NOT allowed to be disabled: a GCS that turned
@@ -1434,6 +1433,15 @@ void update(uint32_t now) {
     const uint16_t iv_rpm_evidence = rateMs(MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY);
     Snap s; snapshot(s);
 
+    // The periodic heartbeat gets first access to this pass. A missing
+    // control snapshot must never be reported as a disarm. A refused write
+    // and an unavailable snapshot both leave the timer due for retry.
+    if (now - t_hb >= iv_hb && sendHeartbeat(s)) t_hb = now;
+    const bool heartbeatPending = now - t_hb >= iv_hb;
+#ifdef SROT_ICM42605
+    if (heartbeatPending && !s.control_valid) nav_timing::heartbeatSnapshotMiss();
+#endif
+    if (!heartbeatPending) configBanner(now);
     flushQueuedStatusText();   // auto-disarm / failsafe notices from the Core-1 loop
     updateCalReports(now);
     reportEscNotDetected(s, now);
@@ -1458,9 +1466,6 @@ void update(uint32_t now) {
     // that closes on attitude. An operator opening Bondor's Setup tab must not be able to
     // blind an autonomous run. Anything a MISSION depends on belongs above this guard;
     // anything only a human reads belongs below it.
-    // A missed control snapshot cannot supply the arm bit. Retry next pass
-    // instead of silencing the link for a full heartbeat interval.
-    if (now - t_hb >= iv_hb && sendHeartbeat(s)) t_hb = now;
     if (mav_commands::paramDownloadActive()) {
         if (iv_esc && now - t_esc >= iv_esc) { t_esc = now; sendEscStatus(s, now); }
         if (iv_att && now - t_att >= iv_att && sendAttitude(s, now)) t_att = now;
@@ -1740,6 +1745,9 @@ void update(uint32_t now) {
             sendNamed(now, "FRAME_ACT", (float)mixer::activeFrameClass());
         }
     }
+    // Keep ACKs, operator alarms and essential streams live above. Defer
+    // the diagnostic tail (#159, #160 and stack reports) during a retry.
+    if (heartbeatPending) return;
     // Diagnostics: task stack high-water (words free, min ever) + free heap.
     // A stack value trending toward 0 identifies a task about to overflow/reboot.
     if (now - t_diag >= 2000) {

@@ -80,10 +80,13 @@ struct Window {
 
     uint32_t ctlUs[4], profiles;
     uint32_t txLow, txCount, txNamed, txOther, txDrops, txHbDrops;
+    uint32_t txRoom, txNamedCount, hbSnapshotMiss;
 
     void recordTx(unsigned room, unsigned len, bool named, bool heartbeat) {
         const bool fits = room >= len;
         const unsigned remaining = fits ? room - len : room;
+        if (!txCount || room < txRoom) txRoom = room;
+        if (fits && named) ++txNamedCount;
         if (!txCount++ || remaining < txLow) txLow = remaining;
         if (fits) (named ? txNamed : txOther) += len;
         else { ++txDrops; if (heartbeat) ++txHbDrops; }
@@ -130,7 +133,7 @@ struct Window {
     static constexpr unsigned baseFields = 49 + PicoEvents;
     static constexpr unsigned sectionStart = baseFields + 6 + 2*lockSites;
     static constexpr unsigned peerStart = sectionStart + 2 + 3*Sections;
-    static constexpr unsigned fieldCount = peerStart + 13;
+    static constexpr unsigned fieldCount = peerStart + 16;
     uint32_t pressureN, pressureGapMs, pressureAgeMs;
     void pressure(uint32_t gapMs, uint32_t ageMs) {
         ++pressureN;
@@ -177,7 +180,8 @@ struct Window {
         }
         if (i >= peerStart) {
             static const char* const labels[] = {"A_N","A_ICM_N","A_SNS_N","A_DSH_N","A_ALONE_N",
-                "A_ALONE_US","A_OTHER_US","A_MIN_US","A_CYCLES","CPU_MHZ","BAR_PUB_N","BAR_GAP_MS","BAR_AGE_MS"};
+                "A_ALONE_US","A_OTHER_US","A_MIN_US","A_CYCLES","CPU_MHZ","BAR_PUB_N","BAR_GAP_MS","BAR_AGE_MS",
+                "TX_ROOM","TX_NAM_N","HB_SNAP"};
             const unsigned j = i-peerStart;
             snprintf(name, sizeof(name), "%s", labels[j]);
             switch (j) {
@@ -193,7 +197,10 @@ struct Window {
                 case 9: return sampled ? float(cpuMhz) : NAN;
                 case 10: return pressureN;
                 case 11: return pressureN ? float(pressureGapMs) : NAN;
-                default: return pressureN ? float(pressureAgeMs) : NAN;
+                case 12: return pressureN ? float(pressureAgeMs) : NAN;
+                case 13: return txCount ? float(txRoom) : NAN;
+                case 14: return txNamedCount;
+                default: return hbSnapshotMiss;
             }
         }
         if (i >= sectionStart + 2) {
@@ -259,6 +266,7 @@ void tick(Task task, bool overrun, bool skipped = false);
 void section(Section site, uint32_t us);
 void observe(uint32_t us, uint32_t cycles, uint32_t mhz, Activity a, Activity b);
 void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out);
+void heartbeatSnapshotMiss();
 void tx(unsigned room, unsigned len, bool named, bool heartbeat);
 void pico(PicoEvent event);
 void lockWait(uint8_t site, uint32_t elapsedUs, bool acquired);

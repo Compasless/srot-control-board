@@ -58,6 +58,12 @@ void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out) {
     portEXIT_CRITICAL(&mux);
 }
 
+void heartbeatSnapshotMiss() {
+    portENTER_CRITICAL(&mux);
+    ++windows[active].hbSnapshotMiss;
+    portEXIT_CRITICAL(&mux);
+}
+
 void tx(unsigned room, unsigned len, bool named, bool heartbeat) {
     portENTER_CRITICAL(&mux);
     windows[active].recordTx(room, len, named, heartbeat);

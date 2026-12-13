@@ -67,7 +67,10 @@ int main() {
     assert(w.refMaxUs == 34000 && w.refP99() == 8000 && w.refGapUs == 55000);
     assert(w.refCounts[inertial::ReferenceCheck::Old] == 1);
     w.recordTx(100, 30, true, false);
+    assert(w.txRoom == 100 && w.txLow == 70 && w.txNamedCount == 1);
     w.recordTx(70, 40, false, false);
+    assert(w.txRoom == 70 && w.txLow == 30);
+    w.hbSnapshotMiss = 2;
     w.recordTx(18, 21, false, true);
     w.recordTx(17, 30, true, false);
     assert(w.txLow == 17 && w.txNamed == 30 && w.txOther == 40);
@@ -124,8 +127,12 @@ int main() {
         if (!strcmp(name,"BAR_AGE_MS")) assert(value == 25);
         if (!strcmp(name,"PUB_GAPUS")) assert(value == 21345);
         if (!strcmp(name,"TX_LOW")) assert(value == 17);
+        if (!strcmp(name,"TX_ROOM")) assert(value == 17);
+        if (!strcmp(name,"TX_NAM_N")) assert(value == 1);
+        if (!strcmp(name,"HB_SNAP")) assert(value == 2);
         if (!strcmp(name,"TX_HB_DRP")) assert(value == 1);
     }
+    assert(keys.count("TX_ROOM") && keys.count("TX_NAM_N") && keys.count("HB_SNAP"));
     assert(keys.count("BNO_P99US") && keys.count("BAR_CLR") && keys.count("ICM_MAXUS"));
     assert(keys.count("PIC_ID_OK") && keys.count("PIC_ID_CRC") && keys.count("PIC_TLM_N"));
     assert(keys.count("SNS_N") && keys.count("CTL_OVR") && keys.count("DSH_OVR"));
