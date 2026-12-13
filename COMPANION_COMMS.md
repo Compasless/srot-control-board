@@ -764,7 +764,14 @@ and safety checks, computeDemands (including movement and controllers), and
 remaining work including mixing and publication. They include preemption
 and wait time. They do not measure exclusive CPU cycles.
 
-For nonblocking MAVLink TX attempts, `TX_LOW` is the minimum estimated
+The periodic heartbeat runs first after the state snapshot. During retries,
+stack reports, bulk named diagnostics and navigation and ESC rate reports
+wait. Command acknowledgements, safety reports and primary telemetry continue.
+`HB_SNAP` counts scheduled attempts that lacked a valid control snapshot.
+For nonblocking MAVLink TX attempts, `TX_ROOM` is the minimum raw
+`availableForWrite()` result before admission. `TX_NAM_N` counts admitted
+NAMED_VALUE_FLOAT frames. Divide by `NAV_WIN / 1000` for frames per second.
+`TX_LOW` is the minimum estimated
 remaining UART queue space in bytes at admission. `TX_NAM_B` and `TX_OTH_B`
 count admitted named-value and other bytes. `TX_DROP` counts rejected frames,
 including `TX_HB_DRP` heartbeats. Reliable command replies use a separate path.

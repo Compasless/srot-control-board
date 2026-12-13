@@ -37,7 +37,10 @@ Sensor age limits, output authority and safety messages are unchanged.
 On the Xtensa ESP32 with ICM control, the main control and output loops,
 movement update, attitude and depth controllers and allocation functions
 use instruction RAM to reduce the cost of fetching code from external flash.
-They still call routines in flash and require an enabled cache. Check the
+The IRAM functions use GCC -O2, with one shared rate PID implementation
+for all axes so the optimizer cannot duplicate it three times. No fast-math
+or global optimization change is applied. The routines still call functions
+in flash and require an enabled cache. Check the
 linked IRAM size and the five-second AUTO timing windows on each release.
 
 ICM control builds publish each BNO tilt reference immediately after polling,

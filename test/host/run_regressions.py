@@ -267,7 +267,9 @@ for name, modules in cases.items():
             version=source[source.index('bool sendAutopilotVersion('):source.index('// COMMAND_ACK addressed back')]
             (Path(d)/'requested_messages.inc').write_text(snap+senders+version)
             start=source.index('    if (now - t_hb >= iv_hb',source.index('void update(uint32_t now)'))
-            (Path(d)/'scheduled_heartbeat.inc').write_text(source[start:source.index('\n',start)])
+            end=source.index('    if (!heartbeatPending) configBanner(now);',start)
+            assert end < source.index('    updateMove(s, now);',end) < source.index('    if (heartbeatPending) return;',end) < source.index('    sendEscReplyRate(s, iv_nvf);',end)
+            (Path(d)/'scheduled_heartbeat.inc').write_text(source[start:end])
             source=(root/'src/comms/mav_commands.cpp').read_text()
             helper=source[source.index('static bool integerInRange('):source.index('// p[0..6]')]
             case=source[source.index('        case MAV_CMD_REQUEST_MESSAGE:'):source.index('        case MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES:')]
