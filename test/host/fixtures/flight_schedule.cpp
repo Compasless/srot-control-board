@@ -5,6 +5,7 @@
 #include "Arduino.h"
 #include "config.h"
 #include "drivers/nav_timing.h"
+#include "state_types.h"
 
 static_assert(TASK_SENSOR_PRIO == TASK_CONTROL_PRIO && TASK_SENSOR_PRIO == TASK_DSHOT_PRIO,
               "SensorRead must run even when both flight loops are ready");
@@ -13,9 +14,12 @@ static_assert(TASK_DSHOT_HZ == 500 && CONTROL_LOOP_HZ == 500, "2 ms flight sched
 
 static uint32_t nowTick;
 static nav_timing::Window counts;
+void nav_timing::lockWait(uint8_t site, uint32_t elapsedUs, bool acquired) {
+    counts.lockWait(site, elapsedUs, acquired);
+}
 void nav_timing::tick(Task task, bool late) { counts.tick(task, late); }
 #define xTaskGetTickCount() nowTick
-static void vTaskDelayUntil(uint32_t* last, uint32_t period) { *last += period; }
+void vTaskDelayUntil(uint32_t* last, uint32_t period) { *last += period; }
 
 static uint32_t next(nav_timing::Task task, uint32_t last, uint32_t now) {
     nowTick = now;
@@ -29,6 +33,20 @@ static uint32_t next(nav_timing::Task task, uint32_t last, uint32_t now) {
 }
 
 int main() {
+    host_millis = 1;
+    HostMutex mutex;
+    {
+        StateLock acquired(&mutex, 2, 29, UINT32_MAX-999);
+        assert(acquired.ok() && mutex.held);
+    }
+    assert(!mutex.held);
+    mutex.fail_next = 1;
+    {
+        StateLock missed(&mutex, 2, 29, 500);
+        assert(!missed.ok());
+    }
+    assert(!mutex.held && counts.locks[28].misses == 1 && counts.locks[28].worstUs == 2000);
+    assert(host_max_lock_wait_ticks == 2);
     for (auto task : {nav_timing::Control, nav_timing::Dshot}) {
         for (uint32_t start : {0u, 100u, UINT32_MAX-1u}) {
             counts = {};
@@ -40,7 +58,7 @@ int main() {
                 assert(wake == start+lag+1);
                 assert(next(task, wake, wake+1) == wake+2);
             }
-            assert(counts.loops[task].count == 11 && counts.loops[task].overrun == 5);
+            assert(counts.loops[task].count == 11 && counts.loops[task].overrun == 4);
         }
     }
 }

@@ -140,7 +140,7 @@ struct LoopIn {
 
 static void readInputs(LoopIn& in) {
     {
-        StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+        StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 1);
         if (lk.ok()) {
             const ControlState& c = g_state.control;
             in.armed = c.armed;  in.mode = c.mode;
@@ -182,7 +182,7 @@ static void readInputs(LoopIn& in) {
         }
     }
     {
-        StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(2));
+        StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(2), 2);
         if (lk.ok()) {
             const SensorState& s = g_state.sensors;
 #ifndef SROT_ICM_CONTROL
@@ -234,7 +234,7 @@ static void readInputs(LoopIn& in) {
                     (millis() - in.kill_stamp_ms < ESPNOW_STALE_MS);
     if (!in.kill_valid) in.kill = false;
     {
-        StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+        StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 3);
         if (lk.ok()) {
             in.test_override = g_state.thrusters.test_override;
             in.test_motor    = g_state.thrusters.test_motor;
@@ -269,7 +269,7 @@ static void readInputs(LoopIn& in) {
     {
         // Effective direction = QGC-editable MOTn_DIR reverse toggle × any
         // direction detected by MOTOR_DETECT calibration.
-        StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
+        StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2), 4);
         if (lk.ok()) {
             bool valid = true;
             int8_t next_dir[NUM_THRUSTERS];
@@ -557,7 +557,7 @@ void Task_ControlLoop(void* pv) {
         else if (kill_state != 0) kill_inhibit = true;
         if (!kill_inhibit) kill_mode_reset = false;
         if (kill_inhibit != kill_inhibit_published) {
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 5);
             if (lk.ok()) {
                 g_state.control.kill_inhibit = kill_inhibit;
                 if (kill_inhibit)
@@ -584,7 +584,7 @@ void Task_ControlLoop(void* pv) {
         previous_kill_state = kill_state;
         if (kill_inhibit && !kill_mode_reset) {
             in.mode = FlightMode::STABILIZE;
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 6);
             if (lk.ok()) {
                 g_state.control.mode = FlightMode::STABILIZE;
                 g_state.control.autotune_active = false;
@@ -618,7 +618,7 @@ void Task_ControlLoop(void* pv) {
         }
 #endif
         if (s_fs_surface) {
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 7);
             if (lk.ok()) {
                 auto& control = g_state.control;
                 s_fs_surface = control.armed;
@@ -673,7 +673,7 @@ void Task_ControlLoop(void* pv) {
             feedforward::reset();
             // Also drop any stale motor-test override left over from a previous session,
             // so re-arming can never resume driving the last-tested motor.
-            StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 8);
             if (lk.ok()) {
                 g_state.thrusters.test_override = false;
                 g_state.thrusters.test_motor    = -1;
@@ -691,7 +691,7 @@ void Task_ControlLoop(void* pv) {
             // local snapshot even if the shared-state lock is busy; the final
             // armed gate below independently protects this cycle's output.
             {
-                StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 9);
                 if (lk.ok()) {
                     g_state.thrusters.test_override = false;
                     g_state.thrusters.test_motor = -1;
@@ -715,11 +715,11 @@ void Task_ControlLoop(void* pv) {
             pattern::abort();
             {   // drop any calibration routine (MOTOR_DETECT/MOTOR_TEST re-assert
                 // test_override every cycle, which would defeat the arm-edge clear above)
-                StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2), 10);
                 if (lk.ok()) g_state.cal.routine = CalRoutine::NONE;
             }
             {   // A stale stick from before the disarm must not become thrust on re-arm.
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 11);
                 if (lk.ok()) {
                     g_state.control.manoeuvre.finish(MoveOutcome::CANCELLED, ManoeuvreReason::DISARM);
                     g_state.control.sp_forward = 0; g_state.control.sp_lateral  = 0;
@@ -768,7 +768,7 @@ void Task_ControlLoop(void* pv) {
                 mav_stream::queueStatusText(MAV_SEVERITY_ERROR, b);
             }
             in.mode = FlightMode::STABILIZE;
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 12);
             if (lk.ok()) {
                 g_state.control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::SENSOR);
                 g_state.control.mode = FlightMode::STABILIZE;
@@ -780,7 +780,7 @@ void Task_ControlLoop(void* pv) {
         // here, so the leave-mode cleanup below is a no-op and this is the only transition.
         if (in.mode == FlightMode::MOTOR_DETECT && prev_mode == FlightMode::MOTOR_DETECT) {
             bool detect_running = true; // a lock miss is not proof of completion
-            { StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
+            { StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2), 13);
               if (lk.ok()) detect_running = (g_state.cal.routine == CalRoutine::MOTOR_DETECT); }
             if (!detect_running) {
                 // MANUAL and DISARMED, not STABILIZE-still-armed.
@@ -795,7 +795,7 @@ void Task_ControlLoop(void* pv) {
                 // the part that matters -- a mode change alone would still leave thrusters live.
                 in.mode  = FlightMode::MANUAL;
                 in.armed = false;
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 14);
                 if (lk.ok()) {
                     g_state.control.mode  = FlightMode::MANUAL;
                     g_state.control.armed = false;
@@ -815,7 +815,7 @@ void Task_ControlLoop(void* pv) {
                                             "Motor detect: arm first (needs water, free to rotate)");
             }
             in.mode = FlightMode::STABILIZE;
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 15);
             if (lk.ok()) g_state.control.mode = FlightMode::STABILIZE;
         }
 
@@ -857,7 +857,7 @@ void Task_ControlLoop(void* pv) {
                 // and CalRoutine::MOTOR_DETECT was never assigned anywhere, so the button
                 // was dead. calibration::update() calls beginRoutine() on the change, which
                 // resets the routine's own per-motor state.
-                StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2), 16);
                 if (lk.ok()) {
                     g_state.cal.routine  = CalRoutine::MOTOR_DETECT;
                     g_state.cal.step     = 0;
@@ -919,7 +919,7 @@ void Task_ControlLoop(void* pv) {
             if (kill_inhibit) {
                 bool rejected = false;
                 {
-                    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
+                    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1), 17);
                     if (lk.ok() && g_state.control.kill_inhibit &&
                         g_state.control.mv_seq == in.mv_seq) {
                         movement::cancel(in.depth, in.depth_ok, MoveOutcome::FAILED);
@@ -935,7 +935,7 @@ void Task_ControlLoop(void* pv) {
                 bool prior_result_saved = true;
                 if (prev_mv_seq != 0 && movement::type() == movement::Type::NONE &&
                     movement::outcome() != MoveOutcome::NONE) {
-                    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
+                    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1), 18);
                     prior_result_saved = lk.ok();
                     if (lk.ok()) {
                         g_state.control.mv_done_seq = prev_mv_seq;
@@ -975,7 +975,7 @@ void Task_ControlLoop(void* pv) {
             // still showing MANUAL (or STABILIZE, or...). Reflecting it in the mode makes
             // what the vehicle is actually doing visible everywhere the mode is displayed.
             if (in.mode != FlightMode::AUTOTUNE) {
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 19);
                 if (lk.ok()) g_state.control.mode = FlightMode::AUTOTUNE;
                 in.mode = FlightMode::AUTOTUNE;
             }
@@ -1054,7 +1054,7 @@ void Task_ControlLoop(void* pv) {
                 stunt::abort(); pattern::abort();
                 char b[64]; snprintf(b, sizeof(b), "Disarmed: %s", why ? why : "safety abort");
                 mav_stream::queueStatusText(MAV_SEVERITY_ERROR, b);   // -> GCS log + OLED
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 20);
                 if (lk.ok()) {
                     g_state.control.manoeuvre.finish(MoveOutcome::FAILED, ManoeuvreReason::SAFETY);
                     g_state.control.armed = false;
@@ -1095,7 +1095,7 @@ void Task_ControlLoop(void* pv) {
             at_active = mt_active = g_mtune_active = false;
             prev_autotune = prev_mtune = false;
             in.mode = FlightMode::SURFACE;
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 21);
             if (lk.ok()) {
                 auto& control = g_state.control;
                 s_fs_surface = control.armed;
@@ -1188,7 +1188,7 @@ void Task_ControlLoop(void* pv) {
             // (Comparing pointers is fine — every fs_why is a string literal.)
             static const char* s_fs_last = nullptr;
             if ((fs || companion_fault) && in.armed) {
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 22);
                 if (lk.ok()) {
                     auto& control = g_state.control;
                     // Admission and the failsafe latch share this lock. A newer
@@ -1260,7 +1260,7 @@ void Task_ControlLoop(void* pv) {
                 // Keep outputs stopped until the shared disarm is committed, even
                 // if the mutex was busy or the pressure sample became stale.
                 in.armed = false;
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 23);
                 if (lk.ok()) {
                     g_state.control.armed = false;
                     mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL,
@@ -1343,7 +1343,7 @@ void Task_ControlLoop(void* pv) {
             // Safety is unaffected: the motor is commanded stop on this very cycle, and
             // every other auto-disarm path (arming checks, safety monitor, failsafes) is
             // untouched.
-            { StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+            { StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 24);
               if (lk.ok()) { g_state.thrusters.test_override = false; g_state.thrusters.test_motor = -1; } }
             in.test_override = false;
             mav_stream::queueStatusText(MAV_SEVERITY_INFO, "Motor test ended");
@@ -1380,7 +1380,7 @@ void Task_ControlLoop(void* pv) {
             bool running = motor_tune::update(in.rpm, in.rpm_stamp_ms, dt, millis(), am, mtthr);
             for (int i = 0; i < NUM_THRUSTERS; ++i) dshot[i] = DSHOT_DISARMED;
             if (armed && am >= 0 && am < NUM_THRUSTERS) dshot[am] = mixer::dutyToDshot(mtthr);
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 25);
             if (lk.ok()) {
                 g_state.control.stunt_progress = motor_tune::progress();
                 if (!running) { g_state.control.armed = false;         // done → safe, disarmed
@@ -1399,7 +1399,7 @@ void Task_ControlLoop(void* pv) {
                                                 dt, millis(),
                                                 roll, pitch, yaw, thr);
                 fwd = 0; lat = 0;   // thr driven by the depth-tune phase
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 26);
                 if (lk.ok()) {
                     g_state.control.stunt_progress = autotune::progress();  // reuse for ATUNE %
                     if (!running) {
@@ -1418,7 +1418,7 @@ void Task_ControlLoop(void* pv) {
                                              roll, pitch, yaw);
                 fwd = lat = 0;
                 thr = running ? in.sp_throttle : 0;
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 27);
                 if (lk.ok()) {
                     g_state.control.stunt_progress = stunt::progress();
                     auto& ticket = g_state.control.manoeuvre;
@@ -1446,7 +1446,7 @@ void Task_ControlLoop(void* pv) {
                                                in.depth, dt, millis(), in.imu_ok && in.depth_ok,
                                                roll, pitch, yaw, thr);
                 fwd = lat = 0;
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 28);
                 if (lk.ok()) {
                     g_state.control.pattern_step = pattern::step();
                     auto& ticket = g_state.control.manoeuvre;
@@ -1555,7 +1555,7 @@ void Task_ControlLoop(void* pv) {
         previousRateControl = false;
 #endif
         {
-            StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 29);
             if (lk.ok()) {
                 for (int i = 0; i < NUM_THRUSTERS; ++i) {
                     g_state.thrusters.throttle[i] = dshot[i];
@@ -1579,6 +1579,9 @@ void Task_ControlLoop(void* pv) {
                 g_state.thrusters.pico_recovery_ack = armed && s_fs_surface &&
                     in.mode == FlightMode::SURFACE && !test_active ? pico_recovery_ack : 0;
                 g_state.thrusters.output_stamp_ms = millis();
+#ifdef SROT_ICM42605
+                nav_timing::published(micros());
+#endif
                 ++g_state.thrusters.output_seq;
                 // No first snapshot, or invalid calibration, cannot authorize
                 // output (including armed idle and raw motor-test/tune paths).
@@ -1615,7 +1618,7 @@ void Task_ControlLoop(void* pv) {
         }
 #endif
         {
-            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1), 30);
             if (lk.ok()) {
                 g_state.control.loop_stamp_ms = millis();
 #ifdef SROT_ICM_CONTROL
@@ -1635,7 +1638,7 @@ void Task_ControlLoop(void* pv) {
             bool now_active = (movement::type() != movement::Type::NONE);
             bool handoff = false;
             {
-                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1));
+                StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(1), 31);
                 if (lk.ok()) {
                     auto& control = g_state.control;
                     control.mv_active   = now_active;

@@ -36,6 +36,9 @@ void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out) {
     w.ctlUs[1] += pre;
     w.ctlUs[2] += pid;
     w.ctlUs[3] += out;
+    const uint32_t phases[] = {in, pre, pid, out};
+    for (unsigned i=0; i<4; ++i)
+        if (phases[i] > w.maxPhaseUs[i]) w.maxPhaseUs[i] = phases[i];
     ++w.profiles;
     portEXIT_CRITICAL(&mux);
 }
@@ -43,6 +46,24 @@ void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out) {
 void tx(unsigned room, unsigned len, bool named, bool heartbeat) {
     portENTER_CRITICAL(&mux);
     windows[active].recordTx(room, len, named, heartbeat);
+    portEXIT_CRITICAL(&mux);
+}
+
+void lockWait(uint8_t site, uint32_t elapsedUs, bool acquired) {
+    portENTER_CRITICAL(&mux);
+    windows[active].lockWait(site, elapsedUs, acquired);
+    portEXIT_CRITICAL(&mux);
+}
+
+void published(uint32_t nowUs) {
+    // Single writer (ControlLoop). Keep the previous edge across windows.
+    static uint32_t previousUs = 0;
+    static bool havePrevious = false;
+    const uint32_t gap = havePrevious ? nowUs-previousUs : 0;
+    previousUs = nowUs;
+    havePrevious = true;
+    portENTER_CRITICAL(&mux);
+    windows[active].published(gap);
     portEXIT_CRITICAL(&mux);
 }
 

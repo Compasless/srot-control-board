@@ -99,7 +99,21 @@ struct Window {
     }
 
     uint32_t picoCount[PicoEvents];
-    static constexpr unsigned fieldCount = 3*7 + 3*2 + 3 + 4 + 5 + 10 + PicoEvents;
+    static constexpr unsigned lockSites = 35;
+    struct { uint32_t worstUs, misses; } locks[lockSites];
+    uint32_t pubCount, pubGapUs, maxPhaseUs[4];
+    void lockWait(unsigned site, uint32_t us, bool acquired) {
+        if (!site || site > lockSites) return;
+        auto& entry = locks[site-1];
+        if (!acquired) ++entry.misses;
+        if (us > entry.worstUs) entry.worstUs = us;
+    }
+    void published(uint32_t gap) {
+        ++pubCount;
+        if (gap > pubGapUs) pubGapUs = gap;
+    }
+    static constexpr unsigned baseFields = 49 + PicoEvents;
+    static constexpr unsigned fieldCount = baseFields + 6 + 2*lockSites;
     // Executed only by the MAVLink task, on the closed interval.
     float field(unsigned i, char (&name)[11]) const {
         static const char* const devices[] = {"BNO", "ICM", "BAR"};
@@ -122,6 +136,21 @@ struct Window {
             const unsigned task = (i-21)/2;
             snprintf(name, sizeof(name), "%s_%s", tasks[task], (i-21)%2 ? "OVR" : "N");
             return (i-21)%2 ? loops[task].overrun : loops[task].count;
+        }
+        if (i >= baseFields + 6) {
+            const unsigned index = (i-baseFields-6)/2;
+            const bool miss = (i-baseFields-6)%2;
+            snprintf(name, sizeof(name), "L%02u_%s", index+1, miss ? "MISS" : "US");
+            return miss ? locks[index].misses : locks[index].worstUs;
+        }
+        if (i >= baseFields) {
+            static const char* const fields[] = {"PUB_N", "PUB_GAPUS", "IN_MAXUS", "PRE_MAXUS",
+                                                  "PID_MAXUS", "OUT_MAXUS"};
+            const unsigned j = i-baseFields;
+            snprintf(name, sizeof(name), "%s", fields[j]);
+            if (j == 0) return pubCount;
+            if (j == 1) return pubGapUs ? (float)pubGapUs : NAN;
+            return profiles ? (float)maxPhaseUs[j-2] : NAN;
         }
         if (i >= 49) {
             static const char* const labels[] = {"PIC_ID_OK", "PIC_ID_BAD", "PIC_ID_CRC",
@@ -157,6 +186,8 @@ void tick(Task task, bool overrun);
 void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out);
 void tx(unsigned room, unsigned len, bool named, bool heartbeat);
 void pico(PicoEvent event);
+void lockWait(uint8_t site, uint32_t elapsedUs, bool acquired);
+void published(uint32_t nowUs);
 void referenceLockMiss();
 void reference(inertial::ReferenceCheck check, uint32_t stamp);
 void mark(Step step);

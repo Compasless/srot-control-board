@@ -84,6 +84,14 @@ int main() {
     room = 542; drain(20); assert(delivered == 5 && room == 512);
     room = 1024; drain(380); assert(delivered == 5);
     batch.begin(390); drain(400); assert(delivered == 5);
+    w.lockWait(0, 9000, false);
+    w.lockWait(36, 9000, false);
+    w.lockWait(1, 2400, false);
+    w.lockWait(1, 1900, true);
+    w.lockWait(35, 3700, true);
+    w.published(0);
+    w.published(21345);
+    w.published(3100);
     std::set<std::string> keys;
     for (unsigned i=0; i<Window::fieldCount; ++i) {
         char name[11]{};
@@ -92,6 +100,12 @@ int main() {
         if (!strcmp(name,"BNO_MAXUS")) assert(value == 837422);
         if (!strcmp(name,"ICM_MAXUS")) assert(std::isnan(value));
         if (!strcmp(name,"CTL_OVR")) assert(value == 1);
+        if (!strcmp(name,"L01_MISS")) assert(value == 1);
+        if (!strcmp(name,"L01_US")) assert(value == 2400);
+        if (!strcmp(name,"L35_US")) assert(value == 3700);
+        if (!strcmp(name,"L35_MISS")) assert(value == 0);
+        if (!strcmp(name,"PUB_N")) assert(value == 3);
+        if (!strcmp(name,"PUB_GAPUS")) assert(value == 21345);
         if (!strcmp(name,"TX_LOW")) assert(value == 17);
         if (!strcmp(name,"TX_HB_DRP")) assert(value == 1);
     }
@@ -109,7 +123,7 @@ int main() {
         sendNavTiming(5020 + i*10, 500);
         assert(sent == i + 1);
     }
-    sendNavTiming(5600, 500);
+    sendNavTiming(7000, 500);
     assert(sent == Window::fieldCount);
     sendNavTiming(10010, 500);
     sendNavTiming(12510, 500);

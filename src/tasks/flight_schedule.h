@@ -9,7 +9,7 @@ namespace flight_schedule {
 inline bool resync(uint32_t& last, uint32_t period, uint32_t now) {
     const uint32_t elapsed = now - last;
     if (elapsed > period) last = now + 1u - period;
-    return elapsed >= period;
+    return elapsed > period;
 }
 
 } // namespace flight_schedule

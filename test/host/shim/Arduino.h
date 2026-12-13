@@ -23,7 +23,7 @@
 using std::isfinite;
 inline uint32_t host_millis = 0;
 inline uint32_t millis() { return host_millis; }
-#ifdef SROT_ICM_CONTROL
+#if defined(SROT_ICM_CONTROL) || defined(SROT_ICM42605)
 inline uint32_t micros() { return host_millis * 1000u; }
 #endif
 inline void delay(uint32_t ms) { host_millis += ms; }

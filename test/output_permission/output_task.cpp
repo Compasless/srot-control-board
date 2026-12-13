@@ -18,7 +18,7 @@ struct Frame { uint32_t elapsed; bool active; bool estop; };
 static std::vector<Frame> frames;
 static unsigned fault_messages;
 static unsigned recovery_messages;
-static unsigned disarm_stop_messages;
+static unsigned disarm_stop_messages, startup_notices;
 
 static uint32_t elapsed() { return host_millis - start_ms; }
 static void publish(bool armed) {
@@ -122,6 +122,8 @@ bool poll(int16_t* rpm, uint8_t* status, uint8_t& fault) {
         rpm[i] = 0;
         status[i] = (mixer::activeOutputMask() & (1u << i)) ? TL_ST_PRESENT : 0;
     }
+    if ((scenario == "authoritative_disarm" && elapsed() >= 12) ||
+        (scenario == "frozen" && elapsed() >= 24)) status[0] |= TL_ST_STARTING;
     return true;
 }
 bool linkOk() { return scenario != "stats_only"; }
@@ -166,6 +168,7 @@ void queueStatusText(uint8_t severity, const char* message) {
     if (std::string(message).find("Output authority lost w") == 0) {
         assert(!frames.empty() && frames.back().elapsed == elapsed() && !frames.back().active);
     }
+    if (std::string(message) == "Pico recovery: startup neutral") ++startup_notices;
     if (severity == MAV_SEVERITY_ERROR) ++fault_messages;
     if (std::string(message) == "Output recovered disarmed - re-arm required") ++recovery_messages;
     if (std::string(message) == "Output stopped by disarm") {
@@ -273,7 +276,9 @@ int main(int argc, char** argv) {
     if (scenario == "recover") assert(fault_messages == 1 && recovery_messages == 1);
     if (scenario == "rmt_busy") assert(fault_messages == 1 && recovery_messages == 1);
     if (scenario == "authoritative_disarm")
-        assert(disarm_stop_messages == 1 && fault_messages == 0);
+        assert(disarm_stop_messages == 1 && fault_messages == 0 && startup_notices == 0);
+    if (scenario == "frozen" && THRUSTER_BACKEND == THRUSTER_PICO)
+        assert(startup_notices == 1);
     printf("scenario=%s backend=%s frames=%zu active=%u first_stop_simulated_ms=%u PASS\n",
         scenario.c_str(), THRUSTER_BACKEND == THRUSTER_PICO ? "pico" : "rmt",
         frames.size(), active_count, first_stop);
