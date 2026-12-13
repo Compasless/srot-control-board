@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="hengla-output-permission-") as director
         if backend == "THRUSTER_PICO":
             for scenario in scenarios:
                 subprocess.run([str(binary), scenario, "rpm"], check=True)
-            for scenario in ("torpedo7", "stats_only"):
+            for scenario in ("torpedo7", "stats_only", "id_late", "id_missing", "id_reset"):
                 subprocess.run([str(binary), scenario], check=True)
                 subprocess.run([str(binary), scenario, "rpm"], check=True)
-print("41 real-output-task schedules passed. All timings simulated. No hardware operated.")
+print("47 real-output-task schedules passed. All timings simulated. No hardware operated.")

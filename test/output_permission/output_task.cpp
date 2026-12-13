@@ -46,7 +46,8 @@ void vTaskDelayUntil(TickType_t* previous, TickType_t n) {
     }
     if (elapsed() > 200) throw std::runtime_error("end deterministic schedule");
     if (scenario == "normal" || scenario == "rollover" || scenario == "authority_mutex" ||
-        scenario == "authority_sliced" || scenario == "torpedo7" || scenario == "stats_only")
+        scenario == "authority_sliced" || scenario == "torpedo7" || scenario == "stats_only" ||
+        scenario == "id_late" || scenario == "id_missing" || scenario == "id_reset")
         publish(true);
     if (scenario == "thruster_mutex") g_state.mtx_thrusters->held = true;
     if (scenario == "authority_mutex") g_state.mtx_control->held = true;
@@ -103,7 +104,10 @@ static void record(const int16_t* cmd, bool armed, bool estop) {
 namespace thruster_link {
 #if THRUSTER_BACKEND == THRUSTER_PICO
 void begin() {}
-void send(const int16_t* cmd, bool armed, bool estop, bool rpm, bool, uint8_t mask) {
+void send(const int16_t* cmd, bool armed, bool estop, bool rpm, bool, uint8_t mask, bool request_id) {
+    if (scenario == "id_late" || scenario == "id_reset")
+        assert(request_id == (elapsed() >= 10));
+    if (scenario == "id_missing") assert(request_id);
     if (scenario == "torpedo7") {
         assert(mask == 0x7f && cmd[7] == DSHOT_DISARMED);
         assert(rpm == (g_params.rpm_loop > 0.5f));
@@ -121,11 +125,16 @@ bool poll(int16_t* rpm, uint8_t* status, uint8_t& fault) {
     return true;
 }
 bool linkOk() { return scenario != "stats_only"; }
-uint32_t picoResetSequence() { return 0; }
+uint32_t picoResetSequence() { return scenario == "id_reset" && elapsed() >= 20; }
+bool continuousIdentity() {
+    return linkOk() && !(scenario == "id_reset" && elapsed() >= 20);
+}
 bool buildIdentity(tl_identity_t& identity, uint32_t& stamp) {
     identity.protocol_rev = TL_PROTOCOL_REV;
-    stamp = linkOk() ? host_millis : 0;
-    return linkOk();
+    const bool valid = linkOk() && scenario != "id_missing" &&
+        !((scenario == "id_late" || scenario == "id_reset") && elapsed() >= 10);
+    stamp = valid ? host_millis : 0;
+    return valid;
 }
 bool rpmEvidence(tl_rpm_evidence_t&, uint64_t&, uint16_t&) { return false; }
 void escStats(tl_esc_stats_t& frame, uint32_t& stamp) {
@@ -230,8 +239,10 @@ int main(int argc, char** argv) {
         active_count += f.active;
         if (!f.active && first_stop == UINT32_MAX) first_stop = f.elapsed;
         if (scenario == "normal" || scenario == "rollover" || scenario == "authority_sliced" ||
-            scenario == "torpedo7")
+            scenario == "torpedo7" || scenario == "id_late")
             assert(f.active);
+        else if (scenario == "id_reset") assert(f.active == (f.elapsed < 20));
+        else if (scenario == "id_missing") assert(!f.active);
         else if (scenario == "stats_only") assert(!f.active);
         else if (scenario == "disarmed" || scenario == "unpublished") assert(!f.active);
         else if (scenario == "kill_inhibit") assert(f.active == (f.elapsed >= 140));
@@ -243,6 +254,7 @@ int main(int argc, char** argv) {
         else assert(f.active == (f.elapsed <= CTRL_OUTPUT_MAX_AGE_MS));
         if (THRUSTER_BACKEND == THRUSTER_PICO && !f.active &&
             scenario != "disarmed" && scenario != "stats_only" &&
+            scenario != "id_missing" && scenario != "id_reset" &&
             !(scenario == "kill_inhibit" && f.elapsed >= 100) &&
             !(scenario == "recover" && f.elapsed >= 140))
             assert(f.estop);
@@ -255,6 +267,8 @@ int main(int argc, char** argv) {
         assert(!g_state.thrusters.link_ok && g_state.thrusters.pico_recovery_pending);
         assert(!g_state.thrusters.esc_present && !g_state.thrusters.pico_tlm_stamp_ms);
     }
+    if (scenario == "id_late") assert(!g_state.thrusters.pico_recovery_pending);
+    if (scenario == "id_missing" || scenario == "id_reset") assert(g_state.thrusters.pico_recovery_pending);
     if (scenario == "authority_sliced") assert(fault_messages == 0 && active_count == frames.size());
     if (scenario == "recover") assert(fault_messages == 1 && recovery_messages == 1);
     if (scenario == "rmt_busy") assert(fault_messages == 1 && recovery_messages == 1);
