@@ -8,6 +8,7 @@
 #include "config.h"
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
+#include "flight_schedule.h"
 #endif
 #include "state_types.h"
 #include "control/mixer.h"
@@ -1655,7 +1656,7 @@ void Task_ControlLoop(void* pv) {
         }
 
 #ifdef SROT_ICM42605
-        nav_timing::tick(nav_timing::Control, xTaskGetTickCount()-last >= period);
+        nav_timing::tick(nav_timing::Control, flight_schedule::resync(last, period, xTaskGetTickCount()));
 #endif
         vTaskDelayUntil(&last, period);
     }

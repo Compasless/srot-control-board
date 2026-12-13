@@ -14,7 +14,7 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 
 | Task | Core | Prio | Rate | Job |
 |---|---|---|---|---|
-| `Task_SensorRead` | 1 | 6 (4 with ICM) | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
+| `Task_SensorRead` | 1 | 6 (5 with ICM) | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
 | `Task_IcmRead` (ICM profiles) | 1 | 6 | 200 Hz data-ready wake, 1 ms retry timeout | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
 | `Task_ControlLoop` | 1 | 5 | 500 Hz | modes → cascade PID → mixer → `ThrusterState` |
 | `Task_DShot_RMT` | 1 | 5 | 500 Hz | thruster output (RMT DShot, or Pico link) |
@@ -24,6 +24,12 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 | `Task_LoRa_SD` | 0 | 1 | 8 Hz LoRa slots, 20 Hz maintenance | LoRa mission RX and GCS link, SD log, ESP-NOW |
 
 Control and DShot run every **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
+In ICM builds, SensorRead shares priority 5 with both loops so that overdue
+work cannot starve the BNO085 and Bar30. IcmRead retains priority 6. Control
+and DShot count a just-due release as an overrun and can start it immediately.
+If the release has already passed, each drops the backlog and waits for the
+next tick before resuming its 2 ms schedule. This changes scheduling only.
+Sensor age limits, output authority and safety messages are unchanged.
 
 ### Shared-state contract
 - Take one mutex, copy fast, release. **Never nest locks; never hold a lock across I/O**
