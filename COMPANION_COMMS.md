@@ -815,6 +815,13 @@ minimum over all runs. `A_CYCLES` is mean elapsed core cycles at `CPU_MHZ`.
 Cycles include interrupts and other work. These markers cannot count every
 context switch, e.g. a peer resuming an existing pass.
 
+In each ICM window, `BAR_PUB_N` counts pressure conversions published
+to shared state. `BAR_GAP_MS` measures the longest completed interval
+between publications, including one that crosses the window boundary.
+`BAR_AGE_MS` gives the maximum time from the pressure conversion midpoint
+to publication. Both are NaN for an empty window. A series of pressure
+frames may repeat a sample, so check these alongside SCALED_PRESSURE2.
+
 ### Control publication timing
 
 The ICM timing window also reports `PUB_N` (completed output snapshot writes,

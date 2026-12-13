@@ -190,8 +190,14 @@ static uint32_t s_step_ms = 0;      // when the current conversion was commanded
 static uint32_t s_sample_ms = 0;    // pressure conversion start for wall-clock cadence
 static uint32_t s_next_ms = 0;      // earliest start of the next sample
 static uint32_t s_d1 = 0;
+// SensorRead is the sole owner of 0x76. Wire collapses admission refusal
+// into a generic error, so keep that one bit across the synchronous call.
+static bool s_deferred = false;
+static bool s_retried = false;
+void noteDeferredTransfer() { s_deferred = true; }
 
 void begin() {
+    s_retried = false;
     s_calibrated = false;
     s_has_sample = false;
     s_reset_pending = false;
@@ -205,6 +211,15 @@ void begin() {
 
 static Poll failStep(uint32_t now) {
     s_step = Step::IDLE;
+    // Never re-read a potentially consumed ADC result. Discard the pair
+    // and start a fresh D1 on the next poll. Bound retries even when the
+    // bus never admits a transfer. Actual wire errors always back off.
+    if (s_deferred && !s_retried) {
+        s_retried = true;
+        s_next_ms = now;
+        return Poll::PENDING;
+    }
+    s_retried = false;
     s_next_ms = now + FAIL_BACKOFF_MS;
     if (s_fail_n < 255) ++s_fail_n;
     if (!s_has_sample) s_init_status = InitStatus::PRESSURE_INVALID;
@@ -253,6 +268,7 @@ static Poll pollRecovery(uint32_t now) {
 }
 
 Poll poll(Sample& out, float surface_mbar) {
+    s_deferred = false;
     const uint32_t now = millis();
     if (!s_calibrated) return pollRecovery(now);
 
@@ -280,6 +296,7 @@ Poll poll(Sample& out, float surface_mbar) {
     if (s_ms.getLastError() != 0) return failStep(now);
     s_step = Step::IDLE;
     s_next_ms = s_sample_ms + SAMPLE_PERIOD_MS;
+    s_retried = false;
     s_ms.compute(s_d1, d2);
 
     bool implausible = false;
