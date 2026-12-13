@@ -100,7 +100,8 @@ SROT_FLIGHT_IRAM static float closingRate(float error, float gain, float rateLim
 }
 #endif
 
-SROT_FLIGHT_IRAM static inline float updateRate(PID& pid, unsigned axis, float target, float rate, float dt,
+// One IRAM implementation for all three axes keeps the PID out of three separate call sites.
+SROT_FLIGHT_IRAM static SROT_FLIGHT_SHARED float updateRate(PID& pid, unsigned axis, float target, float rate, float dt,
                                float ffGain, float modelTorque = 0.f) {
 #ifdef SROT_ICM_CONTROL
     if (s_rate_filter_valid) rate = s_filtered_rates[axis];
