@@ -23,9 +23,15 @@ extern "C" void srot_nav_complete(uint8_t address, uint32_t elapsed, int error, 
     portEXIT_CRITICAL(&mux);
 }
 
-void tick(Task task, bool overrun) {
+void section(Section site, uint32_t us) {
     portENTER_CRITICAL(&mux);
-    windows[active].tick(task, overrun);
+    windows[active].section(site, us);
+    portEXIT_CRITICAL(&mux);
+}
+
+void tick(Task task, bool overrun, bool skipped) {
+    portENTER_CRITICAL(&mux);
+    windows[active].tick(task, overrun, skipped);
     portEXIT_CRITICAL(&mux);
 }
 

@@ -372,8 +372,10 @@ void Task_DShot_RMT(void* pv) {
         }
 
 #ifdef SROT_ICM42605
-        nav_timing::tick(nav_timing::Dshot, flight_schedule::resync(last, period, xTaskGetTickCount()));
-#endif
+        const auto release = flight_schedule::wait(last, period);
+        nav_timing::tick(nav_timing::Dshot, release.late, release.skipped);
+#else
         vTaskDelayUntil(&last, period);
+#endif
     }
 }

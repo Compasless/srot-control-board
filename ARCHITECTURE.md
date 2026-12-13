@@ -27,9 +27,10 @@ Control and DShot target **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
 This is a requested period. Measure actual rates from the completion counts.
 In ICM builds, SensorRead shares priority 5 with both loops so that overdue
 work cannot starve the BNO085 and Bar30. IcmRead retains priority 6. Control
-and DShot can start a just-due release immediately. Only late passes count as overruns.
-If the release has already passed, each drops the backlog and waits for the
-next tick before resuming its 2 ms schedule. This changes scheduling only.
+and DShot use the kernel delay result. If the next release is already due,
+each sleeps one tick and schedules from its actual wake time. This includes
+preemption between reading the clock and blocking. Strict overruns and
+skipped releases are counted separately. Neither loop replays overdue work.
 Sensor age limits, output authority and safety messages are unchanged.
 ICM control builds publish each BNO tilt reference immediately after polling,
 before pressure and calibration processing. The sensor mutex wait is one tick.

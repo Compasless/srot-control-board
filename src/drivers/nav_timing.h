@@ -11,6 +11,7 @@ enum Device : uint8_t { Bno, Icm, Baro, Unknown };
 enum Result : uint8_t { Ok, Deferred, TimedOut, Nack };
 enum PicoEvent : uint8_t { IdOk, IdInvalid, IdCrc, TlmOk, TlmCrc, RpmCrc, Rescan, Overflow, PicoEvents };
 enum Task : uint8_t { Sensor, Control, Dshot };
+enum Section : uint8_t { Admit, Move, Attitude, Depth, Mix, Sections };
 enum Step : uint8_t { Startup, Snapshot, Imu, Pressure, Analog, Calibration, Publish, Sleep };
 
 inline Device device(uint8_t address) {
@@ -58,7 +59,16 @@ struct Window {
         if (result == TimedOut) ++b.timeout;
     }
 
-    void tick(Task task, bool overrun) {
+    uint32_t skips[3];
+    struct { uint32_t calls, total, worst; } sections[Sections];
+    void section(Section site, uint32_t us) {
+        auto& m = sections[site];
+        ++m.calls;
+        m.total += us;
+        if (us > m.worst) m.worst = us;
+    }
+    void tick(Task task, bool overrun, bool skipped = false) {
+        if (skipped) ++skips[task];
         ++loops[task].count;
         if (overrun) ++loops[task].overrun;
     }
@@ -113,7 +123,8 @@ struct Window {
         if (gap > pubGapUs) pubGapUs = gap;
     }
     static constexpr unsigned baseFields = 49 + PicoEvents;
-    static constexpr unsigned fieldCount = baseFields + 6 + 2*lockSites;
+    static constexpr unsigned sectionStart = baseFields + 6 + 2*lockSites;
+    static constexpr unsigned fieldCount = sectionStart + 2 + 3*Sections;
     // Executed only by the MAVLink task, on the closed interval.
     float field(unsigned i, char (&name)[11]) const {
         static const char* const devices[] = {"BNO", "ICM", "BAR"};
@@ -136,6 +147,20 @@ struct Window {
             const unsigned task = (i-21)/2;
             snprintf(name, sizeof(name), "%s_%s", tasks[task], (i-21)%2 ? "OVR" : "N");
             return (i-21)%2 ? loops[task].overrun : loops[task].count;
+        }
+        if (i >= sectionStart + 2) {
+            static const char* const labels[Sections] = {"ADM", "MOV", "ATT", "DEP", "MIX"};
+            const unsigned j = i-sectionStart-2, index = j/3;
+            const auto& m = sections[index];
+            snprintf(name, sizeof(name), "A_%s_%s", labels[index], j%3==0 ? "N" : j%3==1 ? "US" : "MAX");
+            if (j%3 == 0) return m.calls;
+            if (!m.calls) return NAN;
+            return j%3 == 1 ? float(m.total)/m.calls : float(m.worst);
+        }
+        if (i >= sectionStart) {
+            const Task task = i == sectionStart ? Control : Dshot;
+            snprintf(name, sizeof(name), "%s_SKIP", tasks[task]);
+            return skips[task];
         }
         if (i >= baseFields + 6) {
             const unsigned index = (i-baseFields-6)/2;
@@ -182,7 +207,8 @@ struct Window {
     }
 };
 
-void tick(Task task, bool overrun);
+void tick(Task task, bool overrun, bool skipped = false);
+void section(Section site, uint32_t us);
 void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out);
 void tx(unsigned room, unsigned len, bool named, bool heartbeat);
 void pico(PicoEvent event);

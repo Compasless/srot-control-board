@@ -6,11 +6,16 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include "state_types.h"
 #include "comms/params.h"
 #include "control/attitude_control.h"
 #include "control/depth_control.h"
 #include "control/mixer.h"
 #include "control/pid.h"
+#ifdef SROT_ICM42605
+#include "drivers/nav_timing.h"
+void nav_timing::section(Section s, uint32_t) { assert(s == Mix); }
+#endif
 
 Params g_params{};
 #if SROT_ENABLE_GEOMETRIC_FRAMES
@@ -35,7 +40,8 @@ static mixer::Authority flightMix(float roll, float pitch, float yaw,
                                   float thr, float fwd, float lat,
                                   bool recovering = false, bool directionValid = true) {
     float norm[NUM_THRUSTERS];
-    const struct { bool pico_recovery_pending, direction_snapshot_valid; } in {recovering, directionValid};
+    const struct { bool pico_recovery_pending, direction_snapshot_valid; FlightMode mode; }
+        in {recovering, directionValid, FlightMode::AUTO};
 #include "flight_mix.inc"
     for (int m = 0; m < NUM_THRUSTERS; ++m) assert(fabsf(norm[m]) <= 1.0f + 1e-6f);
     return delivered;

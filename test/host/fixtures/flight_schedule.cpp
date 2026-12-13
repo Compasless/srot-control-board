@@ -17,18 +17,33 @@ static nav_timing::Window counts;
 void nav_timing::lockWait(uint8_t site, uint32_t elapsedUs, bool acquired) {
     counts.lockWait(site, elapsedUs, acquired);
 }
-void nav_timing::tick(Task task, bool late) { counts.tick(task, late); }
-#define xTaskGetTickCount() nowTick
-void vTaskDelayUntil(uint32_t* last, uint32_t period) { *last += period; }
+void nav_timing::tick(Task task, bool late, bool skipped) { counts.tick(task, late, skipped); }
+static unsigned sleeps, tickRace;
+TickType_t xTaskGetTickCount() { return nowTick; }
+BaseType_t xTaskDelayUntil(TickType_t* last, TickType_t period) {
+    nowTick += tickRace;
+    *last += period;
+    if ((int32_t)(*last-nowTick) <= 0) return pdFALSE;
+    nowTick = *last;
+    ++sleeps;
+    return pdTRUE;
+}
+void vTaskDelay(TickType_t ticks) {
+    assert(ticks == 1);
+    nowTick += ticks;
+    ++sleeps;
+}
 
 static uint32_t next(nav_timing::Task task, uint32_t last, uint32_t now) {
     nowTick = now;
+    sleeps = 0;
     const uint32_t period = 2;
     if (task == nav_timing::Control) {
 #include "control_loop.inc"
     } else {
 #include "dshot_rmt.inc"
     }
+    assert(sleeps == 1 && nowTick == last);
     return last;
 }
 
@@ -52,13 +67,17 @@ int main() {
             counts = {};
             assert(next(task, start, start) == start+2);
             assert(next(task, start, start+1) == start+2);
-            assert(next(task, start, start+2) == start+2); // just due
+            assert(next(task, start, start+2) == start+3); // due, must still block
+            tickRace = 1; // preempted between clock sample and kernel call
+            assert(next(task, start, start+1) == start+3);
+            tickRace = 0;
             for (uint32_t lag : {3u, 4u, 19u, 31642u}) {
                 uint32_t wake = next(task, start, start+lag);
                 assert(wake == start+lag+1);
                 assert(next(task, wake, wake+1) == wake+2);
             }
-            assert(counts.loops[task].count == 11 && counts.loops[task].overrun == 4);
+            assert(counts.loops[task].count == 12 && counts.loops[task].overrun == 4);
+            assert(counts.skips[task] == 6);
         }
     }
 }

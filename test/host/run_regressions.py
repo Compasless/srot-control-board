@@ -103,7 +103,7 @@ for name, modules in cases.items():
                 source = (root/f'src/tasks/task_{task}.cpp').read_text()
                 end = source.rindex('        vTaskDelayUntil(&last, period);')
                 start = source.rindex('#ifdef SROT_ICM42605', 0, end)
-                (Path(d)/f'{task}.inc').write_text(source[start:source.index(';', end)+1])
+                (Path(d)/f'{task}.inc').write_text(source[start:source.index('#endif', end)+6])
         if name == 'nav_timing':
             source = (root/'src/comms/mav_stream.cpp').read_text()
             start = source.index('static void sendNavTiming(')
