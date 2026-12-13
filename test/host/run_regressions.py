@@ -426,7 +426,7 @@ for name, modules in cases.items():
             end=source.index('        // Tune modes.',start)
             (Path(d)/'move_start.inc').write_text(source[start:end])
             start=source.index('        {\n            bool now_active =')
-            end=source.index('        vTaskDelayUntil(',start)
+            end=source.index('#ifdef SROT_ICM42605\n        nav_timing::profile(',start)
             (Path(d)/'move_publish.inc').write_text(source[start:end])
         if name in ('authority', 'authority_mongla7', 'authority_icm'):
             # The flight loop's own lines, so a loop that stops handing the mixer's
