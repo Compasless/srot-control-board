@@ -173,8 +173,8 @@ must record this firmware change alongside its gain snapshot.
 
 Standard and high-resolution firmware advance Bar30 conversions and
 startup/recovery PROM reads across sensor ticks. Standard OSR 256 retains 20 Hz sampling.
-Torpedo 7 ICM builds use continuous OSR 8192 conversions. SCALED_PRESSURE2
-defaults to 5 Hz. A failed enqueue leaves it due for a fresh snapshot.
+SCALED_PRESSURE2 defaults to 5 Hz. Scheduled heartbeat, pressure and attitude
+messages retry with the next fresh snapshot after an enqueue failure.
 Pressure/depth units and stale-data admission are unchanged. The sensor task
 reuses the accepted sample when auto-zero commits, avoiding a second conversion.
 Use `BARO_HEALT` (0 healthy, 1 jitter, 2 read failures, 3 awaiting

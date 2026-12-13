@@ -228,6 +228,26 @@ int main() {
     snap.gx = 0;
     assert(!mav_stream::sendVfrHud(snap) && !mav_stream::sendScaledPressure(snap, 1));
     snap.depth_ok = true;
+    uint32_t t_hb = 0;
+    const uint16_t iv_hb = 1000;
+    auto beat = [&](uint32_t now) {
+        using mav_stream::sendHeartbeat;
+        const auto& s = snap;
+#include "scheduled_heartbeat.inc"
+    };
+    snap.control_valid = false;
+    beat(1000);
+    snap.control_valid = true;
+    snap.armed = true;
+    accept_tx = false;
+    beat(1010);
+    assert(!t_hb && sent.empty());
+    accept_tx = true;
+    beat(1020);
+    beat(1030);
+    assert(t_hb == 1020 && sent.size() == 1);
+    assert(mavlink_msg_heartbeat_get_base_mode(&sent.back()) & MAV_MODE_FLAG_SAFETY_ARMED);
+    sent.clear();
     uint32_t last = UINT32_MAX-99;
     snap.pressure = 1012;
     snap.wtemp = 26;

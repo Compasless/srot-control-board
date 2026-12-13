@@ -269,10 +269,11 @@ pressure conversion following a CRC-checked calibration load. Depth freshness
 and the controller's pressure derivative use the pressure conversion midpoint
 on the ESP32 clock. The standard
 profile retains OSR 256 at a wall-clock 20 Hz.
-The Torpedo 7 ICM profiles and `esp32-bar30-osr8192` use continuous OSR 8192 conversions.
-Scheduled SCALED_PRESSURE2 runs just after heartbeat. A rejected write
-leaves pressure due for the next fresh snapshot. Small slips preserve phase
-and a slip of half an interval or more restarts the schedule.
+The optional `esp32-bar30-osr8192` profile uses continuous OSR 8192 conversions.
+Scheduled SCALED_PRESSURE2 runs just after heartbeat. A rejected heartbeat,
+pressure or attitude write stays due for the next fresh snapshot. Small
+pressure slips preserve phase. A slip of half an interval or more restarts
+the pressure schedule.
 Neither path waits for conversion completion inside a sensor tick. I2C transaction
 latency and timing alongside the IMU still require installed-hardware checks.
 

@@ -1457,17 +1457,18 @@ void update(uint32_t now) {
     // that closes on attitude. An operator opening Bondor's Setup tab must not be able to
     // blind an autonomous run. Anything a MISSION depends on belongs above this guard;
     // anything only a human reads belongs below it.
+    // A missed control snapshot cannot supply the arm bit. Retry next pass
+    // instead of silencing the link for a full heartbeat interval.
+    if (now - t_hb >= iv_hb && sendHeartbeat(s)) t_hb = now;
     if (mav_commands::paramDownloadActive()) {
-        if (now - t_hb >= iv_hb) { t_hb = now; sendHeartbeat(s); }
         if (iv_esc && now - t_esc >= iv_esc) { t_esc = now; sendEscStatus(s, now); }
-        if (iv_att && now - t_att >= iv_att) { t_att = now; sendAttitude(s, now); }
+        if (iv_att && now - t_att >= iv_att && sendAttitude(s, now)) t_att = now;
         return;
     }
 
-    if (now - t_hb  >= iv_hb) { t_hb  = now; sendHeartbeat(s); }
     servicePressure(s, now, iv_prs, t_prs);
     if (iv_sys && now - t_sys >= iv_sys) { t_sys = now; sendSysStatus(s); }
-    if (iv_att && now - t_att >= iv_att) { t_att = now; sendAttitude(s, now); }
+    if (iv_att && now - t_att >= iv_att && sendAttitude(s, now)) t_att = now;
     if (iv_imu && now - t_imu >= iv_imu) { t_imu = now; sendScaledImu(s, now); }
     if (iv_hud && now - t_hud >= iv_hud) { t_hud = now; sendVfrHud(s); }
     if (iv_bat && now - t_bat >= iv_bat) {
