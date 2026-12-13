@@ -23,10 +23,11 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 | `Task_Buzzer` | 0 | 1 | 200 Hz | buzzer melodies/alerts (uniform timing); self-detects events, gated by `BUZZ_MASK` |
 | `Task_LoRa_SD` | 0 | 1 | 8 Hz LoRa slots, 20 Hz maintenance | LoRa mission RX and GCS link, SD log, ESP-NOW |
 
-Control and DShot run every **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
+Control and DShot target **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
+This is a requested period. Measure actual rates from the completion counts.
 In ICM builds, SensorRead shares priority 5 with both loops so that overdue
 work cannot starve the BNO085 and Bar30. IcmRead retains priority 6. Control
-and DShot count a just-due release as an overrun and can start it immediately.
+and DShot can start a just-due release immediately. Only late passes count as overruns.
 If the release has already passed, each drops the backlog and waits for the
 next tick before resuming its 2 ms schedule. This changes scheduling only.
 Sensor age limits, output authority and safety messages are unchanged.
@@ -43,6 +44,9 @@ CRC-valid primary telemetry keeps that boot qualified if identity repeats
 go missing. A link timeout, uptime regression, startup neutral, invalid ID
 or incompatible protocol ends continuity. Recovery still requires a fresh
 compatible identity. Recovery reports the cause on entry via STATUSTEXT.
+When an intentional disarm alone has stopped output (reason 8), the Pico
+restarting its neutral timer adds no second warning. The operator sees
+`Output stopped by disarm`. Faults such as stale demand still report separately.
 The original identity stamp still expires for pre-arm and MAVLink reporting.
 
 ### Shared-state contract

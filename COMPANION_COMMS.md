@@ -746,8 +746,8 @@ identify which device held the bus. `ICM_BNO` and `ICM_BARO` remain the
 since-boot maxima in **ms** for entire driver polls, including any restart.
 
 `SNS_N`, `CTL_N` and `DSH_N` count completed SensorRead, Control and DShot
-loops. The same prefixes with `_OVR` count passes that reached the next
-release tick before blocking. `SNS_STEP` samples the sensor task phase and
+loops. The same prefixes with `_OVR` count passes strictly past the next
+release tick. Earlier builds through 9ebfe40 also counted equality. `SNS_STEP` samples the sensor task phase and
 `SNS_MS` gives elapsed ms in that phase at window close. Phase 0 is startup,
 1 snapshot, 2 BNO, 3 pressure, 4 analog inputs, 5 calibration, 6 publication
 and 7 sleep. A long phase with zero completions and a running ICM narrows
@@ -792,6 +792,26 @@ requests a 5 Hz identity retry via optional command flag 0x20 until a fresh
 report arrives. Earlier protocol 3 Picos ignore this bit and repeat at 1 Hz.
 Pre-arm still checks the actual receipt timestamp. Reboot or loss of primary
 telemetry invalidates the identity immediately on detection.
+
+### Control publication timing
+
+The ICM timing window also reports `PUB_N` (completed output snapshot writes,
+including disarmed writes) and `PUB_GAPUS` (longest completed interval in
+microseconds, including an interval crossing the window boundary). A missing
+interval yields NaN. Use the count to distinguish a stopped writer. A write
+does not imply that the demand was valid or permitted. `IN_MAXUS`, `PRE_MAXUS`,
+`PID_MAXUS` and `OUT_MAXUS` are maxima for the four existing wall-time phases.
+Maxima need not describe the same iteration.
+
+Each numbered lock site reports its longest acquisition attempt in microseconds
+(`L01_US` through `L35_US`, including preemption and failed attempts) and
+failure count (`L01_MISS` through `L35_MISS`). Zero can mean an unused site.
+The third argument of each numbered StateLock is its site. ControlLoop uses
+1–31, including 29 for publishing and 30 for the control status write.
+DShot uses 32 for reading demand, 33 for authority, 34 for feedback and
+35 for direction evidence. Compare publication and acquisition times before
+attributing a stale demand to a producer or consumer. These measurements
+change neither the mutex budgets nor the 20 ms output permission cutoff.
 
 ### ESC reply diagnostics
 

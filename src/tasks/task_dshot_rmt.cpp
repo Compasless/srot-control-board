@@ -89,7 +89,7 @@ void Task_DShot_RMT(void* pv) {
 #endif
 
         {
-            StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 32);
             if (lk.ok()) {   // refresh the cache; on a miss we keep the previous command
                 for (int i = 0; i < NUM_THRUSTERS; ++i) { out[i] = g_state.thrusters.throttle[i]; nrm[i] = g_state.thrusters.norm[i]; }
                 demand_armed = g_state.thrusters.armed;
@@ -112,7 +112,7 @@ void Task_DShot_RMT(void* pv) {
         // latched an output fault and every SROT_MOVE was refused. Waiting lets the holder
         // finish its hold. A frozen holder still times out, and the age limit catches it.
         {
-            StateLock lk(g_state.mtx_control, AUTHORITY_LOCK_WAIT_TICKS);
+            StateLock lk(g_state.mtx_control, AUTHORITY_LOCK_WAIT_TICKS, 33);
             if (lk.ok()) permission.observeAuthority(g_state.control.armed, millis());
         }
         if (kill_inhibit) permission.latchFault(32);
@@ -172,7 +172,11 @@ void Task_DShot_RMT(void* pv) {
         const uint32_t beforeRecovery = recovery.sequence();
         const auto recovery_output = recovery.update(demand_armed && !kill_inhibit, armed, qualified_link,
             pico_reboot, recovery_ack, millis(), !pico_starting);
-        if (beforeRecovery != recovery.sequence()) {
+        // An intentional disarm resets the Pico's startup-neutral timer.
+        // Keep genuine faults visible, including a stale output (reason 2).
+        const bool normal_stop = output_fault && permission.faultWhy() == 8 &&
+                                 pico_starting && qualified_link && !pico_reboot;
+        if (beforeRecovery != recovery.sequence() && !normal_stop) {
             const char* reason = pico_reboot ? "Pico recovery: reboot" :
                 !thruster_link::linkOk() ? "Pico recovery: telemetry expired" :
                 !identity_stamp ? "Pico recovery: identity unavailable" :
@@ -181,7 +185,7 @@ void Task_DShot_RMT(void* pv) {
             mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL, reason);
         }
         {
-            StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+            StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 34);
             if (lk.ok()) {
                 if (fresh) {
                     uint8_t present = 0;
@@ -293,7 +297,7 @@ void Task_DShot_RMT(void* pv) {
 #endif
                 uint8_t present = 0;
                 int16_t rpm_now[NUM_THRUSTERS] = {0};
-                { StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
+                { StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 35);
                   if (lk.ok()) {
                       for (int i = 0; i < NUM_THRUSTERS; ++i) {
                           rpm_now[i] = g_state.thrusters.rpm[i];

@@ -440,6 +440,9 @@ extern SystemState g_state;
 //     { StateLock lk(g_state.mtx_sensors); g_state.sensors.depth_m = d; }
 // Real-time callers should check ok() and skip the cycle if the lock timed out.
 // -----------------------------------------------------------------------------
+#ifdef SROT_ICM42605
+namespace nav_timing { void lockWait(uint8_t site, uint32_t elapsedUs, bool acquired); }
+#endif
 class StateLock {
 public:
     // Default timeout is BOUNDED (not portMAX_DELAY): a comms/RX handler must never
@@ -448,6 +451,14 @@ public:
     // explicit timeout; every caller checks ok() and skips on miss.
     explicit StateLock(SemaphoreHandle_t m, TickType_t timeout = pdMS_TO_TICKS(20))
         : _m(m) { _ok = (_m != nullptr) && (xSemaphoreTake(_m, timeout) == pdTRUE); }
+    // Explicitly numbered ControlLoop sites only. Capture time before the
+    // delegated constructor so the metric includes scheduler delay on wake.
+#ifdef SROT_ICM42605
+    StateLock(SemaphoreHandle_t m, TickType_t timeout, uint8_t site, uint32_t start = micros())
+        : StateLock(m, timeout) { nav_timing::lockWait(site, micros() - start, _ok); }
+#else
+    StateLock(SemaphoreHandle_t m, TickType_t timeout, uint8_t) : StateLock(m, timeout) {}
+#endif
     ~StateLock() { if (_ok) xSemaphoreGive(_m); }
     bool ok() const { return _ok; }
     // non-copyable

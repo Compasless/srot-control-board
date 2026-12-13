@@ -383,7 +383,7 @@ void Task_SensorRead(void* pv) {
 
 #ifdef SROT_ICM42605
         const TickType_t now = xTaskGetTickCount();
-        nav_timing::tick(nav_timing::Sensor, now-last >= period);
+        nav_timing::tick(nav_timing::Sensor, now-last > period);
         nav_timing::mark(nav_timing::Sleep);
         if (now-last >= period) last = now;
 #endif
