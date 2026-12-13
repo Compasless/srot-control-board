@@ -123,7 +123,9 @@ int main() {
     assert(thruster_link::s_uart.bytes.size() == sizeof(tl_cmd_t));
     memcpy(&command, thruster_link::s_uart.bytes.data(), sizeof(command));
     assert(command.active_mask == 0x7f && command.crc == tl_cmd_crc(&command));
-    assert(command.flags == (TL_FLAG_ARMED | TL_FLAG_MODE_RPM));
+    // The optional reply counters must be requested without changing protocol 3.
+    assert(TL_FLAG_ESC_STATS == 0x10);
+    assert(command.flags == (TL_FLAG_ARMED | TL_FLAG_MODE_RPM | TL_FLAG_ESC_STATS));
     thruster_link::s_uart.room = sizeof(tl_cmd_t) - 1;
     thruster_link::s_uart.bytes.clear();
     thruster_link::send(out, true, false, false, false, 0x7f);

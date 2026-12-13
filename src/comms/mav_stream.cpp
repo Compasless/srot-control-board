@@ -81,6 +81,8 @@ struct Snap {
     float   esc_warning = NAN;         // fresh TL_ST_WARNING mask, NaN when unknown
     float   rpm_direction = NAN, rpm_reversing = NAN;
     uint8_t esc_present = 0;            // bit i = thruster i sending telemetry (connected)
+    tl_esc_stats_t esc_stats{};
+    uint32_t esc_stats_stamp_ms = 0;
     bool    thr_link_ok = false;        // Pico link alive
     // AUTO movement (SROT_MOVE progress/telemetry)
     bool     mv_active = false;
@@ -223,6 +225,10 @@ static void snapshot(Snap& s) {
                     if (thr.esc_status[i] & TL_ST_REVERSING) reversing |= 1u << i;
                 }
                 s.esc_warning = warnings;
+                if (thr.esc_stats_stamp_ms) {
+                    s.esc_stats = thr.esc_stats;
+                    s.esc_stats_stamp_ms = thr.esc_stats_stamp_ms;
+                }
                 const uint8_t active = mixer::activeOutputMask();
                 if ((tracked & active) == active) {
                     s.rpm_direction = known & active;
@@ -1345,6 +1351,34 @@ static void configBanner(uint32_t now) {
     }
 }
 
+// At most one low-priority field per 100 Hz pass, after the control and
+// navigation streams. Leave half the TX ring free for the next burst. Every
+// field in one observation has the same ESP32 receipt time, even across ticks.
+static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
+    static uint32_t window_stamp = 0;
+    static uint8_t field = 0;
+    const uint32_t stamp = s.esc_stats_stamp_ms;
+    if (!named_interval_ms || !s.thr_link_ok || !stamp ||
+        millis() - stamp >= TL_ESC_STALE_MS || !s.esc_stats.window_ms) return;
+    if (stamp != window_stamp) {
+        if (window_stamp && named_interval_ms > TL_ESC_WINDOW_MS &&
+            stamp - window_stamp < named_interval_ms) return;
+        window_stamp = stamp;
+        field = 0;
+    }
+    constexpr int tx_reserve = 512;
+    constexpr int frame_bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
+    if (field >= 4 * TL_NUM_THRUSTERS || MAVLINK_SERIAL.availableForWrite() < tx_reserve + frame_bytes) return;
+    const uint8_t pin = field / 4;
+    const auto& counts = s.esc_stats.counts[pin];
+    const uint16_t values[] = {counts.erpm, counts.edt, counts.crc_error, counts.none};
+    static const char* const prefixes[] = {"ESC_ERPM", "ESC_EDT", "ESC_CRC", "ESC_NONE"};
+    char name[11];
+    snprintf(name, sizeof(name), "%s%u", prefixes[field % 4], unsigned(pin + 1));
+    sendNamed(stamp, name, values[field % 4] * 1000.0f / s.esc_stats.window_ms);
+    ++field;
+}
+
 void update(uint32_t now) {
     configBanner(now);
     static uint32_t t_hb = 0, t_sys = 0, t_att = 0, t_imu = 0,
@@ -1680,6 +1714,7 @@ void update(uint32_t now) {
         // HEAP never shows in a current value.
         sendNamed(now, "HEAP_MIN", (float)ESP.getMinFreeHeap());
     }
+    sendEscReplyRate(s, iv_nvf);
 }
 
 }  // namespace mav_stream

@@ -22,10 +22,34 @@ static uint32_t        s_identity_stamp_ms = 0;
 static tl_rpm_evidence_t s_rpm_evidence{};
 static uint64_t s_rpm_evidence_stamp_us = 0;
 static uint16_t s_rpm_evidence_epoch = 1;
+static tl_esc_stats_t s_esc_stats{};
+static uint32_t s_esc_stats_stamp_ms = 0;
 
 static void invalidateRpmEvidence() {
     if (s_rpm_evidence_stamp_us && ++s_rpm_evidence_epoch == 0) ++s_rpm_evidence_epoch;
     s_rpm_evidence_stamp_us = 0;
+}
+
+// Validate the new side channel independently. Each driver poll has exactly
+// one outcome on each of the eight pins. A diagnostic never refreshes linkOk().
+static void acceptEscStats(const tl_esc_stats_t& frame) {
+    if (frame.crc != tl_esc_stats_crc(&frame)) { ++s_crc_errs; return; }
+    const uint32_t now = millis();
+    const int32_t skew = (int32_t)(frame.uptime_ms - s_pico_uptime);
+    if (frame.schema != TL_ESC_SCHEMA || frame.window_ms < TL_ESC_WINDOW_MS ||
+        frame.window_ms > TL_ESC_MAX_WINDOW_MS || !s_last_tlm_ms ||
+        now - s_last_tlm_ms >= PICO_LINK_TIMEOUT_MS ||
+        skew <= -(int32_t)TL_ESC_SEND_MS || skew >= (int32_t)TL_ESC_SEND_MS ||
+        (s_esc_stats_stamp_ms && (int32_t)(frame.uptime_ms - s_esc_stats.uptime_ms) <= 0)) return;
+    uint32_t polls = 0;
+    for (const auto& c : frame.counts) {
+        const uint32_t total = c.erpm + c.edt + c.crc_error + c.none;
+        if (!total || total > (frame.window_ms + 1u) * 1000u / TL_OUT_PERIOD_US ||
+            (polls && polls != total)) return;
+        polls = total;
+    }
+    s_esc_stats = frame;
+    s_esc_stats_stamp_ms = now;
 }
 
 void begin() {
@@ -60,7 +84,8 @@ void send(const int16_t cmd[NUM_THRUSTERS], bool armed, bool estop, bool rpm_mod
     c.magic1 = TL_MAGIC_CMD_1;
     c.seq    = s_seq++;
     c.flags  = (armed ? TL_FLAG_ARMED : 0) | (estop ? TL_FLAG_ESTOP : 0)
-             | (rpm_mode ? TL_FLAG_MODE_RPM : 0) | (beep ? TL_FLAG_BEEP : 0);
+             | (rpm_mode ? TL_FLAG_MODE_RPM : 0) | (beep ? TL_FLAG_BEEP : 0)
+             | (active_mask ? TL_FLAG_ESC_STATS : 0);
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) c.cmd[i] = cmd[i];
     c.active_mask = active_mask;
     c.crc = tl_cmd_crc(&c);
@@ -93,6 +118,7 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
     uint8_t rpm_updated = 0;
     if (!s_last_tlm_ms || millis() - s_last_tlm_ms >= PICO_LINK_TIMEOUT_MS) {
         s_identity_stamp_ms = 0;
+        s_esc_stats_stamp_ms = 0;
         invalidateRpmEvidence();
     }
 
@@ -104,16 +130,23 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
         s_last_byte_ms = millis();                        // any byte = the Pico is alive
         if (s_rx_idx == 0)      { if (b == TL_MAGIC_TLM_0) buf[s_rx_idx++] = b; }
         else if (s_rx_idx == 1) {
-            if (b == TL_MAGIC_TLM_1 || b == TL_MAGIC_ID_1 || b == TL_MAGIC_RPM_1) {
+            if (b == TL_MAGIC_TLM_1 || b == TL_MAGIC_ID_1 || b == TL_MAGIC_RPM_1 || b == TL_MAGIC_ESC_1) {
                 buf[s_rx_idx++] = b;
                 expected = b == TL_MAGIC_TLM_1 ? sizeof(tl_tlm_t) :
-                           (b == TL_MAGIC_ID_1 ? sizeof(tl_identity_t) : sizeof(tl_rpm_evidence_t));
+                           b == TL_MAGIC_ID_1 ? sizeof(tl_identity_t) :
+                           b == TL_MAGIC_ESC_1 ? sizeof(tl_esc_stats_t) : sizeof(tl_rpm_evidence_t);
             } else s_rx_idx = b == TL_MAGIC_TLM_0 ? 1 : 0;
         }
         else {
             buf[s_rx_idx++] = b;
             if (s_rx_idx >= expected) {
                 s_rx_idx = 0;
+                if (buf[1] == TL_MAGIC_ESC_1) {
+                    tl_esc_stats_t frame;
+                    memcpy(&frame, buf, sizeof(frame));
+                    acceptEscStats(frame);
+                    continue;
+                }
                 if (buf[1] == TL_MAGIC_RPM_1) {
                     tl_rpm_evidence_t frame;
                     memcpy(&frame, buf, sizeof(frame));
@@ -157,6 +190,7 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
                 if (s_last_tlm_ms && (int32_t)(t.uptime_ms - s_pico_uptime) < 0) {
                     if (++s_pico_reset_seq == 0) ++s_pico_reset_seq;
                     s_identity_stamp_ms = 0;
+                    s_esc_stats_stamp_ms = 0;
                     invalidateRpmEvidence();
                     s_rpm_evidence.boot_us = 0;
                 }
@@ -174,6 +208,15 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
 }
 
 bool linkOk() { return s_last_tlm_ms != 0 && (millis() - s_last_tlm_ms) < PICO_LINK_TIMEOUT_MS; }
+
+void escStats(tl_esc_stats_t& frame, uint32_t& stamp_ms) {
+    if (!linkOk() || !s_esc_stats_stamp_ms || millis() - s_esc_stats_stamp_ms >= TL_ESC_STALE_MS) {
+        stamp_ms = 0;
+        return;
+    }
+    if (stamp_ms != s_esc_stats_stamp_ms) frame = s_esc_stats;
+    stamp_ms = s_esc_stats_stamp_ms;
+}
 
 bool buildIdentity(tl_identity_t& identity, uint32_t& stamp_ms) {
     const bool valid = linkOk() && s_identity_stamp_ms &&
@@ -208,6 +251,7 @@ void resyncRx() {
         remaining -= count;
     }
     s_rx_idx = 0;
+    s_esc_stats_stamp_ms = 0;
     invalidateRpmEvidence();
 }
 

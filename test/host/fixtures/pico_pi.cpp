@@ -79,6 +79,7 @@ int main() {
     packet(BidirDshotTelemetryType::VOLTAGE,0);
     packet(BidirDshotTelemetryType::CHECKSUM_ERROR,0);
     packet(BidirDshotTelemetryType::NO_PACKET,0);
+    assert(s_tc_erpm[0]==2 && s_tc_edt[0]==1 && s_tc_crc[0]==1 && s_tc_none[0]==1);
     output(2000);
     assert(s_rpm_sample_us[0]==measured && !s_rpm_new[0]);
     assert(s_raw_sequence[0]==sequence && s_raw_stamp_us[0]==measured);

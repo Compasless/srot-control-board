@@ -720,6 +720,45 @@ output continuously for 500 ms. A quiet motor at arm is not reported as missing.
 The first missing response is WARNING; a channel previously seen on `ESC_PRES`
 that then stops responding under command is ERROR.
 
+### ESC reply diagnostics
+
+For the current presence check, read `count[0..3]` in both
+`ESC_TELEMETRY_1_TO_4` and `ESC_TELEMETRY_5_TO_8` with a fresh Pico link.
+Each bit-sized value is 1 for an active output with a valid reply in the last
+500 ms. A stationary ESC can report zero RPM and still be present. `ESC_PRES`
+retains earlier detections until the ESP32 restarts.
+
+With both processors updated, the USB MAVLink stream also carries these
+`NAMED_VALUE_FLOAT` values. Replace N with the physical output number 1–8.
+All four measure driver poll outcomes per second, including while disarmed.
+
+| Name | Meaning |
+| --- | --- |
+| `ESC_ERPMN` | Valid speed replies, including reports of zero speed |
+| `ESC_EDTN` | Valid extended telemetry replies |
+| `ESC_CRCN` | Replies the DShot decoder rejected, including checksum and invalid period errors |
+| `ESC_NONEN` | Polls with no packet available |
+
+For example, a high `ESC_NONE1` with zero `ESC_ERPM1` and `ESC_EDT1` means
+GP6 got no usable answers. A high `ESC_CRC1` points to decode errors. Neither
+identifies a defective part by itself. All eight pins are sampled, including
+the inactive eighth output of frame 4. Its raw replies cannot enable it.
+
+The optional protocol 3 command flag `0x10` requests a CRC16-protected
+`AA 5A` frame (schema 1, 75 bytes). The Pico records the actual duration of
+each 1000–1100 ms window and discards partial windows across link or DShot
+mode changes. The ESP32 converts counts to rates, drops observations at
+1250 ms and clears them on link loss, resync or Pico restart. The ordinary
+telemetry and identity checks still apply. Older firmware on either end,
+unidirectional DShot and the RMT backend provide no reply rates.
+
+Group readings by their common ESP32 receipt `time_boot_ms`. Only compare
+complete groups from the same window. Show missing or stale fields as
+`--` and expire a cached group after 2.5 seconds. USB sends at most one
+field per MAVLink task pass (32 messages, at most 960 bytes per second at
+the default rate). Busy TX buffers and parameter downloads can omit fields.
+Disabling the named stream suppresses these values. The LoRa link is unchanged.
+
 ---
 
 ## 7. Payload (torpedo / dropper / lights)
@@ -1111,7 +1150,7 @@ uses the original board receipt time of the identity frame as every message's
 `time_boot_ms`. Each B field is an exact unsigned 16-bit integer carried in a
 float. Reconstruct bytes `2*i`, `2*i+1` as the low then high byte of `PIC_Bi`,
 and encode the resulting 16 bytes as lowercase hexadecimal. Target 2 denotes
-RP2350 and backend 1 denotes PIO DShot. `PIC_PROTO=1` names the current command/
+RP2350 and backend 1 denotes PIO DShot. `PIC_PROTO=3` names the current command/
 telemetry compatibility revision. `PIC_SCHEMA=0` clears identity when unknown,
 stale, reset, on the standalone RMT backend or when the snapshot mutex is busy.
 Hosts must require all fields from one receipt timestamp, invalidate on schema 0,

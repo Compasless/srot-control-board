@@ -188,6 +188,8 @@ void Task_DShot_RMT(void* pv) {
                 thruster_link::rpmEvidence(g_state.thrusters.rpm_evidence,
                                           g_state.thrusters.rpm_evidence_stamp_us,
                                           g_state.thrusters.rpm_evidence_epoch);
+                thruster_link::escStats(g_state.thrusters.esc_stats,
+                                       g_state.thrusters.esc_stats_stamp_ms);
                 g_state.thrusters.link_ok = thruster_link::linkOk();
                 g_state.thrusters.pico_recovery_pending = recovery.pending();
                 g_state.thrusters.pico_recovery_seq = recovery.sequence();

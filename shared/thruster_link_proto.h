@@ -27,6 +27,12 @@
 #define TL_MAGIC_CFG_1     0x57
 #define TL_MAGIC_ID_1      0x58
 #define TL_MAGIC_RPM_1     0x59
+#define TL_MAGIC_ESC_1     0x5A
+#define TL_ESC_SCHEMA      1
+#define TL_ESC_WINDOW_MS   1000u
+#define TL_ESC_MAX_WINDOW_MS 1100u
+#define TL_ESC_SEND_MS     50u
+#define TL_ESC_STALE_MS    1250u
 #define TL_RPM_SCHEMA      1
 #define TL_ID_SCHEMA       1
 #define TL_PROTOCOL_REV    3
@@ -39,6 +45,7 @@
 #define TL_FLAG_MODE_RPM   0x02   // 0 = raw DShot value in cmd[]; 1 = signed target RPM (Stage 2)
 #define TL_FLAG_ESTOP      0x04   // hard stop request from the ESP32
 #define TL_FLAG_BEEP       0x08   // one-shot: play a beacon chirp on the ESCs (disarmed only)
+#define TL_FLAG_ESC_STATS  0x10   // optional reply counters, ignored by older protocol 3 Picos
 
 // Per-ESC status byte (mirrors bidir-DShot extended-telemetry flags where available)
 #define TL_ST_RPM_VALID    0x01   // a fresh valid eRPM was decoded this window
@@ -101,6 +108,22 @@ typedef struct __attribute__((packed)) {
     uint16_t crc;
 } tl_rpm_evidence_t;
 
+// One outcome per physical DShot input poll, including unused outputs. This
+// optional frame never substitutes for tl_tlm_t or changes output permissions.
+typedef struct __attribute__((packed)) {
+    uint16_t erpm, edt, crc_error, none;
+} tl_esc_counts_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t magic0, magic1, schema;
+    uint32_t uptime_ms;                     // end of the Pico observation window
+    uint16_t window_ms;
+    tl_esc_counts_t counts[TL_NUM_THRUSTERS];
+    uint16_t crc;
+} tl_esc_stats_t;
+static_assert(sizeof(tl_esc_stats_t) == 75, "ESC reply counter schema 1");
+static_assert(sizeof(tl_esc_stats_t) <= sizeof(tl_rpm_evidence_t), "UART parser buffer");
+
 // --- ESP32 -> Pico : RPM closed-loop config (sent on boot + on change) --------
 // Lets the ESP32 (and MOTOR_TUNE) set the Pico's per-motor RPM control gains without
 // reflashing. Applied when a CRC-valid cfg frame arrives.
@@ -147,4 +170,7 @@ static inline uint16_t tl_identity_crc(const tl_identity_t* t) {
 }
 static inline uint16_t tl_rpm_evidence_crc(const tl_rpm_evidence_t* t) {
     return tl_crc16((const uint8_t*)t, sizeof(tl_rpm_evidence_t) - sizeof(uint16_t));
+}
+static inline uint16_t tl_esc_stats_crc(const tl_esc_stats_t* t) {
+    return tl_crc16((const uint8_t*)t, sizeof(tl_esc_stats_t) - sizeof(uint16_t));
 }

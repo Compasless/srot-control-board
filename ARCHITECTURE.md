@@ -368,6 +368,16 @@ propulsion restart. The Pico separately monitors actual output cadence. Arming
 checks compatible identity, link, active-frame ESC presence and startup/fault
 status. Deploy paired Hengla/Pico images. Installed recovery remains unverified.
 
+For ESC diagnostics, the ESP32 sets the optional protocol 3 flag
+`TL_FLAG_ESC_STATS` when an output mask is configured. In bidirectional mode
+the Pico takes one-second differences of the four reply counters for each pin.
+The USB debug printer has an independent baseline. Core 1 sends the completed
+window after regular telemetry over UART2. Older firmware on either processor
+continues using the same command and telemetry layouts without these diagnostics.
+The ESP32 reports the rates over USB MAVLink and the companion router, outside
+the control path. They never refresh the Pico link or qualify an ESC for arming.
+See [ESC reply diagnostics](COMPANION_COMMS.md#esc-reply-diagnostics).
+
 ### Safety & housekeeping
 Leak, low-battery and GCS-loss failsafes request SURFACE. With `ARMING_CHECK=1`,
 fresh Hall power-cut telemetry refuses arming with `PreArm: thruster power cut`.

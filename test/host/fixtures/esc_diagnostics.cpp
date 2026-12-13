@@ -4,7 +4,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "common/mavlink.h"
+#include "Arduino.h"
 #include "config.h"
+#include "thruster_link_proto.h"
 
 #define MAV_SEVERITY_ERROR 3
 #define MAV_SEVERITY_WARNING 4
@@ -17,6 +20,8 @@ struct Snap {
     uint8_t esc_present = 0;
     float esc_warning = NAN;
     float demand[NUM_THRUSTERS]{};
+    tl_esc_stats_t esc_stats{};
+    uint32_t esc_stats_stamp_ms = 0;
 };
 
 static std::vector<std::pair<uint8_t, std::string>> status_texts;
@@ -29,6 +34,56 @@ static void queueStatusText(uint8_t severity, const char* message) {
 
 #include "esc_diagnostics.inc"
 
+static std::vector<mavlink_named_value_float_t> rates;
+namespace mav {
+static void tx(const mavlink_message_t& m) {
+    assert(m.msgid == MAVLINK_MSG_ID_NAMED_VALUE_FLOAT && m.sysid == 1 && m.compid == 1);
+    mavlink_named_value_float_t v{};
+    mavlink_msg_named_value_float_decode(&m, &v);
+    rates.push_back(v);
+}
+}
+#include "esc_reply_rates.inc"
+
+static void checkRates() {
+    Snap s;
+    s.thr_link_ok = true;
+    host_millis = 2000;
+    sendEscReplyRate(s, 500);
+    assert(rates.empty()); // legacy Pico, no made-up zeros
+    s.esc_stats_stamp_ms = host_millis;
+    s.esc_stats.window_ms = 1050;
+    for (auto& c : s.esc_stats.counts) c = {1050, 210, 21, 819};
+    sendEscReplyRate(s, 0);
+    host_serial_room = 128;
+    sendEscReplyRate(s, 500);
+    assert(rates.empty());
+    host_serial_room = 1024;
+    const char* stems[] = {"ESC_ERPM", "ESC_EDT", "ESC_CRC", "ESC_NONE"};
+    const float expected[] = {1000, 200, 20, 780};
+    for (int i = 0; i < 32; ++i) {
+        host_millis += 10;
+        sendEscReplyRate(s, 500);
+        assert(rates.size() == size_t(i + 1));
+        const auto& v = rates.back();
+        assert(v.time_boot_ms == 2000 && v.value == expected[i % 4]);
+        assert(std::string(v.name) == stems[i % 4] + std::to_string(i / 4 + 1));
+    }
+    sendEscReplyRate(s, 500);
+    host_millis = s.esc_stats_stamp_ms = 3000;
+    s.thr_link_ok = false;
+    sendEscReplyRate(s, 500);
+    s.thr_link_ok = true;
+    sendEscReplyRate(s, 2000);
+    assert(rates.size() == 32);
+    sendEscReplyRate(s, 500);
+    assert(rates.size() == 33 && rates.back().time_boot_ms == 3000);
+    host_millis += TL_ESC_STALE_MS;
+    sendEscReplyRate(s, 500);
+    assert(rates.size() == 33);
+    puts("ESC diagnostic rates: 32 MAVLink fields, timing, stale data, TX reserve and legacy Pico PASS");
+}
+
 static void sample(Snap& snap, uint32_t now) {
     snap.demand_valid = true;
     snap.demand_stamp_ms = now;
@@ -36,6 +91,7 @@ static void sample(Snap& snap, uint32_t now) {
 }
 
 int main() {
+    checkRates();
     Snap snap;
     snap.armed = true;
     snap.thr_link_ok = true;
