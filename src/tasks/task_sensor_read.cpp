@@ -76,6 +76,28 @@ void Task_SensorRead(void* pv) {
         const uint32_t bnoStart = micros();
 #endif
         bool imu_new = bno085::poll(imu);
+#ifdef SROT_ICM_CONTROL
+        // Publish tilt before pressure, ADC, yaw alignment or calibration work.
+        // Retry a missed publication without refreshing the receipt timestamp.
+        {
+            static uint32_t published = 0;
+            const uint32_t stamp = bno085::attitudeValid() && imu.acc_accuracy
+                                 ? imu.attitude_receipt_us : 0;
+            if (stamp != published) {
+                StateLock lock(g_state.mtx_sensors, 1);
+                if (lock.ok()) {
+                    auto& reference = g_state.sensors.icm_reference;
+                    reference.attitude = {imu.qw, {imu.qx, imu.qy, imu.qz}};
+                    reference.level_roll = level_r;
+                    reference.level_pitch = level_p;
+                    reference.yaw_offset = yaw_ref::offset();
+                    reference.stamp_us = published = stamp;
+                } else {
+                    nav_timing::referenceLockMiss();
+                }
+            }
+        }
+#endif
 #ifdef SROT_ICM42605
         const uint32_t baroStart = micros();
         const uint32_t bnoDuration = baroStart-bnoStart;
@@ -188,21 +210,7 @@ void Task_SensorRead(void* pv) {
             mav_stream::queueStatusText(sev, yaw_ref::stateText());
         }
         const float yaw_abs_off = yaw_ref::offset();   // 0 unless an alignment locked
-#ifdef SROT_ICM_CONTROL
-        // Publish the reference before any synchronous calibration save.
-        {
-            StateLock lock(g_state.mtx_sensors, 0);
-            if (lock.ok()) {
-                auto& reference = g_state.sensors.icm_reference;
-                reference.attitude = {imu.qw, {imu.qx, imu.qy, imu.qz}};
-                reference.level_roll = level_r;
-                reference.level_pitch = level_p;
-                reference.yaw_offset = yaw_abs_off;
-                reference.stamp_us = bno085::attitudeValid() && imu.acc_accuracy
-                    ? imu.attitude_receipt_us : 0;
-            }
-        }
-#endif
+
 
 #if (!defined(SROT_ICM42605) || defined(SROT_ICM_CONTROL)) && !defined(SROT_ICM_OUTPUT_ISOLATED)
         // Skip automatic calibration saves during temporary ICM captures.

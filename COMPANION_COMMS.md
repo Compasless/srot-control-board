@@ -769,6 +769,15 @@ with a 512-byte reserve. Values retain their snapshot time and expire after
 400 ms or on replacement. KILL, KILL_FAULT, ICM_CTRL, ICM_REF and FRAME_ACT
 remain immediate.
 
+After bias seeding, each new aligned BNO reference is classified once.
+`REF_OLD` counts ages above 35 ms, `REF_HIST` missing alignment history,
+`REF_GRAV` force or gravity disagreement, `REF_RATE` excessive transverse
+rate, `REF_ERR` excessive tilt error and `REF_OK` accepted corrections.
+`REF_LOCK` counts failed one-tick publication takes. `REF_P99US` (1 ms bin
+upper edge) and `REF_MAXUS` measure receipt-to-ICM-edge age of accepted
+corrections. `REF_GAPUS` is the longest completed interval between accepted
+corrections. It crosses window boundaries and cannot measure an ongoing gap.
+
 ### ESC reply diagnostics
 
 For the current presence check, read `count[0..3]` in both

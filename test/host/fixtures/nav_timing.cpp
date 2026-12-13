@@ -50,6 +50,18 @@ int main() {
     w.tick(Control, false);
     assert(w.loops[Sensor].count == 1 && w.loops[Control].count == 2);
     assert(w.loops[Control].overrun == 1 && !w.loops[Sensor].overrun);
+    assert(std::isnan(w.refP99()));
+    inertial::ReferenceCheck ref;
+    ref.result = inertial::ReferenceCheck::Accepted;
+    ref.ageUs = 7800;
+    for (unsigned i=0; i<99; ++i) w.recordRef(ref,10000);
+    ref.ageUs = 34000;
+    w.recordRef(ref,55000);
+    ref.result = inertial::ReferenceCheck::Old;
+    ref.ageUs = 51000;
+    w.recordRef(ref,72000);
+    assert(w.refMaxUs == 34000 && w.refP99() == 8000 && w.refGapUs == 55000);
+    assert(w.refCounts[inertial::ReferenceCheck::Old] == 1);
     w.recordTx(100, 30, true, false);
     w.recordTx(70, 40, false, false);
     w.recordTx(18, 21, false, true);

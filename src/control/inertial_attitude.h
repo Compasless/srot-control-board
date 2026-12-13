@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "config.h"
 #include "control/rotation.h"
+#include "control/reference_check.h"
 
 namespace inertial {
 using rotation::Quaternion;
@@ -17,7 +18,9 @@ public:
     static constexpr uint32_t tiltMaxAgeUs = 3000000;
 
     bool advance(uint32_t stamp, Vector gyro, Vector accel, uint32_t refStamp,
-                 Quaternion ref, ArmState armState, bool propulsionQuiet) {
+                 Quaternion ref, ArmState armState, bool propulsionQuiet,
+                 ReferenceCheck* check = nullptr) {
+        if (check) *check = {};
         if (!stamp || stamp == previous_) return false;
         const uint32_t gap = stamp-previous_;
         const bool continuous = previous_ && gap <= gyroMaxAgeUs;
@@ -110,6 +113,13 @@ public:
         next_ = (next_+1)%historySize;
         if (used_ < historySize) ++used_;
 
+        // Classify each distinct, time-aligned reference once. A repeated
+        // sample must not become a new rejection as its timestamp ages.
+        if (check && refStamp && int32_t(stamp-refStamp) >= 0 && refStamp != observed_) {
+            observed_ = refStamp;
+            check->ageUs = stamp-refStamp;
+            check->result = refRecent ? ReferenceCheck::History : ReferenceCheck::Old;
+        }
         if (refRecent && refStamp != lastReference_) {
             // Compare in a common time slice, then apply a bounded correction in world tilt.
             lastReference_ = refStamp;
@@ -117,10 +127,19 @@ public:
                 const Point& point = history_[(next_+historySize-1-i)%historySize];
                 if (static_cast<int32_t>(refStamp-point.stamp) < 0) continue;
                 // Rotation around gravity leaves the tilt reference usable during a yaw turn.
-                if (refStamp-point.stamp > 10000 || !agreesWithRef ||
-                    (gyro-bias_).cross(referenceDown).norm() > .45f) break;
+                if (refStamp-point.stamp > 10000) break;
+                if (!agreesWithRef) {
+                    if (check) check->result = ReferenceCheck::Gravity;
+                    break;
+                }
+                if ((gyro-bias_).cross(referenceDown).norm() > .45f) {
+                    if (check) check->result = ReferenceCheck::Rate;
+                    break;
+                }
+                if (check) check->result = ReferenceCheck::Error;
                 const Vector error = point.attitude.rotate(rotation::tiltError(point.attitude, ref));
                 if (error.norm() < .26f) {
+                    if (check) check->result = ReferenceCheck::Accepted;
                     const float elapsed = (stamp-lastBnoTilt_)*1e-6f;
                     const float gain = .5f*(elapsed < .020f ? elapsed : .020f);
                     attitude_ = (Quaternion::fromVector({error.x*gain,error.y*gain,0}) *
@@ -161,7 +180,7 @@ public:
         initialized_ = false;
         resetBiasSeed();
         next_ = used_ = 0;
-        lastReference_ = 0;
+        lastReference_ = observed_ = 0;
         latestReference_ = previousReference_ = {};
         quietSince_ = 0;
         gravityHoldover_ = false;
@@ -229,6 +248,7 @@ private:
     Point history_[historySize];
     Point latestReference_, previousReference_;
     unsigned next_ = 0, used_ = 0, count_ = 0;
+    uint32_t observed_ = 0;
     uint32_t previous_ = 0, lastBnoTilt_ = 0, lastReference_ = 0, generation_ = 1;
     uint32_t quietSince_ = 0, lastSeedAgreement_ = 0, lastDisarmed_ = 0;
     bool initialized_ = false, gravityHoldover_ = false;

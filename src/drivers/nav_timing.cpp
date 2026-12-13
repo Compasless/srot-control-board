@@ -46,6 +46,21 @@ void tx(unsigned room, unsigned len, bool named, bool heartbeat) {
     portEXIT_CRITICAL(&mux);
 }
 
+void referenceLockMiss() {
+    portENTER_CRITICAL(&mux);
+    ++windows[active].refCounts[0];
+    portEXIT_CRITICAL(&mux);
+}
+
+void reference(inertial::ReferenceCheck check, uint32_t stamp) {
+    static uint32_t previous = 0;
+    const uint32_t gap = previous ? stamp-previous : 0;
+    if (check.result == inertial::ReferenceCheck::Accepted) previous = stamp;
+    portENTER_CRITICAL(&mux);
+    windows[active].recordRef(check, gap);
+    portEXIT_CRITICAL(&mux);
+}
+
 void mark(Step step) {
     const uint32_t now = millis();
     portENTER_CRITICAL(&mux);

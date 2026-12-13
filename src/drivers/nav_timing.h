@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include "control/reference_check.h"
 
 namespace nav_timing {
 
@@ -72,7 +73,31 @@ struct Window {
         else { ++txDrops; if (heartbeat) ++txHbDrops; }
     }
 
-    static constexpr unsigned fieldCount = 3*7 + 3*2 + 3 + 4 + 5;
+    uint32_t refCounts[7], refMaxUs, refGapUs;
+    uint16_t refAgeBins[36];
+
+    void recordRef(inertial::ReferenceCheck check, uint32_t gap) {
+        if (check.result == inertial::ReferenceCheck::None) return;
+        ++refCounts[check.result];
+        if (check.result != inertial::ReferenceCheck::Accepted) return;
+        const unsigned bin = check.ageUs ? (check.ageUs-1)/1000 : 0;
+        ++refAgeBins[bin < 35 ? bin : 35];
+        if (check.ageUs > refMaxUs) refMaxUs = check.ageUs;
+        if (gap > refGapUs) refGapUs = gap;
+    }
+
+    float refP99() const {
+        const unsigned count = refCounts[inertial::ReferenceCheck::Accepted];
+        if (!count) return NAN;
+        unsigned rank = count-count/100;
+        for (unsigned i=0; i<35; ++i) {
+            if (rank <= refAgeBins[i]) return (i+1)*1000;
+            rank -= refAgeBins[i];
+        }
+        return refMaxUs;
+    }
+
+    static constexpr unsigned fieldCount = 3*7 + 3*2 + 3 + 4 + 5 + 10;
     // Executed only by the MAVLink task, on the closed interval.
     float field(unsigned i, char (&name)[11]) const {
         static const char* const devices[] = {"BNO", "ICM", "BAR"};
@@ -96,6 +121,15 @@ struct Window {
             snprintf(name, sizeof(name), "%s_%s", tasks[task], (i-21)%2 ? "OVR" : "N");
             return (i-21)%2 ? loops[task].overrun : loops[task].count;
         }
+        if (i >= 39) {
+            static const char* const labels[] = {"REF_LOCK", "REF_OLD", "REF_HIST", "REF_GRAV",
+                "REF_RATE", "REF_ERR", "REF_OK", "REF_P99US", "REF_MAXUS", "REF_GAPUS"};
+            snprintf(name, sizeof(name), "%s", labels[i-39]);
+            if (i < 46) return refCounts[i-39];
+            if (i == 46) return refP99();
+            if (i == 47) return refCounts[inertial::ReferenceCheck::Accepted] ? float(refMaxUs) : NAN;
+            return refGapUs ? float(refGapUs) : NAN;
+        }
         if (i >= 30) {
             static const char* const labels[] = {"CTL_IN_US", "CTL_PRE_US", "CTL_PID_US", "CTL_OUT_US",
                                                 "TX_LOW", "TX_NAM_B", "TX_OTH_B", "TX_DROP", "TX_HB_DRP"};
@@ -113,6 +147,8 @@ struct Window {
 void tick(Task task, bool overrun);
 void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out);
 void tx(unsigned room, unsigned len, bool named, bool heartbeat);
+void referenceLockMiss();
+void reference(inertial::ReferenceCheck check, uint32_t stamp);
 void mark(Step step);
 const Window& closeWindow(uint32_t now);
 

@@ -320,7 +320,8 @@ for name, modules in cases.items():
             start=source.index('            if (imu_new) {',source.index('// --- Publish under'))
             (Path(d)/'imu_publish.inc').write_text(source[start:source.index('            if (baro_new)',start)])
         if name=='icm_worker':
-            start=source.index('        // Publish the reference before any synchronous calibration save.')
+            start=source.index('        // Publish tilt before pressure')
+            assert source.index('bool imu_new = bno085::poll(') < start < source.index('bar30::poll(')
             (Path(d)/'icm_reference.inc').write_text(source[start:source.index('#endif',start)])
             source=(root/'src/tasks/task_icm_read.cpp').read_text()
             start=source.index('        const uint32_t estimateNow = micros();')

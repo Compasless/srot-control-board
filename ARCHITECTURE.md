@@ -30,6 +30,11 @@ and DShot count a just-due release as an overrun and can start it immediately.
 If the release has already passed, each drops the backlog and waits for the
 next tick before resuming its 2 ms schedule. This changes scheduling only.
 Sensor age limits, output authority and safety messages are unchanged.
+ICM control builds publish each BNO tilt reference immediately after polling,
+before pressure and calibration processing. The sensor mutex wait is one tick.
+A retry retains the original receipt stamp. Alignment changes apply with the
+next BNO reference. Publication misses and estimator decisions are counted
+in the five-second navigation window.
 
 ### Shared-state contract
 - Take one mutex, copy fast, release. **Never nest locks; never hold a lock across I/O**
