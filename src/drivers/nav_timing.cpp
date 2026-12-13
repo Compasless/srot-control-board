@@ -46,6 +46,12 @@ void tx(unsigned room, unsigned len, bool named, bool heartbeat) {
     portEXIT_CRITICAL(&mux);
 }
 
+void pico(PicoEvent event) {
+    portENTER_CRITICAL(&mux);
+    ++windows[active].picoCount[event];
+    portEXIT_CRITICAL(&mux);
+}
+
 void referenceLockMiss() {
     portENTER_CRITICAL(&mux);
     ++windows[active].refCounts[0];

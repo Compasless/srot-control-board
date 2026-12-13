@@ -10,7 +10,9 @@ static struct {
     tl_cmd_t frame{};
     void setRxBufferSize(int) {}
     void setTxBufferSize(int) {}
-    void begin(int, int, int, int) {}
+    int fifo = 0;
+    void begin(int, int, int, int) { fifo = 120; }
+    void setRxFIFOFull(int bytes) { assert(fifo == 120); fifo = bytes; }
     int availableForWrite() const { return sizeof(frame); }
     void write(const uint8_t* data, size_t count) {
         assert(count == sizeof(frame));
@@ -22,6 +24,7 @@ static struct {
 
 int main() {
     begin();
+    assert(s_uart.fifo == 32);
     assert(host_pin[PIN_PICO_ESTOP] == HIGH);
     const int16_t demand[NUM_THRUSTERS] = {2000, 1900, 1800, 1700, 1600, 1500, 1400, 1300};
     send(demand, true, false, true, true, 0xff);

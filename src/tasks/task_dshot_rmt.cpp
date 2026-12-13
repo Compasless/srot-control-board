@@ -167,8 +167,17 @@ void Task_DShot_RMT(void* pv) {
         const bool qualified_link = thruster_link::linkOk() &&
             thruster_link::buildIdentity(identity, identity_stamp) &&
             identity.protocol_rev == TL_PROTOCOL_REV;
+        const uint32_t beforeRecovery = recovery.sequence();
         const auto recovery_output = recovery.update(demand_armed && !kill_inhibit, armed, qualified_link,
             pico_reboot, recovery_ack, millis(), !pico_starting);
+        if (beforeRecovery != recovery.sequence()) {
+            const char* reason = pico_reboot ? "Pico recovery: reboot" :
+                !thruster_link::linkOk() ? "Pico recovery: telemetry expired" :
+                !identity_stamp ? "Pico recovery: identity unavailable" :
+                !qualified_link ? "Pico recovery: protocol mismatch" :
+                                  "Pico recovery: startup neutral";
+            mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL, reason);
+        }
         {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2));
             if (lk.ok()) {

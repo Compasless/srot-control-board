@@ -5,6 +5,9 @@
 #include "drivers/thruster_link.h"
 #include "thruster_link_proto.h"
 #include <esp_timer.h>
+#ifdef SROT_ICM42605
+#include "drivers/nav_timing.h"
+#endif
 
 namespace thruster_link {
 
@@ -33,7 +36,6 @@ static void invalidateRpmEvidence() {
 // Validate the new side channel independently. Each driver poll has exactly
 // one outcome on each of the eight pins. A diagnostic never refreshes linkOk().
 static void acceptEscStats(const tl_esc_stats_t& frame) {
-    if (frame.crc != tl_esc_stats_crc(&frame)) { ++s_crc_errs; return; }
     const uint32_t now = millis();
     const int32_t skew = (int32_t)(frame.uptime_ms - s_pico_uptime);
     if (frame.schema != TL_ESC_SCHEMA || frame.window_ms < TL_ESC_WINDOW_MS ||
@@ -66,6 +68,10 @@ void begin() {
     s_uart.setRxBufferSize(1024);
     s_uart.setTxBufferSize(512);
     s_uart.begin(PICO_LINK_BAUD, SERIAL_8N1, PIN_PICO_RX, PIN_PICO_TX);
+    // A telemetry + identity + RPM burst spans more than the 128-byte FIFO.
+    // At 1 Mbaud, interrupting at 32 leaves ~960 us before overflow vs
+    // ~80 us for the Arduino high-baud default (120). Keep RX timeout enabled.
+    s_uart.setRxFIFOFull(32);
 }
 
 void send(const int16_t cmd[NUM_THRUSTERS], bool armed, bool estop, bool rpm_mode,
@@ -125,9 +131,10 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
     // One nonblocking batch bounds work and amortizes the UART driver's locks.
     uint8_t received[256];
     const size_t received_size = s_uart.read(received, sizeof(received));
+    if (received_size) s_last_byte_ms = millis();
     for (size_t index = 0; index < received_size; ++index) {
         const uint8_t b = received[index];
-        s_last_byte_ms = millis();                        // any byte = the Pico is alive
+
         if (s_rx_idx == 0)      { if (b == TL_MAGIC_TLM_0) buf[s_rx_idx++] = b; }
         else if (s_rx_idx == 1) {
             if (b == TL_MAGIC_TLM_1 || b == TL_MAGIC_ID_1 || b == TL_MAGIC_RPM_1 || b == TL_MAGIC_ESC_1) {
@@ -141,16 +148,29 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
             buf[s_rx_idx++] = b;
             if (s_rx_idx >= expected) {
                 s_rx_idx = 0;
+                // A missing final byte consumes the next packet's first magic
+                // byte as CRC. Retain that possible prefix only on CRC failure.
+                const auto corrupt = [&]() {
+                    ++s_crc_errs;
+                    if (b == TL_MAGIC_TLM_0) s_rx_idx = 1; // buf[0] is already magic
+                };
                 if (buf[1] == TL_MAGIC_ESC_1) {
                     tl_esc_stats_t frame;
                     memcpy(&frame, buf, sizeof(frame));
+                    if (frame.crc != tl_esc_stats_crc(&frame)) { corrupt(); continue; }
                     acceptEscStats(frame);
                     continue;
                 }
                 if (buf[1] == TL_MAGIC_RPM_1) {
                     tl_rpm_evidence_t frame;
                     memcpy(&frame, buf, sizeof(frame));
-                    if (frame.crc != tl_rpm_evidence_crc(&frame)) { s_crc_errs++; continue; }
+                    if (frame.crc != tl_rpm_evidence_crc(&frame)) {
+                        corrupt();
+#ifdef SROT_ICM42605
+                        nav_timing::pico(nav_timing::RpmCrc);
+#endif
+                        continue;
+                    }
                     if (frame.schema != TL_RPM_SCHEMA) { invalidateRpmEvidence(); continue; }
                     const int32_t ahead_ms = (int32_t)((uint32_t)(frame.boot_us / 1000) - s_pico_uptime);
                     bool valid = s_last_tlm_ms && millis() - s_last_tlm_ms < PICO_LINK_TIMEOUT_MS &&
@@ -170,18 +190,31 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
                 if (buf[1] == TL_MAGIC_ID_1) {
                     tl_identity_t identity;
                     memcpy(&identity, buf, sizeof(identity));
-                    if (identity.crc != tl_identity_crc(&identity)) { s_crc_errs++; continue; }
+                    if (identity.crc != tl_identity_crc(&identity)) {
+                        corrupt();
+#ifdef SROT_ICM42605
+                        nav_timing::pico(nav_timing::IdCrc);
+#endif
+                        continue;
+                    }
                     bool known = false;
                     for (uint8_t byte : identity.build_id) known = known || byte != 0;
                     s_identity = identity;
                     s_identity_stamp_ms = identity.schema == TL_ID_SCHEMA && known && s_last_tlm_ms &&
                         millis() - s_last_tlm_ms < PICO_LINK_TIMEOUT_MS &&
                         (int32_t)(identity.uptime_ms - s_pico_uptime) >= 0 ? millis() : 0;
+#ifdef SROT_ICM42605
+                    nav_timing::pico(s_identity_stamp_ms ? nav_timing::IdOk : nav_timing::IdInvalid);
+#endif
                     continue;
                 }
                 tl_tlm_t t;
                 memcpy(&t, buf, sizeof(t));
-                if (t.crc != tl_tlm_crc(&t)) { s_crc_errs++; continue; }   // corrupt -> resync
+                const bool validCrc = t.crc == tl_tlm_crc(&t);
+#ifdef SROT_ICM42605
+                nav_timing::pico(validCrc ? nav_timing::TlmOk : nav_timing::TlmCrc);
+#endif
+                if (!validCrc) { corrupt(); continue; }
                 for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
                     rpm[i] = t.rpm[i]; status[i] = t.status[i];
                     if (t.status[i] & TL_ST_RPM_VALID) rpm_updated |= 1u << i;

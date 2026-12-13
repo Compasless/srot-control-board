@@ -36,6 +36,12 @@ A retry retains the original receipt stamp. Alignment changes apply with the
 next BNO reference. Publication misses and estimator decisions are counted
 in the five-second navigation window.
 
+UART2 starts draining the Pico RX FIFO at 32 bytes. A failed CRC retains
+a trailing magic byte as a possible next frame prefix. Pico recovery emits
+a reason on entry (reboot, telemetry, identity, protocol or startup neutral).
+This diagnostic does not change the recovery state machine, link timeouts,
+output permission or SURFACE handoff.
+
 ### Shared-state contract
 - Take one mutex, copy fast, release. **Never nest locks; never hold a lock across I/O**
   (I2C/serial/SPI/flash) → structurally deadlock-free.

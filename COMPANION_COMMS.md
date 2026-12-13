@@ -778,6 +778,12 @@ upper edge) and `REF_MAXUS` measure receipt-to-ICM-edge age of accepted
 corrections. `REF_GAPUS` is the longest completed interval between accepted
 corrections. It crosses window boundaries and cannot measure an ongoing gap.
 
+UART2 diagnostics in the same window count accepted identities (`PIC_ID_OK`),
+rejected identity contents or timing (`PIC_ID_BAD`), identity CRC failures
+(`PIC_ID_CRC`), accepted primary telemetry (`PIC_TLM_N`) and telemetry
+and RPM CRC failures (`PIC_TL_CRC`, `PIC_RP_CRC`). A missing frame or
+unrecognized header need not increase any CRC counter.
+
 ### ESC reply diagnostics
 
 For the current presence check, read `count[0..3]` in both

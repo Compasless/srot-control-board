@@ -96,6 +96,7 @@ int main() {
         if (!strcmp(name,"TX_HB_DRP")) assert(value == 1);
     }
     assert(keys.count("BNO_P99US") && keys.count("BAR_CLR") && keys.count("ICM_MAXUS"));
+    assert(keys.count("PIC_ID_OK") && keys.count("PIC_ID_CRC") && keys.count("PIC_TLM_N"));
     assert(keys.count("SNS_N") && keys.count("CTL_OVR") && keys.count("DSH_OVR"));
     snapshot = w;
     sendNavTiming(5000, 0);

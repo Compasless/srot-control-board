@@ -9,6 +9,7 @@ namespace nav_timing {
 
 enum Device : uint8_t { Bno, Icm, Baro, Unknown };
 enum Result : uint8_t { Ok, Deferred, TimedOut, Nack };
+enum PicoEvent : uint8_t { IdOk, IdInvalid, IdCrc, TlmOk, TlmCrc, RpmCrc, PicoEvents };
 enum Task : uint8_t { Sensor, Control, Dshot };
 enum Step : uint8_t { Startup, Snapshot, Imu, Pressure, Analog, Calibration, Publish, Sleep };
 
@@ -97,7 +98,8 @@ struct Window {
         return refMaxUs;
     }
 
-    static constexpr unsigned fieldCount = 3*7 + 3*2 + 3 + 4 + 5 + 10;
+    uint32_t picoCount[PicoEvents];
+    static constexpr unsigned fieldCount = 3*7 + 3*2 + 3 + 4 + 5 + 10 + PicoEvents;
     // Executed only by the MAVLink task, on the closed interval.
     float field(unsigned i, char (&name)[11]) const {
         static const char* const devices[] = {"BNO", "ICM", "BAR"};
@@ -120,6 +122,12 @@ struct Window {
             const unsigned task = (i-21)/2;
             snprintf(name, sizeof(name), "%s_%s", tasks[task], (i-21)%2 ? "OVR" : "N");
             return (i-21)%2 ? loops[task].overrun : loops[task].count;
+        }
+        if (i >= 49) {
+            static const char* const labels[] = {"PIC_ID_OK", "PIC_ID_BAD", "PIC_ID_CRC",
+                                                 "PIC_TLM_N", "PIC_TL_CRC", "PIC_RP_CRC"};
+            snprintf(name, sizeof(name), "%s", labels[i-49]);
+            return picoCount[i-49];
         }
         if (i >= 39) {
             static const char* const labels[] = {"REF_LOCK", "REF_OLD", "REF_HIST", "REF_GRAV",
@@ -147,6 +155,7 @@ struct Window {
 void tick(Task task, bool overrun);
 void profile(uint32_t in, uint32_t pre, uint32_t pid, uint32_t out);
 void tx(unsigned room, unsigned len, bool named, bool heartbeat);
+void pico(PicoEvent event);
 void referenceLockMiss();
 void reference(inertial::ReferenceCheck check, uint32_t stamp);
 void mark(Step step);

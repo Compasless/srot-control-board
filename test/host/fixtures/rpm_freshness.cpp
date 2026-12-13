@@ -243,8 +243,14 @@ int main() {
     held.uptime_ms = 1000;
     receive(held); assert(thruster_link::poll(rpm,st,fault));
     assert(!thruster_link::buildIdentity(identity,stamp));
+    // Truncation must not discard an immediately following valid identity.
+    const auto errors_before = thruster_link::s_crc_errs;
+    receive(held);
+    assert(thruster_link::s_uart.bytes.back() != TL_MAGIC_TLM_0);
+    thruster_link::s_uart.bytes.pop_back();
     for (uint8_t byte : wire) thruster_link::s_uart.bytes.push_back(byte);
     assert(!thruster_link::poll(rpm,st,fault));
+    assert(thruster_link::s_crc_errs == errors_before + 1);
     assert(thruster_link::buildIdentity(identity,stamp));
     held.uptime_ms = 1;
     receive(held); assert(thruster_link::poll(rpm,st,fault));
