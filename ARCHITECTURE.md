@@ -36,11 +36,14 @@ A retry retains the original receipt stamp. Alignment changes apply with the
 next BNO reference. Publication misses and estimator decisions are counted
 in the five-second navigation window.
 
-UART2 starts draining the Pico RX FIFO at 32 bytes. A failed CRC retains
-a trailing magic byte as a possible next frame prefix. Pico recovery emits
-a reason on entry (reboot, telemetry, identity, protocol or startup neutral).
-This diagnostic does not change the recovery state machine, link timeouts,
-output permission or SURFACE handoff.
+UART2 starts draining the Pico RX FIFO at 32 bytes. A failed CRC advances
+the scanner one byte before searching for another frame in the bounded batch.
+A new run needs a recent compatible build ID. Once armed, uninterrupted,
+CRC-valid primary telemetry keeps that boot qualified if identity repeats
+go missing. A link timeout, uptime regression, startup neutral, invalid ID
+or incompatible protocol ends continuity. Recovery still requires a fresh
+compatible identity. Recovery reports the cause on entry via STATUSTEXT.
+The original identity stamp still expires for pre-arm and MAVLink reporting.
 
 ### Shared-state contract
 - Take one mutex, copy fast, release. **Never nest locks; never hold a lock across I/O**

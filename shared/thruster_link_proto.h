@@ -45,6 +45,7 @@
 #define TL_FLAG_MODE_RPM   0x02   // 0 = raw DShot value in cmd[]; 1 = signed target RPM (Stage 2)
 #define TL_FLAG_ESTOP      0x04   // hard stop request from the ESP32
 #define TL_FLAG_BEEP       0x08   // one-shot: play a beacon chirp on the ESCs (disarmed only)
+#define TL_FLAG_ID_REQUEST 0x20   // optional fast build-ID retry, ignored by older protocol 3 Picos
 #define TL_FLAG_ESC_STATS  0x10   // optional reply counters, ignored by older protocol 3 Picos
 
 // Per-ESC status byte (mirrors bidir-DShot extended-telemetry flags where available)

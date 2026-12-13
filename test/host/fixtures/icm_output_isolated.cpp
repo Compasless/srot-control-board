@@ -5,9 +5,21 @@
 #include "thruster_link_proto.h"
 
 static constexpr int SERIAL_8N1 = 0;
+enum hardwareSerial_error_t { UART_FIFO_OVF_ERROR, UART_BUFFER_FULL_ERROR, UART_FRAME_ERROR };
+namespace nav_timing {
+enum PicoEvent { Overflow };
+static int count;
+static void pico(PicoEvent e) { assert(e == Overflow); ++count; }
+}
 static uint8_t s_seq = 0;
 static struct {
     tl_cmd_t frame{};
+    void onReceiveError(void (*callback)(hardwareSerial_error_t)) {
+        callback(UART_FIFO_OVF_ERROR);
+        callback(UART_BUFFER_FULL_ERROR);
+        callback(UART_FRAME_ERROR);
+        assert(nav_timing::count == 2);
+    }
     void setRxBufferSize(int) {}
     void setTxBufferSize(int) {}
     int fifo = 0;
@@ -27,7 +39,7 @@ int main() {
     assert(s_uart.fifo == 32);
     assert(host_pin[PIN_PICO_ESTOP] == HIGH);
     const int16_t demand[NUM_THRUSTERS] = {2000, 1900, 1800, 1700, 1600, 1500, 1400, 1300};
-    send(demand, true, false, true, true, 0xff);
+    send(demand, true, false, true, true, 0xff, true);
     const auto& packet = s_uart.frame;
     assert(packet.crc == tl_cmd_crc(&packet));
     assert(packet.flags == TL_FLAG_ESTOP && packet.active_mask == 0);

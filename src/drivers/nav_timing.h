@@ -9,7 +9,7 @@ namespace nav_timing {
 
 enum Device : uint8_t { Bno, Icm, Baro, Unknown };
 enum Result : uint8_t { Ok, Deferred, TimedOut, Nack };
-enum PicoEvent : uint8_t { IdOk, IdInvalid, IdCrc, TlmOk, TlmCrc, RpmCrc, PicoEvents };
+enum PicoEvent : uint8_t { IdOk, IdInvalid, IdCrc, TlmOk, TlmCrc, RpmCrc, Rescan, Overflow, PicoEvents };
 enum Task : uint8_t { Sensor, Control, Dshot };
 enum Step : uint8_t { Startup, Snapshot, Imu, Pressure, Analog, Calibration, Publish, Sleep };
 
@@ -125,7 +125,8 @@ struct Window {
         }
         if (i >= 49) {
             static const char* const labels[] = {"PIC_ID_OK", "PIC_ID_BAD", "PIC_ID_CRC",
-                                                 "PIC_TLM_N", "PIC_TL_CRC", "PIC_RP_CRC"};
+                                                 "PIC_TLM_N", "PIC_TL_CRC", "PIC_RP_CRC",
+                                                 "PIC_RESCAN", "PIC_RX_OVF"};
             snprintf(name, sizeof(name), "%s", labels[i-49]);
             return picoCount[i-49];
         }

@@ -22,7 +22,7 @@ void begin();
 // beep=true requests a one-shot ESC beacon chirp (Pico plays it only while disarmed).
 // active_mask disables unused outputs through every Pico output mode, including idle.
 void send(const int16_t cmd[NUM_THRUSTERS], bool armed, bool estop, bool rpm_mode,
-          bool beep = false, uint8_t active_mask = 0xff);
+          bool beep = false, uint8_t active_mask = 0xff, bool request_id = false);
 
 // Push the Pico's RPM control config (resent periodically so it survives a Pico reset).
 // loop_mode:   0 = open-loop (feedforward), 1 = closed-loop RPM (PI).
@@ -46,6 +46,8 @@ void     resyncRx();
 uint32_t flapCount();
 uint32_t picoUptime();   // last Pico uptime_ms (detect a Pico reset = value jumps backward)
 uint32_t picoResetSequence(); // accepted backwards uptime edges, wrap-safe, zero before any
+// Only for continuation of a qualified run on the same uninterrupted link.
+bool continuousIdentity();
 bool buildIdentity(tl_identity_t& identity, uint32_t& stamp_ms);
 bool rpmEvidence(tl_rpm_evidence_t& frame, uint64_t& stamp_us, uint16_t& epoch);
 // Diagnostic only. A zero receipt stamp means unavailable, including older Picos.

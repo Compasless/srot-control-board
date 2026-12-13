@@ -781,8 +781,17 @@ corrections. It crosses window boundaries and cannot measure an ongoing gap.
 UART2 diagnostics in the same window count accepted identities (`PIC_ID_OK`),
 rejected identity contents or timing (`PIC_ID_BAD`), identity CRC failures
 (`PIC_ID_CRC`), accepted primary telemetry (`PIC_TLM_N`) and telemetry
-and RPM CRC failures (`PIC_TL_CRC`, `PIC_RP_CRC`). A missing frame or
+and RPM CRC failures (`PIC_TL_CRC`, `PIC_RP_CRC`). `PIC_RESCAN` counts
+failed candidates rescanned and `PIC_RX_OVF` counts UART FIFO or ring
+buffer overflow events. A missing frame or
 unrecognized header need not increase any CRC counter.
+
+A missing PIC_SCHEMA during an already qualified run indicates missing
+build reports. It does not alone establish a telemetry outage. The ESP32
+requests a 5 Hz identity retry via optional command flag 0x20 until a fresh
+report arrives. Earlier protocol 3 Picos ignore this bit and repeat at 1 Hz.
+Pre-arm still checks the actual receipt timestamp. Reboot or loss of primary
+telemetry invalidates the identity immediately on detection.
 
 ### ESC reply diagnostics
 
