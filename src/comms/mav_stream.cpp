@@ -491,6 +491,15 @@ static bool sendScaledPressure(const Snap& s, uint32_t t) {
     return mav::tx(m);
 }
 
+// A full UART or a missed sensor snapshot is not a transmitted sample.
+// Retry from the next live snapshot. Preserve phase across small slips,
+// but never repay a long blackout with a burst of old depth data.
+static void servicePressure(const Snap& s, uint32_t now, uint16_t interval, uint32_t& last) {
+    const uint32_t elapsed = now - last;
+    if (!interval || elapsed < interval || !sendScaledPressure(s, now)) return;
+    last = elapsed - interval < interval / 2u ? last + interval : now;
+}
+
 static bool sendVfrHud(const Snap& s) {
     if (!s.sensors_valid || !s.depth_ok || !isfinite(s.depth) || !isfinite(s.yaw)) return false;
     mavlink_message_t m;
@@ -1456,13 +1465,10 @@ void update(uint32_t now) {
     }
 
     if (now - t_hb  >= iv_hb) { t_hb  = now; sendHeartbeat(s); }
+    servicePressure(s, now, iv_prs, t_prs);
     if (iv_sys && now - t_sys >= iv_sys) { t_sys = now; sendSysStatus(s); }
     if (iv_att && now - t_att >= iv_att) { t_att = now; sendAttitude(s, now); }
     if (iv_imu && now - t_imu >= iv_imu) { t_imu = now; sendScaledImu(s, now); }
-    // SCALED_PRESSURE2 is SUPPRESSED, not zeroed, when the baro is unhealthy or stale: the
-    // message has no validity field, and press_abs is the same corrupted quantity as depth.
-    // Sending it would be asserting a pressure we know is unreliable. Absence is the signal.
-    if (iv_prs && now - t_prs >= iv_prs && s.depth_ok) { t_prs = now; sendScaledPressure(s, now); }
     if (iv_hud && now - t_hud >= iv_hud) { t_hud = now; sendVfrHud(s); }
     if (iv_bat && now - t_bat >= iv_bat) {
         t_bat = now;
