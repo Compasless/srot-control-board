@@ -14,7 +14,8 @@ _SOURCE = (
     "38eeba213aa695aabfd6d89aa9f5078dbe5a94c3/components/driver/i2c.c"
 )
 _SOURCE_SHA256 = "7111985c6cacff1d995d9adde1616c44afe7733aa25930e0154e123cb0308e9a"
-_PATCHED_SHA256 = "3e1ff877546272830c4e0fb40adb9a0d0ab0b1a7064d034154b0566f6a6bbf24"
+_DEADLINE_SHA256 = "3e1ff877546272830c4e0fb40adb9a0d0ab0b1a7064d034154b0566f6a6bbf24"
+_PATCHED_SHA256 = "512603aaaf3e89570dbc8796e3c23791d8cabe9662ba42c0b04237e3ad2b24b3"
 _ORIGINAL = b"""        if (wait_time - ticks_start > ticks_to_wait) { // out of time
             wait_time = I2C_CMD_ALIVE_INTERVAL_TICK;
         } else {
@@ -87,6 +88,47 @@ _ADMISSION_PATCHES = (
     (_ADMISSION_ANCHOR, _ADMISSION + _ADMISSION_ANCHOR),
 )
 
+# Instrument the command entry itself. Arduino Wire and the direct ICM
+# helpers converge here. Count real recovery calls, including before an
+# admission refusal. The bus mutex is released before the timing callback.
+_ENTRY = b"esp_err_t i2c_master_cmd_begin(i2c_port_t i2c_num, i2c_cmd_handle_t cmd_handle, TickType_t ticks_to_wait)"
+_TIMED = b"""#include "esp_timer.h"
+extern void srot_nav_complete(uint8_t address, uint32_t elapsed, int error, unsigned clears);
+
+static esp_err_t srot_master_run(i2c_port_t i2c_num, i2c_cmd_handle_t cmd_handle,
+                                 TickType_t ticks_to_wait, unsigned *clears);
+
+""" + _ENTRY + b"""
+{
+    unsigned clears = 0;
+    if (i2c_num != I2C_NUM_0 || !cmd_handle)
+        return srot_master_run(i2c_num, cmd_handle, ticks_to_wait, &clears);
+    const i2c_cmd_link_t *op = ((const i2c_cmd_desc_t *)cmd_handle)->head;
+    while (op && op->cmd.hw_cmd.op_code != I2C_LL_CMD_WRITE) op = op->next;
+    const uint8_t address = op && op->cmd.total_bytes == 1 ? op->cmd.data_byte >> 1 : 0;
+    const uint32_t start = (uint32_t)esp_timer_get_time();
+    const esp_err_t result = srot_master_run(i2c_num, cmd_handle, ticks_to_wait, &clears);
+    srot_nav_complete(address, (uint32_t)esp_timer_get_time() - start, result, clears);
+    return result;
+}
+
+static esp_err_t srot_master_run(i2c_port_t i2c_num, i2c_cmd_handle_t cmd_handle,
+                                 TickType_t ticks_to_wait, unsigned *clears)"""
+
+
+def add_timing(source):
+    if sha256(source).hexdigest() != _DEADLINE_SHA256:
+        raise RuntimeError("The generated ESP-IDF I2C source does not match the bench-tested patch")
+    start = source.index(_ENTRY)
+    end = source.index(b"int i2c_slave_write_buffer(", start)
+    run = source[start:end]
+    reset = b"i2c_hw_fsm_reset(i2c_num);"
+    if run.count(reset) != 4:
+        raise RuntimeError("Requalify I2C recovery accounting")
+    run = run.replace(_ENTRY, _TIMED, 1).replace(reset, b"++*clears; " + reset)
+    return source[:start] + run + source[end:]
+
+
 framework = Path(env.PioPlatform().get_package_dir(_FRAMEWORK))
 version = json.loads((framework / "package.json").read_text(encoding="utf-8"))["version"]
 if version != _FRAMEWORK_VERSION:
@@ -104,8 +146,9 @@ if not generated.is_file() or sha256(generated.read_bytes()).hexdigest() != _PAT
         if patched.count(before) != 1:
             raise RuntimeError("I2C transfer-admission patch no longer matches the driver")
         patched = patched.replace(before, after, 1)
+    patched = add_timing(patched)
     if sha256(patched).hexdigest() != _PATCHED_SHA256:
-        raise RuntimeError("The generated ESP-IDF I2C source does not match the bench-tested patch")
+        raise RuntimeError("The generated I2C timing source failed verification")
     generated.parent.mkdir(parents=True, exist_ok=True)
     generated.write_bytes(patched)
 

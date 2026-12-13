@@ -8,6 +8,9 @@
 
 #include "tasks.h"
 #include "config.h"
+#ifdef SROT_ICM42605
+#include "drivers/nav_timing.h"
+#endif
 #include "state_types.h"
 #include "control/output_permission.h"
 #include "control/mixer.h"
@@ -352,6 +355,9 @@ void Task_DShot_RMT(void* pv) {
             previous_output_fault = output_fault;
         }
 
+#ifdef SROT_ICM42605
+        nav_timing::tick(nav_timing::Dshot, xTaskGetTickCount()-last >= period);
+#endif
         vTaskDelayUntil(&last, period);
     }
 }

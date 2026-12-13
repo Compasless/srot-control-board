@@ -27,6 +27,7 @@ cases = {
                   'control/stunt.cpp', 'control/pattern.cpp', 'control/movement.cpp'],
     'icm_output_isolated': [],
     'icm_driver': [],
+    'nav_timing': [],
     'icm_worker': ['control/icm_control_sample.cpp'],
     'i2c_boot_recovery': [],
     'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
@@ -96,6 +97,11 @@ for name, modules in cases.items():
         continue
     with tempfile.TemporaryDirectory(prefix='hengla-'+name+'-') as d:
         binary=Path(d)/(name + (".exe" if sys.platform == "win32" else ""))
+        if name == 'nav_timing':
+            source = (root/'src/comms/mav_stream.cpp').read_text()
+            start = source.index('static void sendNavTiming(')
+            (Path(d)/'nav_timing.inc').write_text(source[start:source.index('#endif', start)])
+            assert 'sendNavTiming(now, iv_nvf);' in source[source.index('void update(',start):]
         if name == 'icm_driver':
             source = (root/'src/drivers/icm42605.cpp').read_text()
             start = source.index('constexpr uint8_t identity')

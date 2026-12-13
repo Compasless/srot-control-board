@@ -22,6 +22,9 @@
 #include "state_types.h"
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
+#ifdef SROT_ICM42605
+#include "drivers/nav_timing.h"
+#endif
 
 // Diagnostics globals (defined in main.cpp).
 extern volatile uint32_t g_stack_hw[6];
@@ -1351,6 +1354,28 @@ static void configBanner(uint32_t now) {
     }
 }
 
+#ifdef SROT_ICM42605
+// A single completion stamp for all fields. Never queue an old window after
+// a parameter download or a link stall. Keep headroom for primary telemetry.
+static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
+    static const nav_timing::Window* closed = nullptr;
+    static unsigned field = 0;
+    static uint32_t end = 0;
+    if (!namedInterval) return;
+    if (now-end >= 5000 && now-end >= namedInterval) {
+        closed = &nav_timing::closeWindow(now);
+        end = now;
+        field = 0;
+    }
+    constexpr int bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
+    if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||
+        MAVLINK_SERIAL.availableForWrite() < 512 + bytes) return;
+    char name[11];
+    const float value = closed->field(field++, name);
+    sendNamed(end, name, value);
+}
+#endif
+
 // At most one low-priority field per 100 Hz pass, after the control and
 // navigation streams. Leave half the TX ring free for the next burst. Every
 // field in one observation has the same ESP32 receipt time, even across ticks.
@@ -1715,6 +1740,9 @@ void update(uint32_t now) {
         sendNamed(now, "HEAP_MIN", (float)ESP.getMinFreeHeap());
     }
     sendEscReplyRate(s, iv_nvf);
+#ifdef SROT_ICM42605
+    sendNavTiming(now, iv_nvf);
+#endif
 }
 
 }  // namespace mav_stream

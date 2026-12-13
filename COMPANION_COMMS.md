@@ -720,6 +720,40 @@ output continuously for 500 ms. A quiet motor at arm is not reported as missing.
 The first missing response is WARNING; a channel previously seen on `ESC_PRES`
 that then stops responding under command is ERROR.
 
+### Navigation task and I²C0 timing
+
+ICM builds stream a diagnostic window every five seconds over USB as
+`NAMED_VALUE_FLOAT`. Group fields by the common window end `time_boot_ms`.
+`NAV_WIN` gives its actual duration in ms, including any parameter-download
+pause. Discard partial or missing fields after 2.5 s. The stream respects
+the named-value enable and leaves 512 bytes free for higher priority TX.
+
+Each device has the following fields, prefixed with `BNO_` (0x4A or 0x4B),
+`ICM_` (0x68) or `BAR_` (0x76).
+
+| Suffix | Meaning within this window |
+| --- | --- |
+| `TXN` | Completed master commands, including NACKs and timeouts |
+| `MAXUS` | Longest elapsed command in µs, including bus wait and scheduling |
+| `P99US` | Nearest-rank p99 upper bound in µs, 250 µs bins through 10 ms, observed maximum above 10 ms |
+| `NACK`, `TO` | Negative acknowledgements and driver timeouts |
+| `DEF` | Driver admission refusals before a transfer started, excluded from TXN and durations |
+| `CLR` | Driver bus recoveries during the request, including before admission |
+
+Without completed commands both durations are NaN. The counters describe
+requests made to each device. A reset while processing a request does not
+identify which device held the bus. `ICM_BNO` and `ICM_BARO` remain the
+since-boot maxima in **ms** for entire driver polls, including any restart.
+
+`SNS_N`, `CTL_N` and `DSH_N` count completed SensorRead, Control and DShot
+loops. The same prefixes with `_OVR` count passes that reached the next
+release tick before blocking. `SNS_STEP` samples the sensor task phase and
+`SNS_MS` gives elapsed ms in that phase at window close. Phase 0 is startup,
+1 snapshot, 2 BNO, 3 pressure, 4 analog inputs, 5 calibration, 6 publication
+and 7 sleep. A long phase with zero completions and a running ICM narrows
+the investigation. It cannot distinguish a preempted task from a blocked
+one by itself. No diagnostic changes the validity of an input or command.
+
 ### ESC reply diagnostics
 
 For the current presence check, read `count[0..3]` in both

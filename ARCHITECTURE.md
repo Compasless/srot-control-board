@@ -106,6 +106,13 @@ Named telemetry includes
 `ICM_LATE` (accepted intervals of 20 ms or more),
 `ICM_TASK` (maximum interval between ICM worker passes, ms),
 `ICM_BNO` and `ICM_BARO` (maximum poll durations, ms), and the six raw axes.
+The pinned I²C0 driver also measures individual master calls, including
+port wait, interrupt completion and any recovery. The three device histograms,
+task completions and release overruns share a five-second window. Core 0
+swaps the accumulator and formats the closed window outside the critical
+section. [The timing contract](COMPANION_COMMS.md#navigation-task-and-i²c0-timing)
+defines the units, bin limits and missing data rules. No timing observation
+extends a sensor deadline or grants output permission.
 The acquisition worker also reports GPIO edges (`ICM_EDGE`) and runtime
 restarts (`ICM_REINIT`). `ICM_SKIP` counts edges already too old to read.
 `ICM_DEFER` counts bus-admission deferrals and can include multiple
