@@ -56,6 +56,7 @@ void Task_IcmRead(void*) {
 #endif
 
     for (;;) {
+        ++nav_timing::activity.icm;
         const uint32_t serviceUs = micros();
         const uint32_t serviceGap = serviceUs-previousServiceUs;
         if (previousServiceUs && serviceGap > taskMaxUs) taskMaxUs = serviceGap;

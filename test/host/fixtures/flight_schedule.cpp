@@ -7,9 +7,9 @@
 #include "drivers/nav_timing.h"
 #include "state_types.h"
 
-static_assert(TASK_SENSOR_PRIO == TASK_CONTROL_PRIO && TASK_SENSOR_PRIO == TASK_DSHOT_PRIO,
-              "SensorRead must run even when both flight loops are ready");
-static_assert(TASK_ICM_PRIO > TASK_SENSOR_PRIO, "preserve data-ready priority");
+static_assert(TASK_SENSOR_PRIO == TASK_DSHOT_PRIO && TASK_CONTROL_PRIO > TASK_DSHOT_PRIO,
+              "Control runs above SensorRead and DShot and blocks after every pass");
+static_assert(TASK_ICM_PRIO > TASK_CONTROL_PRIO, "preserve data-ready priority");
 static_assert(TASK_DSHOT_HZ == 500 && CONTROL_LOOP_HZ == 500, "2 ms flight schedule");
 
 static uint32_t nowTick;

@@ -429,8 +429,9 @@
 // --- Core 1 tasks ---
 #define TASK_SENSOR_CORE        CORE_FLIGHT
 #ifdef SROT_ICM42605
-#define TASK_SENSOR_PRIO        5           // share flight slices with control/DShot, below ICM
-#define TASK_ICM_PRIO           6
+#define TASK_SENSOR_PRIO        5           // share the output priority, below Control
+#define TASK_ICM_PRIO           7
+#define TASK_CONTROL_PRIO       6           // no equal-priority slices inside the attitude cascade
 #define TASK_ICM_STACK          4096
 #else
 #define TASK_SENSOR_PRIO        6           // above control/dshot so a transient overrun can't pile up
@@ -442,7 +443,9 @@
 #define TASK_SENSOR_HZ          500
 
 #define TASK_CONTROL_CORE       CORE_FLIGHT
+#ifndef SROT_ICM42605
 #define TASK_CONTROL_PRIO       5
+#endif
 #define TASK_CONTROL_STACK      6144
 // 500 Hz (2 ms, tick-exact — the fastest whole-ms rate on the 1 kHz FreeRTOS tick;
 // "400 Hz" would run at 2 ms anyway but with a mismatched dt). CONTROL_LOOP_DT

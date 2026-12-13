@@ -807,6 +807,14 @@ microseconds. A section with no calls reports zero count and NaN timings.
 These are wall times including preemption. The input snapshot at L02 reads
 depth before any AUTO calculations. Its cost is separate from the depth PID.
 
+During AUTO, `A_N` counts demand computations. `A_ICM_N`, `A_SNS_N` and
+`A_DSH_N` count computations spanning another pass start by each flight
+task. `A_ALONE_N` counts runs with no such edge. `A_ALONE_US` and
+`A_OTHER_US` give mean elapsed times for those groups, `A_MIN_US` the
+minimum over all runs. `A_CYCLES` is mean elapsed core cycles at `CPU_MHZ`.
+Cycles include interrupts and other work. These markers cannot count every
+context switch, e.g. a peer resuming an existing pass.
+
 ### Control publication timing
 
 The ICM timing window also reports `PUB_N` (completed output snapshot writes,

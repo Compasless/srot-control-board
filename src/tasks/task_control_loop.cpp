@@ -431,6 +431,9 @@ static bool usesSharedFlightRates(FlightMode mode) {
 void Task_ControlLoop(void* pv) {
     const TickType_t period = pdMS_TO_TICKS(1000 / CONTROL_LOOP_HZ);
     TickType_t last = xTaskGetTickCount();
+#ifdef SROT_ICM42605
+    const uint32_t flightCpuMHz = getCpuFrequencyMhz();
+#endif
 
     LoopIn in{};   // zero-init: a contended first-cycle lock must not feed garbage
     float norm[NUM_THRUSTERS] = {0};
@@ -1491,11 +1494,18 @@ void Task_ControlLoop(void* pv) {
                 }
             } else {
 #ifdef SROT_ICM42605
+                const auto peers = nav_timing::sampleActivity();
+                const uint32_t cycles = ESP.getCycleCount();
                 const uint32_t demandStart = micros();
 #endif
                 computeDemands(in, dt, roll, pitch, yaw, thr, fwd, lat);
 #ifdef SROT_ICM42605
                 profileDemand = micros()-demandStart;
+                if (in.mode == FlightMode::AUTO) {
+                    const uint32_t elapsedCycles = ESP.getCycleCount()-cycles;
+                    const auto after = nav_timing::sampleActivity();
+                    nav_timing::observe(profileDemand, elapsedCycles, flightCpuMHz, peers, after);
+                }
 #endif
                 // Learn CoB trim only when the pilot sticks are near centre.
                 // Never learn while the IMU is lost: the trim is learned from the rate

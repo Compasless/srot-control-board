@@ -25,8 +25,9 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 
 Control and DShot target **2 ms (500 Hz)** on the 1 kHz FreeRTOS tick.
 This is a requested period. Measure actual rates from the completion counts.
-In ICM builds, SensorRead shares priority 5 with both loops so that overdue
-work cannot starve the BNO085 and Bar30. IcmRead retains priority 6. Control
+In ICM builds, IcmRead runs at priority 7 and Control at 6. DShot and
+SensorRead share 5. Each Control pass must block to give both tasks time.
+This avoids sharing a tick between the AUTO cascade and its consumers. Control
 and DShot use the kernel delay result. If the next release is already due,
 each sleeps one tick and schedules from its actual wake time. This includes
 preemption between reading the clock and blocking. Strict overruns and
