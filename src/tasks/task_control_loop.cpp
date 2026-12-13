@@ -139,7 +139,7 @@ struct LoopIn {
 #endif
 };
 
-SROT_FLIGHT_IRAM static void readInputs(LoopIn& in) {
+static void readInputs(LoopIn& in) {
     {
         StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 1);
         if (lk.ok()) {
@@ -294,7 +294,7 @@ SROT_FLIGHT_IRAM static void readInputs(LoopIn& in) {
 // movement primitive and SURFACE zeroes them. Other modes use pilot input.
 // STUNT/PATTERN are handled by their own state machines in P6; until then they
 // fall through to STABILIZE behaviour.
-SROT_FLIGHT_IRAM static void computeDemands(const LoopIn& in, float dt,
+static void computeDemands(const LoopIn& in, float dt,
                            float& roll, float& pitch, float& yaw,
                            float& thr, float& fwd, float& lat) {
     roll = pitch = yaw = thr = fwd = lat = 0;
