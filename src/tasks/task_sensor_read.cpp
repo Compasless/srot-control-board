@@ -16,6 +16,7 @@
 #include "control/yaw_ref.h"
 #include "drivers/bno085.h"
 #include "drivers/bar30.h"
+#include "drivers/bar30_bus.h"
 #include "drivers/analog_mon.h"
 #ifdef SROT_ICM42605
 #include <Wire.h>
@@ -111,6 +112,16 @@ void Task_SensorRead(void* pv) {
 #endif
 
         // --- Bar30, one conversion step per tick; it backs off by itself on failure ---
+        uint32_t requested;
+        if (bar30::takeCheck(requested)) {
+            bool allowed = false;
+            {
+                StateLock lock(g_state.mtx_control, 0);
+                allowed = lock.ok() && !g_state.control.armed && millis()-requested < 250;
+                if (allowed) bar30::requestRecovery(); // state only, no bus access
+            }
+            if (!allowed) bar30::reportRecovery("Bar30 check cancelled: armed, busy or old", true);
+        }
         bool baro_new = (bar30::poll(baro, baro_zero) == bar30::Poll::SAMPLE);
 #ifdef SROT_ICM42605
         const uint32_t baroDuration = micros()-baroStart;

@@ -263,6 +263,7 @@ void tx(unsigned room, unsigned len, bool named, bool heartbeat);
 void pico(PicoEvent event);
 void lockWait(uint8_t site, uint32_t elapsedUs, bool acquired);
 void published(uint32_t nowUs);
+void baroClear();
 void pressure(uint32_t gapMs, uint32_t ageMs);
 void referenceLockMiss();
 void reference(inertial::ReferenceCheck check, uint32_t stamp);

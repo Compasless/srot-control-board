@@ -23,6 +23,9 @@ struct Sample {
 // Schedule 30BA initialization on Wire. The first poll issues RESET.
 void begin();
 
+// SensorRead only. Initiate bus clear, RESET and PROM reload on following polls.
+void requestRecovery();
+
 // Advance one conversion or recovery step per sensor tick.
 // SAMPLE: `out` holds a new reading (pressure, temperature, and depth against
 // `surface_mbar`, from calibration / CalState.baro_zero_mbar, 1013.25 if uncalibrated).

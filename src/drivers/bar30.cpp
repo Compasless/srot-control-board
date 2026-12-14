@@ -7,10 +7,12 @@
 // =============================================================================
 
 #include "drivers/bar30.h"
+#include "drivers/bar30_bus.h"
 #include "comms/params.h"   // BARO_JIT_MAX
 #include <Wire.h>
 #include <MS5837.h>
 #include <algorithm>
+#include <atomic>
 #include <math.h>
 #include "config.h"
 
@@ -20,6 +22,9 @@ static MS5837 s_ms(&Wire);
 static bool s_calibrated = false;
 static bool s_has_sample = false;
 static InitStatus s_init_status = InitStatus::WAITING;
+static std::atomic<uint32_t> s_pair_ms{0}; // updated even on a noisy but timely pair
+static bool s_need_clear = false, s_waiting_sample = false;
+static uint16_t s_attempt = 0;
 
 // Consecutive failed reads. `healthy()` used to be a boot-time constant — s_ok was set once
 // in begin() and never cleared — which made `s.baro_valid` decorative: a sensor that stopped
@@ -148,6 +153,8 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible, ui
     }
 
     // The sample is individually plausible. Is the STREAM?
+    // Continuing jitter is not an I2C outage. Do not reset its history.
+    s_pair_ms = stamp_ms;
     if (jitterCheck(press, stamp_ms)) {
         // Do NOT touch s_fail_n: this is not a failed read, it is a sensor whose readings
         // cannot be trusted as a set. healthy() consults s_jitter_bad separately, so depth
@@ -163,6 +170,10 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible, ui
     s_fail_n = 0;
     s_has_sample = true;
     s_init_status = InitStatus::READY;
+    if (s_waiting_sample) {
+        reportRecovery("Bar30 ready: PROM and fresh sample OK", false);
+        s_waiting_sample = false;
+    }
     return true;
 }
 
@@ -197,6 +208,8 @@ static bool s_retried = false;
 void noteDeferredTransfer() { s_deferred = true; }
 
 void begin() {
+    s_attempt = 0;
+    s_need_clear = s_waiting_sample = false;
     s_retried = false;
     s_calibrated = false;
     s_has_sample = false;
@@ -207,6 +220,17 @@ void begin() {
     s_next_reset_ms = millis();
     s_init_status = InitStatus::WAITING;
     jitterReset();
+}
+
+void requestRecovery() {
+    // SensorRead only. Discard both halves and require a validated PROM
+    // plus a new pressure conversion before depth becomes available.
+    s_step = Step::IDLE;
+    s_calibrated = s_has_sample = s_retried = s_reset_pending = false;
+    s_next_reset_ms = millis();
+    s_init_status = InitStatus::PRESSURE_INVALID;
+    s_boot_attempts = 0;
+    s_need_clear = true;
 }
 
 static Poll failStep(uint32_t now) {
@@ -223,18 +247,15 @@ static Poll failStep(uint32_t now) {
     s_next_ms = now + FAIL_BACKOFF_MS;
     if (s_fail_n < 255) ++s_fail_n;
     if (!s_has_sample) s_init_status = InitStatus::PRESSURE_INVALID;
-    if (s_fail_n >= FAIL_RETRY) {
-        s_calibrated = false;
-        s_has_sample = false;
-        s_next_reset_ms = now;
-        s_init_status = InitStatus::PRESSURE_INVALID;
-    }
+    if (s_fail_n >= FAIL_RETRY) requestRecovery();
     return Poll::FAILED;
 }
 
 static Poll resetFailed(uint32_t now, InitStatus reason) {
     s_reset_pending = false;
     s_init_status = reason;
+    s_need_clear = true;
+    reportRecovery(initStatusText(), true);
     s_next_reset_ms = now + (s_boot_attempts ? BOOT_RETRY_GAP_MS : RETRY_GAP_MS);
     return Poll::FAILED;
 }
@@ -242,6 +263,30 @@ static Poll resetFailed(uint32_t now, InitStatus reason) {
 static Poll pollRecovery(uint32_t now) {
     if (!s_reset_pending) {
         if ((int32_t)(now - s_next_reset_ms) < 0) return Poll::PENDING;
+        if (s_need_clear) {
+            ClearResult bus;
+            if (!tryClear(bus)) {
+                // A busy IMU owns I2C0. Skip this pass, never spin on its lock.
+                if (now - s_next_reset_ms < 50) return Poll::PENDING;
+                reportRecovery("Bar30 clear deferred: I2C0 busy", true);
+                s_next_reset_ms = now + RETRY_GAP_MS;
+                return Poll::PENDING;
+            }
+            ++s_attempt;
+            char text[50];
+            snprintf(text, sizeof(text), "Bar30 #%u SDA/SCL %u%u>%u%u clk%u %s",
+                     unsigned(s_attempt), bus.before>>1, bus.before&1,
+                     bus.after>>1, bus.after&1, unsigned(bus.clocks),
+                     bus.stop ? "STOP" : "held");
+            reportRecovery(text, !bus.stop);
+            if (!bus.stop) {
+                s_next_reset_ms = now + RETRY_GAP_MS;
+                return Poll::FAILED;
+            }
+            s_need_clear = false;
+            s_waiting_sample = true;
+            return Poll::PENDING; // separate the clock train from the RESET transfer
+        }
         if (s_boot_attempts) --s_boot_attempts;
         s_reset_pending = s_ms.startReset(MS5837_TYPE_30);
         return s_reset_pending ? Poll::PENDING : resetFailed(now, InitStatus::RESET_IO);
@@ -262,6 +307,7 @@ static Poll pollRecovery(uint32_t now) {
     s_boot_attempts = 0;
     s_next_ms = now;
     jitterReset();
+    s_pair_ms = now;
     s_calibrated = true;
     s_init_status = InitStatus::WAITING;
     return Poll::PENDING;
@@ -270,6 +316,11 @@ static Poll pollRecovery(uint32_t now) {
 Poll poll(Sample& out, float surface_mbar) {
     s_deferred = false;
     const uint32_t now = millis();
+    if (s_calibrated && now - s_pair_ms >= DEPTH_STALE_MS) {
+        reportRecovery("Bar30 stale: discarding pair", true);
+        requestRecovery();
+        return Poll::FAILED;
+    }
     if (!s_calibrated) return pollRecovery(now);
 
     const uint32_t wait = MS5837::conversionMillis(OSR_BITS);
@@ -318,7 +369,8 @@ bool healthy() { return healthReason() == 0; }
 // No depth becomes healthy again until a fresh conversion passes validation.
 uint8_t healthReason() {
     if (!s_calibrated || !s_has_sample) return 3;
-    if (s_fail_n >= FAIL_UNHEALTHY)   return 2;
+    const uint32_t stamp = s_pair_ms.load();
+    if (s_fail_n >= FAIL_UNHEALTHY || millis() - stamp >= DEPTH_STALE_MS) return 2;
     if (s_jitter_bad)                 return 1;
     return 0;
 }

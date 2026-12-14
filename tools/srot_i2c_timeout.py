@@ -15,7 +15,7 @@ _SOURCE = (
 )
 _SOURCE_SHA256 = "7111985c6cacff1d995d9adde1616c44afe7733aa25930e0154e123cb0308e9a"
 _DEADLINE_SHA256 = "3e1ff877546272830c4e0fb40adb9a0d0ab0b1a7064d034154b0566f6a6bbf24"
-_PATCHED_SHA256 = "512603aaaf3e89570dbc8796e3c23791d8cabe9662ba42c0b04237e3ad2b24b3"
+_PATCHED_SHA256 = "8e6ed3e46eb98529ac3df136f8520573a15fbb24d1c0951f919d8c7aae6bf141"
 _ORIGINAL = b"""        if (wait_time - ticks_start > ticks_to_wait) { // out of time
             wait_time = I2C_CMD_ALIVE_INTERVAL_TICK;
         } else {
@@ -94,6 +94,18 @@ _ADMISSION_PATCHES = (
 _ENTRY = b"esp_err_t i2c_master_cmd_begin(i2c_port_t i2c_num, i2c_cmd_handle_t cmd_handle, TickType_t ticks_to_wait)"
 _TIMED = b"""#include "esp_timer.h"
 extern void srot_nav_complete(uint8_t address, uint32_t elapsed, int error, unsigned clears);
+
+// SensorRead must never remap live ICM pins. Use the same master lock as
+// both command paths, with zero wait, and release it before logging.
+bool srot_try_clear_i2c0(void (*clear)(void *), void *arg)
+{
+    i2c_obj_t *port = p_i2c_obj[I2C_NUM_0];
+    if (!port || port->mode != I2C_MODE_MASTER ||
+        xSemaphoreTake(port->cmd_mux, 0) != pdTRUE) return false;
+    clear(arg);
+    xSemaphoreGive(port->cmd_mux);
+    return true;
+}
 
 static esp_err_t srot_master_run(i2c_port_t i2c_num, i2c_cmd_handle_t cmd_handle,
                                  TickType_t ticks_to_wait, unsigned *clears);

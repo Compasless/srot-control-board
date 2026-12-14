@@ -7,6 +7,45 @@
 #include <MS5837.h>
 #include <cstring>
 #include <string>
+#include "drivers/bar30_bus.h"
+#include "config.h"
+
+static bool stuck, clockHeld, owned;
+static unsigned clears, stops, pulses, notices, ready;
+struct FakePins {
+    bool data=true, clock=true;
+    unsigned halves=0;
+    void half() { assert(++halves<=43); }
+    uint8_t lines() { return 2*(data && !stuck) + (clock && !clockHeld); }
+    void sda(bool release) {
+        if (!data && release && clock && !clockHeld) {
+            assert(pulses==9);
+            ++stops;
+            if (stuck) g_fake.reject_reset=stuck=false;
+        }
+        data=release;
+    }
+    void scl(bool release) {
+        if (!clock && release && data && !clockHeld) ++pulses;
+        clock=release;
+    }
+};
+namespace bar30 {
+bool tryClear(ClearResult& r) {
+    if (owned) return false;
+    ++clears;
+    pulses=0;
+    FakePins io;
+    pulseBus(io,r);
+    assert(io.data && io.clock);
+    return true;
+}
+void reportRecovery(const char* text, bool) {
+    assert(strlen(text)<50);
+    if (strstr(text,"Bar30 #")) ++notices;
+    if (strstr(text,"Bar30 ready")) ++ready;
+}
+}
 
 #ifdef SROT_BAR30_OSR8192
 static const uint8_t OSR_BITS = 13;
@@ -65,6 +104,34 @@ int main(int argc, char** argv) {
     bar30::begin();
     assert(host_delay_calls == 0 && g_fake.transactions == 0);
     assert(bar30::healthReason() == 3 && bar30::initStatus() == InitStatus::WAITING);
+    if (scenario == "stuck_boot") {
+        // A held SDA needs nine clocks and a STOP before RESET can succeed.
+        stuck = g_fake.reject_reset = true;
+        assert(tick(2).failed == 1 && !bar30::healthy());
+        assert(tick(200).samples && bar30::healthy());
+        assert(g_fake.reset_commands == 2 && stops==1 && pulses==9 && notices==1 && ready==1);
+        assert(g_fake.transactions >= 16);
+        bar30::requestRecovery();
+        assert(!bar30::healthy() && !tick(4).samples);
+        assert(tick(120).samples && ready==2);
+        assert(stops==2 && notices==2 && clears==2);
+        stops = notices = clears = ready = 0;
+        g_fake.prom[0] ^= 0x1000;
+        host_millis += DEPTH_STALE_MS;
+        assert(!bar30::healthy());
+        owned=true;
+        assert(!tick(40).samples && clears==0);
+        owned=false;
+        assert(!tick(100).samples && clears==1 && bar30::initStatus()==InitStatus::PROM_INVALID);
+        sensor();
+        clockHeld=true;
+        assert(!tick(2100).samples && pulses==0 && stops==1 && clears==2);
+        clockHeld=false;
+        assert(tick(2200).samples && bar30::healthy());
+        assert(clears==3 && stops==2 && notices==3 && ready==1 && !host_delay_calls);
+        puts("stuck_boot: nine clocks, STOP, stale pair, port busy, CRC, held clock and recovery PASS");
+        return 0;
+    }
     if (scenario == "startup_faults") {
         g_fake.reject_reset = true;
         const auto reset = tick(100);
@@ -139,7 +206,10 @@ int main(int argc, char** argv) {
         g_fake.reject_conversion = true;
         g_fake.prom[0] ^= 0x1000;
         const Run bad = tick(5600);
-        assert(bad.failed >= 10 && bad.samples == 0 && !bar30::healthy());
+        // The 1.5 s freshness deadline now preempts ten half-second
+        // conversion retries. Require the PROM reloads themselves instead.
+        assert(bad.failed >= 4 && bad.samples == 0 && !bar30::healthy());
+        assert(stops >= 2 && g_fake.reset_commands >= 3 && bar30::initStatus()==InitStatus::PROM_INVALID);
         assert(bad.delays == 0 && bad.max_tx <= 3);
 
         g_fake.reject_conversion = false;

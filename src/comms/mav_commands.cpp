@@ -17,6 +17,7 @@
 #include "drivers/analog_mon.h"   // voltMultLooksStale() — PM1_VMULT advisory on set
 #include "drivers/espnow_link.h"
 #include "drivers/hull_pressure_gauge.h"
+#include "drivers/bar30_bus.h"
 #include "config.h"
 #include "control/mixer.h"
 #include "state_types.h"
@@ -947,6 +948,14 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                 ESP.restart();
             }
             return MAV_RESULT_DENIED;
+
+        case 31021: { // SROT Bar30 service check. No calibration or NVS write.
+            if (p[0] != 30) return MAV_RESULT_DENIED;
+            for (int i = 1; i < 7; ++i) if (p[i] != 0) return MAV_RESULT_DENIED;
+            const uint8_t gate = disarmedGate("Bar30 check");
+            if (gate != MAV_RESULT_ACCEPTED) return gate;
+            return bar30::queueCheck(millis()) ? MAV_RESULT_ACCEPTED : MAV_RESULT_TEMPORARILY_REJECTED;
+        }
 
         default:
             return MAV_RESULT_UNSUPPORTED;
