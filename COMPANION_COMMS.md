@@ -75,7 +75,8 @@ The mask is latched at entry. An attitude axis includes rate and angle.
 Parameter units and command IDs are unchanged. Refresh the parameter list
 by name after upgrading. Existing stored gains are preserved.
 
-Read STATUSTEXT for per-phase results. A failed rate skips its angle.
+Read STATUSTEXT for per-phase results. CLAMP means a term reached the
+family limit or the 0.25-4 times start-value envelope. Zero terms stay zero. A failed rate skips its angle.
 Independent phases can continue. Excessive measured amplitude ends the
 run. Missing depth at entry excludes the depth phase, and depth-only
 without pressure ends immediately. Disarm, mode exit, safety abort or

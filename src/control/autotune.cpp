@@ -241,39 +241,34 @@ static void initPhase(float roll, float pitch, float yaw, float depth, uint32_t 
     attitude::reset();
 }
 
-static void applyGains(int phase, float Ku, float Tu) {
-    float Kp = 0.33f * Ku;
-    float Ki = (Tu > 0) ? Kp / (0.5f * Tu) : 0.0f;
-    float Kd = Kp * (Tu / 3.0f);
-    // Clamp against THIS loop family's envelope, not one global set — see LIMITS.
+// The family ceiling and the envelope around the run-start snapshot
+// both apply. A disabled term stays disabled, including yaw D.
+static bool applyGains(int phase, float Ku, float Tu) {
+    const float kp = 0.33f * Ku;
+    float values[3] = {kp, kp / (0.5f * Tu), kp * (Tu / 3.0f)};
     const GainLimit& L = LIMITS[phase];
-    // A limit of 0 means "this family does not use this term", not "clip it and warn".
-    // The angle loops are P-only (LIMITS ki = kd = 0) while Ziegler-Nichols always computes a
-    // non-zero Ki, so `Ki > L.ki` was ALWAYS true and every angle phase reported CLAMP by
-    // construction -- which is why RollAng/PitchAng/YawAng all showed it with I=0 D=0 on
-    // 2026-08-07. A warning that fires every time carries no information and buries the
-    // clamps that matter.
-    bool clipped = (L.kp > 0 && Kp > L.kp)
-                || (L.ki > 0 && Ki > L.ki)
-                || (L.kd > 0 && Kd > L.kd);
-    Kp = constrain(Kp, 0.0f, L.kp);
-    Ki = constrain(Ki, 0.0f, L.ki);
-    Kd = constrain(Kd, 0.0f, L.kd);
-    // ONE line per phase, inside the 50-char STATUSTEXT budget. A clamp is folded in as a
-    // suffix rather than a second message: the cross-core queue is only 4 deep, and two
-    // messages per phase risks a genuinely important WARNING being dropped behind an INFO.
-    // "CLAMP" matters because it means the tune wanted a gain the envelope refused — the
-    // number that landed is a limit, not a result.
-    {
-        char b[64];
-        snprintf(b, sizeof(b), "%s Tu=%.2f P=%.3f I=%.3f D=%.4f%s",
-                 PHASE_TAG[phase], (double)Tu,
-                 (double)Kp, (double)Ki, (double)Kd, clipped ? " CLAMP" : "");
-        mav_stream::queueStatusText(clipped ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO, b);
+    const float ceilings[3] = {L.kp, L.ki, L.kd};
+    bool clipped = false;
+    for (int term = 0; term < 3; ++term) {
+        if (!GAIN_FIELDS[phase][term]) { values[term] = 0; continue; }
+        const float initial = s_original_gains[phase][term];
+        const float lower = 0.25f * initial;
+        const float upper = fminf(4.0f * initial, ceilings[term]);
+        if (!isfinite(initial) || initial < 0 || lower > upper || !isfinite(values[term]))
+            return false;  // refuse the whole phase before changing any term
+        const float bounded = constrain(values[term], lower, upper);
+        if (bounded != values[term]) clipped = true;
+        values[term] = bounded;
     }
-    const float values[] = { Kp, Ki, Kd };
     for (int term = 0; term < 3; ++term)
         if (GAIN_FIELDS[phase][term]) *GAIN_FIELDS[phase][term] = values[term];
+
+    char b[50];
+    snprintf(b, sizeof(b), "%s%s P=%.4g I=%.4g D=%.4g",
+             PHASE_TAG[phase], clipped ? " CLAMP" : "",
+             (double)values[0], (double)values[1], (double)values[2]);
+    mav_stream::queueStatusText(clipped ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO, b);
+    return true;
 }
 
 // Track amplitude + Schmitt-trigger half-cycles of the phase signal (hysteresis `hyst`
@@ -377,9 +372,10 @@ static void finishPhase() {
         snprintf(ok, sizeof(ok), "%s n%d a%.2f T%.2f ok%d%%", PHASE_TAG[s_phase],
                  s_half_n, (double)s_amp, (double)Tu, (int)(s_ok_frac * 100.0f + 0.5f));
         mav_stream::queueStatusText(MAV_SEVERITY_INFO, ok);
-        applyGains(s_phase, Ku, Tu);
-        ++s_passed;
-    } else {
+        if (applyGains(s_phase, Ku, Tu)) ++s_passed;
+        else why = "invalid gain envelope";
+    }
+    if (why) {
         // Keep the existing gains and SAY SO. A silently-skipped phase used to be
         // indistinguishable from a successful one: the only message autotune ever emitted
         // was "finished". motor_tune already reports both its results and its failures.

@@ -43,14 +43,42 @@ static void finishCurrentPhase() {
 
 int main() {
     host_millis = 100;
+    g_params.atune_axes = 1;
+    g_params.rat_rll_p = .025f;
+    g_params.rat_rll_i = .01f;
+    g_params.rat_rll_d = 0;
+    autotune::start(true);
+    autotune::applyGains(autotune::P_RATE_ROLL, 100.f, 1.f);
+    assert(g_params.rat_rll_p == .1f && g_params.rat_rll_i == .04f);
+    assert(g_params.rat_rll_d == 0);
+    // A second estimate must still use the run-start gains.
+    autotune::applyGains(autotune::P_RATE_ROLL, .001f, 1.f);
+    assert(g_params.rat_rll_p == .00625f && g_params.rat_rll_i == .0025f);
+    autotune::abort();
+    assert(g_params.rat_rll_p == .025f);
+    g_params.rat_rll_d = .2f; // lower bound .05 exceeds family ceiling .04
+    autotune::start(true);
+    assert(!autotune::applyGains(autotune::P_RATE_ROLL, 100.f, 1.f));
+    assert(g_params.rat_rll_p == .025f && g_params.rat_rll_i == .01f);
+    autotune::abort();
+    g_params.depth_p = 2;
+    g_params.depth_i = .1f;
+    g_params.depth_d = 1;
+    g_params.atune_axes = 8;
+    autotune::start(true);
     autotune::applyGains(autotune::P_DEPTH, 4.0f, 2.0f);
     assert(fabsf(g_params.depth_d - .88f) < 1e-5f);
+    assert(g_params.depth_i == .4f);
+    autotune::abort();
     for (int phase = 0; phase < autotune::N_PHASES; ++phase)
         for (int term = 0; term < 3; ++term)
             if (autotune::GAIN_FIELDS[phase][term])
                 *autotune::GAIN_FIELDS[phase][term] = .01f * (phase + term + 1);
+    g_params.depth_d = 1;
+    autotune::start(true);
     autotune::applyGains(autotune::P_DEPTH, 10.0f, 2.0f);
     assert(g_params.depth_d == DEF_DEPTH_D);
+    autotune::abort();
     g_params.atune_axes = 15;
     const Params original = g_params;
     g_params.rgb_brightness = 17;

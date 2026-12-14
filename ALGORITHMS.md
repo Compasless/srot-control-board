@@ -649,7 +649,11 @@ at entry excludes depth. A depth-only request then ends without excitation.
 
 The tuner applies accepted gains live so the angle phase can use the tuned
 rate loop. Depth D has a ceiling of 1.0 to admit the reset gain. A smaller
-estimate is allowed. A bad measurement leaves the affected gains unchanged.
+estimate is allowed. Each active term is also constrained to 0.25-4 times
+its value at the start of the run. A zero term stays zero. For example, rate
+P starting at 0.025 can finish between 0.00625 and 0.1. An invalid starting
+gain or empty intersection with the absolute bounds rejects the phase
+without changing any term. A bad measurement leaves the affected gains unchanged.
 A failed rate skips its dependent angle. Other axes continue unless the
 measured excursion exceeded its limit, which ends the run. On completion,
 including partial completion, Core 0 receives one save request if any phase
