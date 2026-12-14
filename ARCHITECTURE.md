@@ -324,6 +324,14 @@ after 50 ms of contention or a held line. The clock train has at most
 STATUSTEXT shows SDA/SCL before and after each attempt, observed rising
 clocks, idle, STOP or held lines, then the first valid pressure. BAR_CLR
 counts clocked recoveries and driver resets, excluding idle probes.
+The patched ICM driver counts only consecutive NACKs on I2C0. A successful
+IMU transfer clears that port's streak. Ten consecutive NACKs still reset
+the controller, and timeout and stuck-line recovery remain independent.
+An absent Bar30 on idle lines costs one failed RESET transfer per runtime
+retry (8 ms Wire budget). Backoff returns to SensorRead, which polls the
+BNO first on its next pass. The host hot-unplug test models this budget.
+It does not bound a physical short on the shared lines, scheduling delays
+or time until the estimator accepts another BNO reference.
 The depth gate stays closed until a new valid pair.
 
 Scheduled SCALED_PRESSURE2 runs just after heartbeat. A rejected heartbeat,

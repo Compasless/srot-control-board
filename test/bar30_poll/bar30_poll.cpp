@@ -108,7 +108,32 @@ int main(int argc, char** argv) {
     bar30::begin();
     assert(host_delay_calls == 0 && g_fake.transactions == 0);
     assert(bar30::healthReason() == 3 && bar30::initStatus() == InitStatus::WAITING);
-    if (scenario == "idle_retry") {
+    if (scenario == "hot_unplug") {
+        assert(tick(1000).samples && bar30::healthy());
+        // The Bar30 disappears while in service. Every addressed command
+        // NACKs with both lines idle. Account for the entire ICM profile
+        // Wire budget per failed command plus the next SensorRead tick.
+        g_fake.fail_next = 10000;
+        const auto start = host_millis;
+        unsigned worst = 0, attempts = 0;
+        while (host_millis - start < 120000) {
+            const auto before = host_millis;
+            const auto pass = tick(2);
+            assert(!pass.samples && !pass.delays && pass.max_tx <= 1);
+            attempts += pass.max_tx;
+            host_millis += 8 * pass.max_tx;
+            const unsigned gap = host_millis - before;
+            if (gap > worst) worst = gap;
+            if (host_millis - start > 1500) assert(!bar30::healthy());
+        }
+        assert(attempts >= 59 && attempts <= 65 && worst <= 10);
+        assert(!takeovers && !stops && !pulses && idle == notices && idle >= 59);
+        g_fake.fail_next = 0;
+        assert(tick(2500).samples && bar30::healthy());
+        printf("hot_unplug: %u failed transfers, max modeled service gap %u ms, recovered PASS\n",
+               attempts, worst);
+        return 0;
+    } else if (scenario == "idle_retry") {
         // An absent MS5837 NACKs RESET with SDA/SCL both high. Reproduce
         // repeated retries while the gyro and tilt reference share this port.
         g_fake.reject_reset = true;

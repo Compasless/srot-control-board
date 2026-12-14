@@ -15,7 +15,7 @@ _SOURCE = (
 )
 _SOURCE_SHA256 = "7111985c6cacff1d995d9adde1616c44afe7733aa25930e0154e123cb0308e9a"
 _DEADLINE_SHA256 = "3e1ff877546272830c4e0fb40adb9a0d0ab0b1a7064d034154b0566f6a6bbf24"
-_PATCHED_SHA256 = "8e6ed3e46eb98529ac3df136f8520573a15fbb24d1c0951f919d8c7aae6bf141"
+_PATCHED_SHA256 = "dfe863c8ca003ab2a0b1d4fbec5d585ddf7607d711f8d706f24e1f92ed0d2532"
 _ORIGINAL = b"""        if (wait_time - ticks_start > ticks_to_wait) { // out of time
             wait_time = I2C_CMD_ALIVE_INTERVAL_TICK;
         } else {
@@ -128,6 +128,24 @@ static esp_err_t srot_master_run(i2c_port_t i2c_num, i2c_cmd_handle_t cmd_handle
                                  TickType_t ticks_to_wait, unsigned *clears)"""
 
 
+# The legacy driver counts ACK errors across unrelated successes. A normal
+# Bar30 disconnect can therefore reset the whole port every ten retries.
+# Only a consecutive error streak on I2C0 should trigger that recovery.
+_ACK_SUCCESS = b"""                } else {
+                    ret = ESP_OK;
+                }
+                break;
+            }
+            if (evt.type == I2C_CMD_EVT_ALIVE)"""
+_NAV_ACK_SUCCESS = _ACK_SUCCESS.replace(
+    b"                    ret = ESP_OK;",
+    b"""                    // A completed transfer proves the shared navigation bus is working.
+                    // Do not accumulate a missing Bar30's NACKs across live IMU reads.
+                    if (i2c_num == I2C_NUM_0) clear_bus_cnt[i2c_num] = 0;
+                    ret = ESP_OK;""",
+)
+
+
 def add_timing(source):
     if sha256(source).hexdigest() != _DEADLINE_SHA256:
         raise RuntimeError("The generated ESP-IDF I2C source does not match the bench-tested patch")
@@ -138,6 +156,9 @@ def add_timing(source):
     if run.count(reset) != 4:
         raise RuntimeError("Requalify I2C recovery accounting")
     run = run.replace(_ENTRY, _TIMED, 1).replace(reset, b"++*clears; " + reset)
+    if run.count(_ACK_SUCCESS) != 1:
+        raise RuntimeError("Requalify I2C ACK recovery")
+    run = run.replace(_ACK_SUCCESS, _NAV_ACK_SUCCESS, 1)
     return source[:start] + run + source[end:]
 
 
