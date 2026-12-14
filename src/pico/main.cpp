@@ -29,6 +29,8 @@
 #include <Global.h>
 #include "hardware/watchdog.h"
 #include "hardware/pio.h"
+#include "hardware/structs/io_bank0.h"
+#include "hardware/structs/pads_bank0.h"
 #include "pico/mutex.h"
 #include "pico/time.h"
 #include "thruster_link_proto.h"
@@ -312,15 +314,24 @@ static uint8_t s_pin_mask = 0;
 static void selectDshotPad(uint8_t pin, bool active, bool bidir) {
     if (!active) {
         gpio_set_oeover(pin, GPIO_OVERRIDE_LOW);
+        // gpio_init sets SIO direction to input before selecting SIO. The
+        // function change clears overrides, so lock OE off again afterwards.
+        gpio_init(pin);
+        gpio_set_oeover(pin, GPIO_OVERRIDE_LOW);
+        gpio_put(pin, true);  // high latch like the isolated probe, never driven
         gpio_pull_down(pin);
     } else {
+        // Reconnect a parked pad when its existing driver becomes active again.
+        pio_gpio_init(pin < DSHOT_PIN[4] ? pio0 : pio1, pin);
         gpio_set_pulls(pin, bidir, false);
         gpio_set_oeover(pin, GPIO_OVERRIDE_NORMAL);
     }
 }
 
-// Driver recreation is gated on disarm by the caller.
-static void initDrivers(bool bidir) {
+// Driver recreation is gated on disarm by the caller. Constructors select
+// PIO and immediately drive the pin, clearing any earlier OE override.
+static uint8_t s_driver_mask = 0;
+static void initDrivers(bool bidir, uint8_t mask) {
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
         s_rpm_sample_us[i] = s_rpm_interval_us[i] = 0;
         s_raw_stamp_us[i] = 0;
@@ -331,13 +342,21 @@ static void initDrivers(bool bidir) {
     }
     for (int i = 0; i < TL_NUM_THRUSTERS; i++) if (s_esc[i])  { delete s_esc[i];  s_esc[i]  = nullptr; }
     for (int g = 0; g < 2; g++)               if (s_esc4[g]) { delete s_esc4[g]; s_esc4[g] = nullptr; }
-    if (bidir) {
-        for (int i = 0; i < 4; i++) s_esc[i]   = new BidirDShotX1(DSHOT_PIN[i],   DSHOT_SPEED_KBAUD, pio0);
-        for (int i = 0; i < 4; i++) s_esc[4+i] = new BidirDShotX1(DSHOT_PIN[4+i], DSHOT_SPEED_KBAUD, pio1);
-    } else {
-        s_esc4[0] = new DShotX4(DSHOT_PIN[0], 4, DSHOT_SPEED_KBAUD, pio0);   // GP6-9
-        s_esc4[1] = new DShotX4(DSHOT_PIN[4], 4, DSHOT_SPEED_KBAUD, pio1);   // GP10-13
+    for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+        if (!(mask & (1u << i))) selectDshotPad(DSHOT_PIN[i], false, bidir);
+        else if (bidir) s_esc[i] = new BidirDShotX1(DSHOT_PIN[i], DSHOT_SPEED_KBAUD, i < 4 ? pio0 : pio1);
     }
+    if (!bidir) {
+        // Frame masks are contiguous from M1. X4 still consumes four packed
+        // lanes, but its pin count limits which pads actually become outputs.
+        for (int g = 0; g < 2; ++g) {
+            const int base = g * 4;
+            int width = 0;
+            while (width < 4 && (mask & (1u << (base + width)))) ++width;
+            if (width) s_esc4[g] = new DShotX4(DSHOT_PIN[base], width, DSHOT_SPEED_KBAUD, g ? pio1 : pio0);
+        }
+    }
+    s_driver_mask = mask;
     s_bidir = bidir;
     s_pins_configured = false;
 }
@@ -397,10 +416,15 @@ static void serviceUsb() {
 }
 
 // ================= core0: DShot output + eRPM telemetry ======================
+// Save the pre-command GP13 state for the disarmed USB diagnostics.
+static uint32_t bootCtrl13, bootStatus13, bootPad13;
 void setup() {
     Serial.begin(115200);                          // USB debug
     pinMode(PIN_ESTOP, INPUT_PULLDOWN);            // floats LOW = run; ESP32 HIGH = stop
-    initDrivers(true);                             // bidir by default (unchanged behaviour)
+    initDrivers(true, 0);                          // input only until the first command mask
+    bootCtrl13 = io_bank0_hw->io[13].ctrl;
+    bootStatus13 = io_bank0_hw->io[13].status;
+    bootPad13 = pads_bank0_hw->io[13];
     rp2040.wdt_begin(250);                          // 250 ms hardware watchdog (margin vs a
                                                     // loop() spike spuriously resetting the Pico
                                                     // → a "SILENT" link gap. Still << the ESP32's
@@ -460,7 +484,13 @@ void loop() {
 
     // Apply a DSHOT_BIDIR mode switch only while DISARMED (recreates the PIO drivers —
     // never mid-flight). The user picks the mode in Bondor; it arrives via the cfg frame.
-    if (!armed && (bool)s_desired_bidir != s_bidir) initDrivers((bool)s_desired_bidir);
+    // A recovering Pico may first hear an already armed peer. Allow the
+    // initial allocation, then defer any expansion or mode change to disarm.
+    if ((!s_driver_mask && active_mask) ||
+        (!armed && (active_mask != s_driver_mask || bool(s_desired_bidir) != s_bidir))) {
+        initDrivers(armed ? s_bidir : bool(s_desired_bidir), active_mask);
+    }
+    active_mask &= s_driver_mask;
 
     static ThrusterStartupNeutral startup_neutral;
     static bool previously_armed = false, output_seen = false;
@@ -469,7 +499,7 @@ void loop() {
     if ((previously_armed && !armed) ||
         (output_seen && neutral_now - last_output_ms >= TL_OUTPUT_GAP_MS))
         startup_neutral.ready(false, neutral_now);
-    const bool startup_ready = startup_neutral.ready(!beeping, neutral_now);
+    const bool startup_ready = startup_neutral.ready(active_mask != 0 && !beeping, neutral_now);
     const bool starting = armed && !startup_ready;
     previously_armed = armed;
     last_output_ms = neutral_now;
@@ -736,6 +766,15 @@ void loop() {
             }
             dbg_size += length;
         }
+#ifdef PICO_RP2350
+        if (!armed && !(active_mask & 0x80) && dbg_size && dbg_size + 80 < sizeof(dbg_line)) {
+            dbg_size += snprintf(dbg_line + dbg_size, sizeof(dbg_line) - dbg_size,
+                "GP13boot=%08x/%08x/%08x GP13=%08x/%08x/%08x",
+                unsigned(bootCtrl13), unsigned(bootStatus13), unsigned(bootPad13),
+                unsigned(io_bank0_hw->io[13].ctrl), unsigned(io_bank0_hw->io[13].status),
+                unsigned(pads_bank0_hw->io[13]));
+        }
+#endif
         if (dbg_size && dbg_size < sizeof(dbg_line)) dbg_line[dbg_size++] = '\n';
     }
     // SerialUSB::write waits up to a second if its FIFO fills. One writer sends only room available.
