@@ -139,9 +139,27 @@ struct Shared {
     int16_t rpm[TL_NUM_THRUSTERS];      // signed mechanical RPM back to ESP32
     uint8_t status[TL_NUM_THRUSTERS];
     uint8_t fault_mask;
+    tl_edt_t edt;
     tl_esc_stats_t esc_stats;           // window_ms is zero until a full window is ready
 };
 static Shared s_sh = {};
+static tl_edt_t s_edt_window{};
+
+// One consecutive six-frame burst per connected, stopped ESC. Wait for
+// replies so a late ESC power-up does not miss the entire burst.
+struct EdtEnable {
+    uint32_t since_ms = 0;
+    uint8_t sent = 0;
+    bool next(uint32_t now, bool present, bool allowed) {
+        if (!present) { *this = {}; return false; }
+        if (sent == 6) return false;
+        if (!allowed) { *this = {}; return false; }
+        if (!since_ms) since_ms = now;
+        if (now - since_ms < 1000) return false;
+        ++sent;
+        return true;
+    }
+};
 
 // Core 0, inside the existing publication lock. Discard partial windows on
 // mode or link changes. Core 1 handles framing and writes outside the lock.
@@ -151,6 +169,7 @@ static void captureEscStats(uint32_t now, bool enabled) {
     static bool started = false;
     if (!enabled) {
         started = false;
+        s_edt_window = {};
         s_sh.esc_stats.window_ms = 0;
         return;
     }
@@ -160,6 +179,9 @@ static void captureEscStats(uint32_t now, bool enabled) {
         s_sh.esc_stats.counts[i] = escDelta(i, previous[i]);
     s_sh.esc_stats.window_ms = started && elapsed <= TL_ESC_MAX_WINDOW_MS ? elapsed : 0;
     s_sh.esc_stats.uptime_ms = now;
+    s_sh.edt = s_edt_window;
+    s_sh.edt.uptime_ms = now;
+    s_edt_window = {};
     start_ms = now;
     started = true;
 }
@@ -486,6 +508,7 @@ void loop() {
     }
 
     // ---- output + telemetry, per mode ----
+    static EdtEnable edt_enable[TL_NUM_THRUSTERS];
     if (s_bidir) {
         for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
             status[i] = 0;
@@ -498,7 +521,22 @@ void loop() {
             // frame type proves the ESC is alive (Bluejay interleaves Extended DShot
             // Telemetry frames), but only ERPM updates the measured speed.
             uint32_t tval = 0;
-            switch (s_esc[i]->getTelemetryPacket(&tval)) {
+            const auto packet = s_esc[i]->getTelemetryPacket(&tval);
+            const uint8_t bit = 1u << i;
+            const bool request_edt = link_ok && (flags & TL_FLAG_EDT) && (active_mask & bit);
+            if (request_edt) {
+                if (packet == BidirDshotTelemetryType::VOLTAGE) {
+                    s_edt_window.voltage_qv[i] = tval;
+                    s_edt_window.voltage_valid |= bit;
+                } else if (packet == BidirDshotTelemetryType::TEMPERATURE) {
+                    s_edt_window.temperature_c[i] = tval;
+                    s_edt_window.temperature_valid |= bit;
+                } else if (packet == BidirDshotTelemetryType::STATUS) {
+                    s_edt_window.status[i] = tval;
+                    s_edt_window.status_valid |= bit;
+                }
+            }
+            switch (packet) {
             case BidirDshotTelemetryType::ERPM: {
                 s_raw_magnitude[i] = (uint16_t)min(tval / THR_POLE_PAIRS, (uint32_t)32000);
                 ++s_raw_sequence[i];
@@ -531,6 +569,9 @@ void loop() {
             rpm[i] = s_rpm_known[i] ? (int16_t)s_filt_rpm[i] : (int16_t)fabsf(s_filt_rpm[i]);
 
             // ---- 2. SEND this cycle's frame ---------------------------------------
+            const bool answering = s_last_tlm_ms[i] && now - s_last_tlm_ms[i] < PRESENT_TIMEOUT_MS;
+            const bool enable = edt_enable[i].next(now, request_edt && answering,
+                !(flags & (TL_FLAG_ARMED | TL_FLAG_BEEP)) && !estop && !beeping && rv[i] == 0);
             if (!(active_mask & (1u << i))) {
                 s_esc[i]->sendThrottle(0);
                 s_prev_dir[i] = 0;
@@ -543,10 +584,16 @@ void loop() {
                 s_prev_dir[i] = 1;
                 continue;
             }
-            s_esc[i]->sendThrottle(rawToThrottle(rv[i]));
+            if (enable) {
+                // sendRaw11Bit appends the telemetry request bit. Volatile only.
+                s_esc[i]->sendRaw11Bit(13);
+                rv[i] = 13; // report the actual wire command on the debug console
+            } else {
+                s_esc[i]->sendThrottle(rawToThrottle(rv[i]));
+            }
             s_prev_dir[i] = dr[i];
 
-            bool present = (s_last_tlm_ms[i] != 0) && (now - s_last_tlm_ms[i] < PRESENT_TIMEOUT_MS);
+            bool present = answering;
             if (present) status[i] |= TL_ST_PRESENT;
             else {
                 // s_filt_rpm only moves when an eRPM frame arrives, so a silent ESC would
@@ -580,6 +627,7 @@ void loop() {
             }
         }
     } else {
+        for (auto& channel : edt_enable) channel = {};
         // Normal DShot: 4 channels per PIO, NO telemetry (present stays clear → "not
         // detected" is expected here; the motor still runs). raw12 = data<<1 | telem-bit.
         for (int g = 0; g < 2; g++) {
@@ -771,6 +819,17 @@ static void sendEscStats(uint32_t now, tl_esc_stats_t& pending) {
         pending.window_ms = 0;
 }
 
+static void sendEdt(uint32_t now, tl_edt_t& frame) {
+    if (!(frame.voltage_valid | frame.temperature_valid | frame.status_valid)) return;
+    if (now - frame.uptime_ms >= TL_ESC_SEND_MS) { frame = {}; return; }
+    if (Serial1.availableForWrite() <= 0) return;
+    frame.magic0 = TL_MAGIC_TLM_0;
+    frame.magic1 = TL_MAGIC_EDT_1;
+    frame.schema = TL_EDT_SCHEMA;
+    frame.crc = tl_edt_crc(&frame);
+    if (Serial1.write((const uint8_t*)&frame, sizeof(frame)) == sizeof(frame)) frame = {};
+}
+
 void loop1() {
     static const uint16_t BUFCAP = sizeof(tl_cmd_t) > sizeof(tl_cfg_t) ? sizeof(tl_cmd_t)
                                                                        : sizeof(tl_cfg_t);
@@ -780,6 +839,7 @@ void loop1() {
     static bool     is_cfg = false;  // cmd (0x55) vs cfg (0x57) frame
     static uint32_t last_tlm_ms = 0;
     static tl_esc_stats_t pending_stats{};
+    static tl_edt_t pending_edt{};
 
     updateStatusLed();
 
@@ -847,10 +907,12 @@ void loop1() {
         t.fault_mask = s_sh.fault_mask;
         if (s_sh.esc_stats.window_ms) {
             pending_stats = s_sh.esc_stats;
+            pending_edt = s_sh.edt;
             s_sh.esc_stats.window_ms = 0;
         }
         id_requested = s_sh.flags & TL_FLAG_ID_REQUEST;
         if (!(s_sh.flags & TL_FLAG_ESC_STATS)) pending_stats.window_ms = 0;
+        if (!(s_sh.flags & TL_FLAG_EDT)) pending_edt = {};
         mutex_exit(&s_mtx);
         t.uptime_ms  = now;                            // Pico uptime (reset detector)
         t.crc = tl_tlm_crc(&t);
@@ -859,4 +921,6 @@ void loop1() {
     sendBuildIdentity(now, id_requested);
     sendRpmEvidence(now);
     if (pending_stats.window_ms) sendEscStats(millis(), pending_stats);
+    else if (pending_edt.voltage_valid | pending_edt.temperature_valid | pending_edt.status_valid)
+        sendEdt(millis(), pending_edt);
 }

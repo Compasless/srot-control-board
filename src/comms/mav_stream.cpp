@@ -88,6 +88,7 @@ struct Snap {
     float   rpm_direction = NAN, rpm_reversing = NAN;
     uint8_t esc_present = 0;            // bit i = thruster i sending telemetry (connected)
     tl_esc_stats_t esc_stats{};
+    tl_edt_t edt{};
     uint32_t esc_stats_stamp_ms = 0;
     bool    thr_link_ok = false;        // Pico link alive
     // AUTO movement (SROT_MOVE progress/telemetry)
@@ -239,6 +240,7 @@ static void snapshot(Snap& s) {
                 s.esc_warning = warnings;
                 if (thr.esc_stats_stamp_ms) {
                     s.esc_stats = thr.esc_stats;
+                    s.edt = thr.edt;
                     s.esc_stats_stamp_ms = thr.esc_stats_stamp_ms;
                 }
                 const uint8_t active = mixer::activeOutputMask();
@@ -1422,7 +1424,25 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
     }
     constexpr int tx_reserve = 512;
     constexpr int frame_bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
-    if (field >= 4 * TL_NUM_THRUSTERS || MAVLINK_SERIAL.availableForWrite() < tx_reserve + frame_bytes) return;
+    if (field >= 7 * TL_NUM_THRUSTERS || MAVLINK_SERIAL.availableForWrite() < tx_reserve + frame_bytes) return;
+    if (field >= 4 * TL_NUM_THRUSTERS) {
+        if (s.edt.schema != TL_EDT_SCHEMA || s.edt.uptime_ms != s.esc_stats.uptime_ms) return;
+        // Skip unsupported fields. Zero temperature/status is meaningful.
+        const uint8_t masks[] = {s.edt.voltage_valid, s.edt.temperature_valid, s.edt.status_valid};
+        static const char* const names[] = {"ESC_V", "ESC_TEMP", "ESC_STAT"};
+        while (field < 7 * TL_NUM_THRUSTERS) {
+            const uint8_t index = field++ - 4 * TL_NUM_THRUSTERS;
+            const uint8_t pin = index / 3, kind = index % 3;
+            if (!(masks[kind] & s.esc_present & (1u << pin))) continue;
+            const float values[] = {0.25f * s.edt.voltage_qv[pin], float(s.edt.temperature_c[pin]),
+                                    float(s.edt.status[pin])};
+            char name[11];
+            snprintf(name, sizeof(name), "%s%u", names[kind], unsigned(pin + 1));
+            sendNamed(stamp, name, values[kind]);
+            return;
+        }
+        return;
+    }
     const uint8_t pin = field / 4;
     const auto& counts = s.esc_stats.counts[pin];
     const uint16_t values[] = {counts.erpm, counts.edt, counts.crc_error, counts.none};

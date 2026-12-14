@@ -51,6 +51,6 @@ bool continuousIdentity();
 bool buildIdentity(tl_identity_t& identity, uint32_t& stamp_ms);
 bool rpmEvidence(tl_rpm_evidence_t& frame, uint64_t& stamp_us, uint16_t& epoch);
 // Diagnostic only. A zero receipt stamp means unavailable, including older Picos.
-void escStats(tl_esc_stats_t& frame, uint32_t& stamp_ms);
+void escStats(tl_esc_stats_t& frame, tl_edt_t& edt, uint32_t& stamp_ms);
 
 }  // namespace thruster_link

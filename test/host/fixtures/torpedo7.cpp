@@ -125,7 +125,7 @@ int main() {
     assert(command.active_mask == 0x7f && command.crc == tl_cmd_crc(&command));
     // The optional reply counters must be requested without changing protocol 3.
     assert(TL_FLAG_ESC_STATS == 0x10);
-    assert(command.flags == (TL_FLAG_ARMED | TL_FLAG_MODE_RPM | TL_FLAG_ESC_STATS));
+    assert(command.flags == (TL_FLAG_ARMED | TL_FLAG_MODE_RPM | TL_FLAG_ESC_STATS | TL_FLAG_EDT));
     thruster_link::s_uart.room = sizeof(tl_cmd_t) - 1;
     thruster_link::s_uart.bytes.clear();
     thruster_link::send(out, true, false, false, false, 0x7f, true);
@@ -133,7 +133,7 @@ int main() {
     thruster_link::s_uart.room = sizeof(tl_cmd_t);
     thruster_link::send(out, false, false, false, false, 0x7f, true);
     memcpy(&command, thruster_link::s_uart.bytes.data(), sizeof(command));
-    assert(command.flags == (TL_FLAG_ESC_STATS | TL_FLAG_ID_REQUEST));
+    assert(command.flags == (TL_FLAG_ESC_STATS | TL_FLAG_EDT | TL_FLAG_ID_REQUEST));
     assert(command.crc == tl_cmd_crc(&command));
     // An old numbering's learned polarity cannot enter the new frame's direction bank.
     Preferences::data["mdir0"] = -1;

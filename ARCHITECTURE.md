@@ -426,6 +426,13 @@ window after regular telemetry over UART2. Older firmware on either processor
 continues using the same command and telemetry layouts without these diagnostics.
 The ESP32 reports the rates over USB MAVLink and the companion router, outside
 the control path. They never refresh the Pico link or qualify an ESC for arming.
+The additional protocol 3 flag `TL_FLAG_EDT` requests extended telemetry.
+After one second of disarmed stop with replies, the bidirectional Pico driver
+sends six volatile command 13 frames per active channel with the telemetry bit.
+Arming, an e-stop or a beacon interrupts a partial burst. An absent ESC or
+loss of the request resets qualification. Passthrough owns the pins exclusively.
+No settings-save command is sent. Optional observations expire with the reply
+window and cannot change thrust, link health or arming.
 See [ESC reply diagnostics](COMPANION_COMMS.md#esc-reply-diagnostics).
 
 ### Safety & housekeeping

@@ -26,6 +26,7 @@ static tl_rpm_evidence_t s_rpm_evidence{};
 static uint64_t s_rpm_evidence_stamp_us = 0;
 static uint16_t s_rpm_evidence_epoch = 1;
 static tl_esc_stats_t s_esc_stats{};
+static tl_edt_t s_edt{};
 static uint32_t s_esc_stats_stamp_ms = 0;
 
 static void invalidateRpmEvidence() {
@@ -51,6 +52,7 @@ static void acceptEscStats(const tl_esc_stats_t& frame) {
         polls = total;
     }
     s_esc_stats = frame;
+    s_edt = {};
     s_esc_stats_stamp_ms = now;
 }
 
@@ -97,7 +99,7 @@ void send(const int16_t cmd[NUM_THRUSTERS], bool armed, bool estop, bool rpm_mod
     c.seq    = s_seq++;
     c.flags  = (armed ? TL_FLAG_ARMED : 0) | (estop ? TL_FLAG_ESTOP : 0)
              | (rpm_mode ? TL_FLAG_MODE_RPM : 0) | (beep ? TL_FLAG_BEEP : 0)
-             | (active_mask ? TL_FLAG_ESC_STATS : 0)
+             | (active_mask ? TL_FLAG_ESC_STATS | TL_FLAG_EDT : 0)
              | (active_mask && request_id ? TL_FLAG_ID_REQUEST : 0);
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) c.cmd[i] = cmd[i];
     c.active_mask = active_mask;
@@ -147,6 +149,7 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
         if (*buf != TL_MAGIC_TLM_0) { ++cursor; continue; }
         const size_t expected = buf[1] == TL_MAGIC_TLM_1 ? sizeof(tl_tlm_t) :
                                 buf[1] == TL_MAGIC_ID_1 ? sizeof(tl_identity_t) :
+                                buf[1] == TL_MAGIC_EDT_1 ? sizeof(tl_edt_t) :
                                 buf[1] == TL_MAGIC_ESC_1 ? sizeof(tl_esc_stats_t) :
                                 buf[1] == TL_MAGIC_RPM_1 ? sizeof(tl_rpm_evidence_t) : 0;
         if (!expected) { ++cursor; continue; }
@@ -159,6 +162,18 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
             nav_timing::pico(nav_timing::Rescan);
 #endif
         };
+        if (buf[1] == TL_MAGIC_EDT_1) {
+            tl_edt_t frame;
+            memcpy(&frame, buf, sizeof(frame));
+            if (frame.crc != tl_edt_crc(&frame)) { corrupt(); continue; }
+            // Only one optional extension of an already qualified observation.
+            // It cannot refresh the counter timestamp, identity or link.
+            if (frame.schema == TL_EDT_SCHEMA && !s_edt.schema && s_esc_stats_stamp_ms &&
+                frame.uptime_ms == s_esc_stats.uptime_ms &&
+                millis() - s_esc_stats_stamp_ms < TL_ESC_SEND_MS)
+                s_edt = frame;
+            continue;
+        }
         if (buf[1] == TL_MAGIC_ESC_1) {
             tl_esc_stats_t frame;
             memcpy(&frame, buf, sizeof(frame));
@@ -257,12 +272,13 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
 
 bool linkOk() { return s_last_tlm_ms != 0 && (millis() - s_last_tlm_ms) < PICO_LINK_TIMEOUT_MS; }
 
-void escStats(tl_esc_stats_t& frame, uint32_t& stamp_ms) {
+void escStats(tl_esc_stats_t& frame, tl_edt_t& edt, uint32_t& stamp_ms) {
     if (!linkOk() || !s_esc_stats_stamp_ms || millis() - s_esc_stats_stamp_ms >= TL_ESC_STALE_MS) {
         stamp_ms = 0;
         return;
     }
     if (stamp_ms != s_esc_stats_stamp_ms) frame = s_esc_stats;
+    if (stamp_ms != s_esc_stats_stamp_ms || edt.schema != s_edt.schema) edt = s_edt;
     stamp_ms = s_esc_stats_stamp_ms;
 }
 
