@@ -27,6 +27,9 @@
 #include <atomic>
 #include <serial_comm.h>
 #include <Global.h>
+#include <4Way.h>
+#include <BitBangSerial.h>
+#include <ESC_Serial.h>
 #include "hardware/watchdog.h"
 #include "hardware/pio.h"
 #include "hardware/structs/io_bank0.h"
@@ -424,9 +427,30 @@ static void serviceUsb() {
 // ================= core0: DShot output + eRPM telemetry ======================
 // Save the pre-command GP13 state for the disarmed USB diagnostics.
 static uint32_t bootCtrl13, bootStatus13, bootPad13;
+// A passthrough session that connects to an ESC and ends without restarting it
+// leaves that ESC in its bootloader's command loop. The loop has no timeout and
+// DShot cannot end it, so the thruster stays silent until its power is cycled.
+// Every Pico reboot ends such a session, so restart every ESC here, before the
+// first DShot frame. Three frames, in case one lands inside a half-read command.
+// A running ESC, or one already waiting for a connection, ignores them.
+static void restartEscsAtBoot() {
+    for (uint8_t esc = 0; esc < NUM_ESC; ++esc) {
+        bbInit(ESC_PIN[esc]);
+        selectEsc(esc);
+        delay(2);
+        for (int frame = 0; frame < 3; ++frame) {
+            uint8_t restart[2] = {RestartBootloader, 0};
+            SendESC(restart, 2);
+            delay(3);
+        }
+        selectDshotPad(ESC_PIN[esc], false, false);
+    }
+}
+
 void setup() {
     Serial.begin(115200);                          // USB debug
     pinMode(PIN_ESTOP, INPUT_PULLDOWN);            // floats LOW = run; ESP32 HIGH = stop
+    restartEscsAtBoot();
     initDrivers(true, 0);                          // input only until the first command mask
     bootCtrl13 = io_bank0_hw->io[13].ctrl;
     bootStatus13 = io_bank0_hw->io[13].status;
