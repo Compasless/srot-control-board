@@ -1536,3 +1536,16 @@ to AUTO and companion-owned pilot control. Arm/disarm transitions clear the old
 pilot owner and stick demand. GCS-loss, physical kill and other safety checks
 remain active. A latched SURFACE requires disarm before mode changes. See
 [JETSON_COMMS.md](JETSON_COMMS.md#companion-optional-control-in-revision-19).
+
+### Per-output RPM validity (mongla_ws #720 D)
+
+On direct MAVLink, each unsigned ESC_TELEMETRY_1_TO_4 / ESC_TELEMETRY_5_TO_8
+pair is followed by NAMED_VALUE_FLOAT `RPM_VALID` (bit 0 = M1 through bit 7 = M8).
+The mask uses board time in milliseconds. Match the same source and the preceding
+two MAVLink sequence numbers modulo 256. Discard unmatched slots. A set bit
+requires an active, present output and an eRPM receipt younger than 50 ms at
+the ESP32 snapshot. Only a set bit qualifies a zero as measured. A missing bit
+means unavailable, including during a state lock miss. The bank's count field
+still indicates presence, which can come from extended telemetry alone.
+Signed ESC_STATUS retains its separate direction requirement. No Pico protocol,
+control, parameter, arming or failsafe change is required.

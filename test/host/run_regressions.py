@@ -239,7 +239,9 @@ for name, modules in cases.items():
             invalidate=source[source.index('static tl_esc_stats_t s_esc_stats'):source.index('void begin()')]
             (Path(d)/'rpm_poll.inc').write_text(invalidate+source[start:source.index('// "SILENT"',start)])
             start=source.index('void resyncRx(')
-            (Path(d)/'rpm_resync.inc').write_text(source[start:source.index('uint32_t flapCount()',start)])
+            reset=source.index('uint32_t picoResetSequence()')
+            (Path(d)/'rpm_resync.inc').write_text(source[start:source.index('uint32_t flapCount()',start)]
+                                                   +source[reset:source.index('}',reset)+1])
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static void sendBuildIdentity(')
             (Path(d)/'pico_identity_send.inc').write_text(source[start:source.index('static void sendRpmEvidence(',start)])

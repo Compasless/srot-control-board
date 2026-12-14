@@ -185,12 +185,35 @@ int main() {
     publish(true,rpm,st,fault);
     assert(g_state.thrusters.rpm_stamp_ms[0]==100 && g_state.thrusters.rpm_stamp_ms[1]==100);
     assert(g_state.thrusters.rpm_stamp_ms[2]==0);
+    assert(g_state.thrusters.rpm_magnitude_ms[0]==100);
+    assert(g_state.thrusters.rpm_magnitude[0]==1000);
     host_millis=120;
     receive(held);
     assert(thruster_link::poll(rpm,st,fault));
     assert(!(st[0]&TL_ST_RPM_VALID) && !(st[1]&TL_ST_RPM_VALID));
     publish(true,rpm,st,fault);
     assert(g_state.thrusters.rpm_stamp_ms[0]==100 && g_state.thrusters.rpm_stamp_ms[1]==100);
+    // EDT can keep presence alive, but cannot turn an absent sample into zero.
+    auto placeholder = held;
+    placeholder.rpm[0] = 0;
+    receive(placeholder);
+    assert(thruster_link::poll(rpm,st,fault));
+    publish(true,rpm,st,fault);
+    assert(g_state.thrusters.rpm_magnitude[0]==1000 && g_state.thrusters.rpm_magnitude_ms[0]==100);
+    placeholder.status[0] = TL_ST_PRESENT | TL_ST_RPM_VALID;
+    receive(placeholder);
+    assert(thruster_link::poll(rpm,st,fault));
+    publish(true,rpm,st,fault);
+    assert(g_state.thrusters.rpm_magnitude[0]==0 && g_state.thrusters.rpm_magnitude_ms[0]==120);
+    assert(!g_state.thrusters.rpm_stamp_ms[0]); // direction unknown
+    placeholder.status[0] = 0;
+    receive(first); receive(placeholder);
+    assert(thruster_link::poll(rpm,st,fault) && !(st[0]&TL_ST_RPM_VALID));
+    publish(true,rpm,st,fault);
+    assert(!g_state.thrusters.rpm_magnitude_ms[0]);
+    placeholder.status[0] = TL_ST_PRESENT;
+    receive(first); receive(placeholder);
+    assert(thruster_link::poll(rpm,st,fault) && !(st[0]&TL_ST_RPM_VALID));
     receive(first,true);
     assert(!thruster_link::poll(rpm,st,fault) && thruster_link::s_crc_errs==1);
     assert(!thruster_link::poll(rpm,st,fault));

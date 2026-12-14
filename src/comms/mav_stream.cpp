@@ -83,6 +83,8 @@ struct Snap {
     uint8_t esc_fault = 0;              // bit i = thruster i faulted
     uint8_t esc_starting = 0;
     float   esc_warning = NAN;         // fresh TL_ST_WARNING mask, NaN when unknown
+    uint16_t rpm_magnitude[NUM_THRUSTERS] = {};
+    uint8_t rpm_valid = 0;
     float   rpm_direction = NAN, rpm_reversing = NAN;
     uint8_t esc_present = 0;            // bit i = thruster i sending telemetry (connected)
     tl_esc_stats_t esc_stats{};
@@ -220,8 +222,14 @@ static void snapshot(Snap& s) {
                 millis() - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS) {
                 uint8_t warnings = 0;
                 uint8_t tracked = 0, known = 0, reversing = 0;
+                const uint32_t receipt_now = millis();
                 for (int i = 0; i < NUM_THRUSTERS; ++i)
                 {
+                    if ((thr.esc_present & (1u << i)) && thr.rpm_magnitude_ms[i] &&
+                        receipt_now - thr.rpm_magnitude_ms[i] < 50) {
+                        s.rpm_magnitude[i] = thr.rpm_magnitude[i];
+                        s.rpm_valid |= 1u << i;
+                    }
                     if (thr.esc_status[i] & TL_ST_WARNING) warnings |= 1u << i;
                     if (thr.esc_status[i] & TL_ST_DIR_TRACKED) tracked |= 1u << i;
                     if ((thr.esc_status[i] & TL_ST_DIR_KNOWN) && thr.rpm_stamp_ms[i] &&
@@ -366,7 +374,7 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
     uint8_t  temp[4] = {0};
     uint16_t volt_cv[4] = {0}, curr_ca[4] = {0}, totc[4] = {0}, erpm[4] = {0}, cnt[4] = {0};
     for (int i = 0; i < 4; ++i) {
-        erpm[i] = (uint16_t)abs((int)s.rpm[i]);
+        erpm[i] = s.rpm_magnitude[i];
         cnt[i]  = (uint16_t)((s.esc_present >> i) & 1);
     }
     mavlink_message_t e1;
@@ -375,7 +383,7 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
     mav::tx(e1);
 
     for (int i = 0; i < 4; ++i) {
-        erpm[i] = (4 + i < NUM_THRUSTERS) ? (uint16_t)abs((int)s.rpm[4 + i]) : 0;
+        erpm[i] = (4 + i < NUM_THRUSTERS) ? s.rpm_magnitude[4 + i] : 0;
         cnt[i]  = (4 + i < NUM_THRUSTERS)
                   ? (uint16_t)((s.esc_present >> (4 + i)) & 1) : 0;
     }
@@ -383,6 +391,11 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
     mavlink_msg_esc_telemetry_5_to_8_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &e2,
         temp, volt_cv, curr_ca, totc, erpm, cnt);
     mav::tx(e2);
+    // Same burst, after both unsigned banks. count[] retains presence semantics.
+    mavlink_message_t valid;
+    mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &valid, t,
+        "RPM_VALID", (float)(s.rpm_valid & active & s.esc_present));
+    mav::tx(valid);
 }
 
 // --- individual senders ------------------------------------------------------

@@ -193,7 +193,18 @@ SROT_FLIGHT_IRAM void Task_DShot_RMT(void* pv) {
             if (lk.ok()) {
                 if (fresh) {
                     uint8_t present = 0;
+                    auto& thr = g_state.thrusters;
+                    const uint32_t receipt = millis();
+                    const uint32_t epoch = thruster_link::picoResetSequence();
                     for (int i = 0; i < NUM_THRUSTERS; ++i) {
+                        if (epoch != thr.rpm_reset_seq || !(st[i] & TL_ST_PRESENT)) {
+                            thr.rpm_magnitude_ms[i] = 0;
+                            thr.rpm_stamp_ms[i] = 0;
+                        }
+                        if ((st[i] & (TL_ST_PRESENT | TL_ST_RPM_VALID)) == (TL_ST_PRESENT | TL_ST_RPM_VALID)) {
+                            thr.rpm_magnitude[i] = (uint16_t)abs((int)rpm[i]);
+                            thr.rpm_magnitude_ms[i] = receipt;
+                        }
                         g_state.thrusters.rpm[i] = rpm[i];
                         const uint8_t known = TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN;
                         if ((st[i] & (TL_ST_RPM_VALID | known)) == (TL_ST_RPM_VALID | known))
@@ -202,6 +213,7 @@ SROT_FLIGHT_IRAM void Task_DShot_RMT(void* pv) {
                         g_state.thrusters.esc_status[i] = st[i];
                         if (st[i] & TL_ST_PRESENT) present |= (1 << i);
                     }
+                    thr.rpm_reset_seq = epoch;
                     g_state.thrusters.esc_fault = fault;
                     g_state.thrusters.esc_present = present;
                     g_state.thrusters.pico_tlm_stamp_ms = millis();
