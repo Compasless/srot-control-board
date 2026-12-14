@@ -8,9 +8,27 @@ numbers, the ESC settings to use, and the firmware constants that depend on them
 
 All seven Bluejay 0.21.0 ESCs use **raw minimum startup power 102** and
 **raw maximum startup power 38**. Previously these fields were 21 and 5.
-Keep the min/max order when comparing raw read-backs. The fields have
-different scales. The configurator examples later on this page use display
-units.
+For a replacement ESC, look for **1050 minimum and 1152 maximum** in
+ESC Configurator. In a tool that shows raw bytes, compare **102/38**.
+
+| Startup power | Raw | Bluejay throttle scale | ESC Configurator display |
+| --- | ---: | --- | ---: |
+| Minimum | 102 | `1000 + 102 * 1000 / 2047` = 1049.83 | **1050** |
+| Maximum | 38 | `1000 + 38 * 1000 / 255` = 1149.02 | **1152** |
+
+[Bluejay 0.21.0](https://github.com/bird-sanctuary/bluejay/blob/v0.21.0/src/Bluejay.asm#L170-L173)
+maps raw 0-255 to approximately 1000-1125 for minimum and 1000-2000 for
+maximum. The firmware [caps the maximum at raw 80](https://github.com/bird-sanctuary/bluejay/blob/v0.21.0/src/Modules/Settings.asm#L94-L99).
+[ESC Configurator](https://github.com/stylesuxx/esc-configurator/blob/21b407a3f30aaff1b079496f4d13d82544c667c4/src/sources/Bluejay/settings.js#L188-L203)
+uses four-unit slider steps for maximum, so raw 38 displays as
+`1000 + 38 * 1000 / 250 = 1152`. A tool using Bluejay's exact maximum
+scale will show about 1149 for the same byte.
+
+> **Stall risk.** Higher startup power lets the ESC apply more power before
+> it gives up on a stalled motor. A jammed propeller can draw more current
+> before shutdown, increasing the risk of motor or ESC damage. The bench
+> tests used no propellers. Startup and stall current have not been measured
+> with propellers fitted or in water.
 
 **Each ESC chip stores its own startup settings.** An ESP32 parameter backup
 or Pico firmware image cannot restore them. After any ESC swap or settings
@@ -97,8 +115,8 @@ Symptom: the motor judders and reports only a couple of hundred RPM at a healthy
 > (EFM8BB21 here), which runs BLHeli_S/Bluejay only.
 
 > ⚠️ **Dry running:** T200s are water-lubricated and water-cooled. Bench-testing in air is fine in
-> short bursts, but sustained high power dry wears the bearings and overheats the motor. Raising
-> startup power also removes the anti-stall protection — watch current on the bench.
+> short bursts, but sustained high power dry wears the bearings and overheats the motor.
+> Watch current on the bench, especially with increased startup power.
 
 ## Firmware constants that depend on this
 
