@@ -198,11 +198,16 @@ tuned, treat "duration × speed" as repeatable only at a **constant** state of c
 | `MOVE_YAW_RATE` | 45 | Default turn rate (deg/s) when the command's rate = 0. |
 
 ### Depth hold (real depth loop)
+
+The defaults follow the [Mongla control bench](https://github.com/fh1m/mongla_ws/issues/720).
+Confirm depth overshoot and settling in water. Existing saved gains survive
+firmware updates. To roll back, set `DEPTH_P=0.5`, `DEPTH_I=0.1` and `DEPTH_D=0.01`.
+
 | Param | Default | What it does |
 |---|---|---|
-| `DEPTH_P` **[R]** | 0.5 | Depth-error P (drives vertical thrust). |
+| `DEPTH_P` **[R]** | 2.0 | Depth-error P (drives vertical thrust). |
 | `DEPTH_I` **[R]** | 0.1 | Depth integral gain. The integral can supply up to 1 m·s × the gain, capped at full normalized heave. |
-| `DEPTH_D` **[R]** | 0.01 | Gain on filtered downward rate from fresh Bar30 samples. |
+| `DEPTH_D` **[R]** | 1.0 | Gain on filtered downward rate from fresh Bar30 samples. |
 | `BARO_JIT_MAX` | 15.0 | Maximum pressure step or residual peak-to-peak change, in mbar. The health gate allows a bounded steady pressure trend. |
 | `HULL_REF_KPA` | 0 | Ambient absolute pressure for the OLED hull gauge. While disarmed, send `-1` with the hull vented to save the current BME280 reading, enter a measured reference of 30–110 kPa, or enter `0` to clear the reference. |
 

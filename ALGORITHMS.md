@@ -431,9 +431,9 @@ loop low-passes downward rate with a 0.12 s time constant and holds
 that rate between samples. At 150 ms without a fresh sample, damping goes
 to zero and recovery starts with a fresh baseline. The existing full-depth
 health gate still controls whether the mode can run. The damping term
-participates in the PID's saturation and anti-windup. `DEPTH_D` keeps its
-units and default. Review existing D tuning in water because the damping
-waveform has changed.
+participates in the PID's saturation and anti-windup. `DEPTH_D` retains its
+units. The [depth defaults](PARAMETERS.md#depth-hold-real-depth-loop) use
+sample-timed damping and still need confirmation in water.
 
 The ICM control profile adds a transient correction to the pressure rate.
 The control task rotates gravity-compensated ICM acceleration into earth

@@ -374,6 +374,9 @@ for name, modules in cases.items():
                 (Path(d)/'icm_accel_params.inc').write_text(source[start:source.index('#endif',start)])
         if name in ('persistence', 'persistence_icm'):
             source=(root/'src/comms/params.cpp').read_text()
+            start=source.index('    { "DEPTH_P",')
+            end=source.index('\n',source.index('    { "DEPTH_D",',start))
+            (Path(d)/'depth_params.inc').write_text(source[start:end])
             start=source.index('static uint16_t s_invalid_stored_count')
             (Path(d)/'params_stored.inc').write_text(source[start:source.index('void init()',start)])
             start=source.index('void resetAllToDefaults(')
