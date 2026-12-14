@@ -518,6 +518,9 @@ implementation boundaries, including the horizontal position-hold integration wo
 ### Pico 2 USB ESC maintenance
 
 The Pico uses the commit pinned in platformio.ini from Compasless/srot-esc-flasher.
+During USB maintenance the library feeds the 250 ms Pico watchdog on elapsed
+20 ms intervals during long waits and bulk transfers. USB reply waits are
+bounded and apply only during maintenance.
 A valid MSP_SET_PASSTHROUGH on USB requires the seven-output mask and fresh
 disarmed ESP32 commands without a beacon request. The transition stops both
 PIO blocks and takes precedence over all DShot output. The UART core withdraws
