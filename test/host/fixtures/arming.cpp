@@ -41,12 +41,12 @@ int main() {
     }
     return 0;
 #endif
-#ifdef SROT_ICM_TORPEDO7_MOUNT
+#ifdef SROT_ICM_MONGLA_MOUNT
     for (float checks : {0.0f, 1.0f}) {
         g_params.arming_check = checks;
-        assert(!arming::canArm(&reason) && !strcmp(reason, "ICM Torpedo 7 profile requires active frame 4"));
+        assert(!arming::canArm(&reason) && !strcmp(reason, "ICM Mongla profile requires active frame 4"));
     }
-    active_frame = frames::CLASS_TORPEDO7;
+    active_frame = frames::CLASS_MONGLA;
     g_params.arming_check = 1;
 #endif
 #ifdef SROT_ICM_CONTROL
@@ -127,9 +127,9 @@ int main() {
     g_state.thrusters.pico_identity_stamp_ms = host_millis - TL_ID_TIMEOUT_MS;
     assert(!arming::canArm(&reason));
     g_state.thrusters.pico_identity_stamp_ms = host_millis;
-    for (int frame : {frames::CLASS_LEGACY_VECTORED8, frames::CLASS_MONGLA5, frames::CLASS_MONGLA7, frames::CLASS_TORPEDO7}) {
-#ifdef SROT_ICM_TORPEDO7_MOUNT
-        if (frame != frames::CLASS_TORPEDO7) continue;
+    for (int frame : {frames::CLASS_LEGACY_VECTORED8, frames::CLASS_MONGLA5, frames::CLASS_MONGLA7, frames::CLASS_MONGLA}) {
+#ifdef SROT_ICM_MONGLA_MOUNT
+        if (frame != frames::CLASS_MONGLA) continue;
 #endif
         active_frame = frame;
         g_state.thrusters.esc_fault = 0;

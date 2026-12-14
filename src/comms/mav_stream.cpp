@@ -1396,7 +1396,7 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
     if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||
         MAVLINK_SERIAL.availableForWrite() < 512 + bytes) return;
     char name[11];
-#if defined(SROT_ICM_TORPEDO7_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
+#if defined(SROT_ICM_MONGLA_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
     // Only publish the detailed lock profile once per six windows. Never
     // delay task rates, publication gaps or fields following the lock table.
     if (field == nav_timing::Window::baseFields + 6 && (end / 5000u) % 6u != 0)
@@ -1538,7 +1538,7 @@ void update(uint32_t now) {
         diagnostic("ICM_MISS", (float)s.icm_missed);
         diagnostic("ICM_N", (float)s.icm_received);
         diagnostic("ICM_IO", (float)s.icm_io_errors);
-#if defined(SROT_ICM_TORPEDO7_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
+#if defined(SROT_ICM_MONGLA_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
         static uint32_t lastDetail = 0;
         const bool detail = !lastDetail || now - lastDetail >= 2000u;
         if (detail) lastDetail = now;

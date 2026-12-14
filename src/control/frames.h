@@ -188,14 +188,14 @@ static const Thruster MONGLA7_T[7] = {
     { "roll_port", { -0.115571f,  0.002222f,  0.005802f }, { 0.0f, 0.0f, 1.0f } },
 };
 
-// FRAME 4: owner-numbered torpedo, axial pusher at the stern.
+// FRAME 4: owner-numbered Mongla, axial pusher at the stern.
 // Assembly 1, Onshape 7254e77ceff30ba82f72f408 / e4c81c36dfb8afe512895138,
 // STEP export 2026-12-09, SHA256 f947be434bc84200dd214a625ea2cc0a1c96b466654cc0ec1afe4819da369d26.
 // Native STEP is Z-up. Body axes match STEP axes, translated by the hull
 // construction datum (-19.693, -3.822, 21.668) mm. COM remains to be measured.
 // Positive outputs push right / forward / up. CW/CCW describe prop handedness,
 // and never substitute for a measured MOT_n_DIRECTION.
-static const Thruster TORPEDO7_T[7] = {
+static const Thruster MONGLA_T[7] = {
     { "bow_depth_CCW",  { 0.0f,       0.260500f,  0.007450f }, { 0, 0, 1 } },
     { "bow_sway_CW",    { 0.008350f,  0.175699f, -0.001061f }, { 1, 0, 0 } },
     { "stern_sway_CCW", { 0.008350f, -0.177358f, -0.001061f }, { 1, 0, 0 } },
@@ -213,8 +213,8 @@ enum Class : int {
     CLASS_LEGACY_VECTORED8 = 0,   // mixer.cpp's +-1 matrix, unchanged
     CLASS_MONGLA5          = 1,
     CLASS_VECTORED8_GEOM   = 2,   // needs measured arms — see above
-    CLASS_MONGLA7          = 3,   // the final hull: seven thrusters, six axes
-    CLASS_TORPEDO7         = 4,   // owner numbering, bow opposite the stern axial unit
+    CLASS_MONGLA7          = 3,   // historical seven-output order
+    CLASS_MONGLA           = 4,   // owner numbering, bow opposite the stern axial unit
 };
 
 // Keep frame descriptors in the same translation unit as their static tables.
@@ -223,12 +223,12 @@ static inline const Frame* get(int cls) {
     static const Frame f1 = { "mongla5",       5, MONGLA5_T   };
     static const Frame f2 = { "vectored8_geom", 8, VECTORED8_T };
     static const Frame f3 = { "mongla7",        7, MONGLA7_T   };
-    static const Frame f4 = { "torpedo7",       7, TORPEDO7_T, -1.0f };
+    static const Frame f4 = { "mongla",         7, MONGLA_T, -1.0f };
     switch (cls) {
         case CLASS_MONGLA5:        return &f1;
         case CLASS_VECTORED8_GEOM: return &f2;
         case CLASS_MONGLA7:        return &f3;
-        case CLASS_TORPEDO7:       return &f4;
+        case CLASS_MONGLA:         return &f4;
         default:                   return nullptr;   // 0 = legacy, handled elsewhere
     }
 }
@@ -237,7 +237,7 @@ static inline const Frame* get(int cls) {
 // The one test `params::set` and boot both apply, so a class added to the table
 // above is selectable without a second list to forget. Only whole numbers.
 inline bool selectable(float value) {
-    if (!isfinite(value) || value < 1.0f || value > CLASS_TORPEDO7) return false;
+    if (!isfinite(value) || value < 1.0f || value > CLASS_MONGLA) return false;
     const int cls = static_cast<int>(value);
     return static_cast<float>(cls) == value && get(cls) != nullptr;
 }

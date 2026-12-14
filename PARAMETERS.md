@@ -413,7 +413,7 @@ live above: battery = `PM1_*`/`PM2_*`; failsafes = `FS_GCS_ENABLE`/`FS_BAT_*`; l
 Every build carries the geometry selector. `FRAME_CLASS` defaults to 0, the
 legacy eight-thruster matrix of the old vehicle, bit for bit, until a hull's
 output order and per-motor directions are recorded on the vehicle (#82). Set 4
-for the owner's stern-pusher torpedo numbering and set `FRAME_REVERSE=0`.
+for the owner's stern-pusher Mongla numbering and set `FRAME_REVERSE=0`.
 Class 4 orders M1 bow depth CCW, M2 bow sway CW, M3 stern sway CCW, M4 stern
 depth CW, M5 stern axial CCW, M6 starboard roll CCW, M7 port roll CW. M8 is
 disabled through both processors, including idle. It requires paired Pico protocol 3.

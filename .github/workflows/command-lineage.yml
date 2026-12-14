@@ -25,8 +25,8 @@ jobs:
           - esp32-icm-bench
           - esp32-icm-control-check
           - esp32-icm-usb-check
-          - esp32-icm-torpedo7
-          - esp32-icm-torpedo7-usb-check
+          - esp32-icm-mongla
+          - esp32-icm-mongla-usb-check
           - pico
     env:
       PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
@@ -109,8 +109,8 @@ jobs:
                       'esp32-icm-bench': ('thruster_link::send(', 'Task_IcmRead(void*)'),
                       'esp32-icm-control-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'icm_control_sample::publish(', 'icm_control_sample::take(', 'sd_log::queueIcmFilter(', 'sd_log::writeIcmBatch('),
                       'esp32-icm-usb-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'icm_control_sample::publish(', 'icm_control_sample::take(', 'sd_log::queueIcmFilter(', 'sd_log::drainIcmUsb('),
-                      'esp32-icm-torpedo7': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'arming::canArm(', 'icm_control_sample::take(', 'sd_log::writeIcmBatch('),
-                      'esp32-icm-torpedo7-usb-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'arming::canArm(', 'icm_control_sample::take(', 'sd_log::drainIcmUsb('),
+                      'esp32-icm-mongla': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'arming::canArm(', 'icm_control_sample::take(', 'sd_log::writeIcmBatch('),
+                      'esp32-icm-mongla-usb-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'arming::canArm(', 'icm_control_sample::take(', 'sd_log::drainIcmUsb('),
                       'esp32-rmt': ('dshot_out::begin()', 'rmt_write_items')}.get(sys.argv[2], ('thruster_link::send(',))
           missing = [symbol for symbol in required if symbol not in symbols]
           if missing:

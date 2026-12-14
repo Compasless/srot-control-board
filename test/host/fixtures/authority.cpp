@@ -324,12 +324,12 @@ int main() {
     }
     assert(attitude::rateIntegralOutput(0) == 0 && attitude::rateIntegralOutput(1) > .09f);
 
-    // Torpedo 7 has all six axes, including independent roll and heave.
-    mixer::selectFrame(frames::CLASS_TORPEDO7);
-    const auto torpedo = flightMix(0, 0, 0, 0, 0, 0);
-    assert(torpedo.roll == 1 && torpedo.pitch == 1 && torpedo.yaw == 1 && torpedo.heave == 1);
-    const auto torpedoClipped = flightMix(1, 1, 0, .5f, 0, 0);
-    assert(torpedoClipped.heave < PID::AUTHORITY_CUT);
+    // Mongla has all six axes, including independent roll and heave.
+    mixer::selectFrame(frames::CLASS_MONGLA);
+    const auto mongla = flightMix(0, 0, 0, 0, 0, 0);
+    assert(mongla.roll == 1 && mongla.pitch == 1 && mongla.yaw == 1 && mongla.heave == 1);
+    const auto monglaClipped = flightMix(1, 1, 0, .5f, 0, 0);
+    assert(monglaClipped.heave < PID::AUTHORITY_CUT);
     depth::update(0, 1.5f, DT, tgt);
     assert(depth::integralOutput() == 0);
 #endif
