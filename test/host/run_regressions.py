@@ -31,7 +31,7 @@ cases = {
     'flight_schedule': [],
     'icm_worker': ['control/icm_control_sample.cpp'],
     'i2c_boot_recovery': [],
-    'torpedo7': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
+    'mongla': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
     'bno_session': [],
     'imu_freshness': [],
@@ -53,7 +53,7 @@ cases = {
     'arming': ['control/arming.cpp'],
     'arming_icm_bench': ['control/arming.cpp'],
     'arming_icm_control': ['control/arming.cpp'],
-    'arming_icm_torpedo7': ['control/arming.cpp'],
+    'arming_icm_mongla': ['control/arming.cpp'],
     'arming_icm_isolated': ['control/arming.cpp'],
     'arming_rmt': ['control/arming.cpp'],
     'stunt': ['control/stunt.cpp', 'control/attitude_control.cpp'],
@@ -124,19 +124,19 @@ for name, modules in cases.items():
             source = (root/'src/drivers/thruster_link.cpp').read_text()
             start = source.index('void begin()')
             (Path(d)/'icm_output_isolated.inc').write_text(source[start:source.index('void sendConfig(', start)])
-        if name == 'torpedo7':
+        if name == 'mongla':
             source = (root/'src/tasks/task_lora_sd.cpp').read_text()
             start = source.index('    if (slow_slot) {\n        StateLock lock(g_state.mtx_thrusters')
-            (Path(d)/'torpedo_radio.inc').write_text(source[start:source.index('    t.boot_id', start)])
+            (Path(d)/'mongla_radio.inc').write_text(source[start:source.index('    t.boot_id', start)])
             source = (root/'src/pico/main.cpp').read_text()
             start = source.index('    // ---- decide the raw DShot 3D value per channel')
-            (Path(d)/'torpedo_pico.inc').write_text(source[start:source.index('    // ---- output + telemetry', start)])
+            (Path(d)/'mongla_pico.inc').write_text(source[start:source.index('    // ---- output + telemetry', start)])
             source = (root/'src/tasks/task_dshot_rmt.cpp').read_text()
             start = source.index('        // Enforce the shared snapshot')
-            (Path(d)/'torpedo_backend.inc').write_text(source[start:source.index('#if THRUSTER_BACKEND', start)])
+            (Path(d)/'mongla_backend.inc').write_text(source[start:source.index('#if THRUSTER_BACKEND', start)])
             source = (root/'src/drivers/thruster_link.cpp').read_text()
             start = source.index('void send(')
-            (Path(d)/'torpedo_send.inc').write_text(source[start:source.index('void sendConfig(', start)])
+            (Path(d)/'mongla_send.inc').write_text(source[start:source.index('void sendConfig(', start)])
         if name == 'i2c_boot_recovery':
             source = (root / 'src/main.cpp').read_text(encoding='utf-8')
             start = source.index('static bool waitForI2cClock(')
@@ -516,20 +516,20 @@ for name, modules in cases.items():
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
         if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated', 'depth_rate_aid',
-                    'arming_icm_control', 'arming_icm_torpedo7', 'arming_icm_isolated', 'persistence_icm',
+                    'arming_icm_control', 'arming_icm_mongla', 'arming_icm_isolated', 'persistence_icm',
                     'authority_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name in ('icm_output_isolated', 'arming_icm_isolated'):
             cmd.insert(1, '-DSROT_ICM_OUTPUT_ISOLATED')
-        if name == 'arming_icm_torpedo7':
-            cmd.insert(1, '-DSROT_ICM_TORPEDO7_MOUNT')
+        if name == 'arming_icm_mongla':
+            cmd.insert(1, '-DSROT_ICM_MONGLA_MOUNT')
         if name == 'icm_control':
             cmd.insert(1, '-DSROT_ICM_VIBRATION_LOG')
         if name == 'arming_rmt':
             cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
             cmd.insert(1, '-DTHRUSTER_BACKEND=0')
-        if name in ('arming_icm_bench', 'arming_icm_control', 'arming_icm_torpedo7', 'arming_icm_isolated'):
+        if name in ('arming_icm_bench', 'arming_icm_control', 'arming_icm_mongla', 'arming_icm_isolated'):
             cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
         if name == 'arming_icm_bench':
             cmd.insert(1, '-DSROT_ICM42605')
@@ -546,9 +546,9 @@ for name, modules in cases.items():
         if name in ('authority_mongla7', 'authority_icm'):
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
         # Legacy fixtures link no allocator and select the legacy build explicitly.
-        if name == 'arming_icm_torpedo7':
+        if name == 'arming_icm_mongla':
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
-        elif name in ('torpedo7', 'motor_tune_mongla7', 'authority_mongla7', 'authority_icm',
+        elif name in ('mongla', 'motor_tune_mongla7', 'authority_mongla7', 'authority_icm',
                     'calibration_reports_mongla7'):
             cmd.insert(1, '-DSROT_TEST_GEOMETRIC_DEFAULT=1')
         else:

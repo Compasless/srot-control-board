@@ -6,7 +6,7 @@
 //  Maps the six body-axis demands (roll, pitch, yaw, throttle/heave, forward,
 //  lateral), each in −1..1, onto the selected geometry's active outputs.
 //  Class 0 uses the historical vectored-eight matrix. Class 4 is the owner's
-//  seven-thruster torpedo. See docs/THRUSTER_MAP.md.
+//  seven-thruster Mongla. See docs/THRUSTER_MAP.md.
 // =============================================================================
 
 #include <Arduino.h>

@@ -3,6 +3,7 @@
 #include "control/allocator.h"
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <limits>
 #include <initializer_list>
@@ -18,7 +19,10 @@ static const double datum[3] = {-19.693, -3.822, 21.668};
 static const int force_axis[7] = {2, 0, 0, 2, 1, 2, 2};
 
 int main() {
-    assert(begin(frames::CLASS_TORPEDO7));
+    static_assert(frames::CLASS_MONGLA == 4 && frames::CLASS_MONGLA7 == 3, "stable frame IDs");
+    assert(std::strcmp(frames::get(4)->name, "mongla") == 0);
+    assert(std::strcmp(frames::get(3)->name, "mongla7") == 0);
+    assert(begin(frames::CLASS_MONGLA));
     assert(thrusterCount() == 7 && unactuatedMask() == 0);
     for (int j = 0; j < AX_COUNT; ++j)
         std::printf("%s authority %.6f\n", AXIS_NAME[j], (double)authority(j));
@@ -63,5 +67,5 @@ int main() {
     for (float v : u) assert(std::isfinite(v));
     assert(std::fabs(w[AX_SWAY]) < 1e-6f);
     assert(std::fabs(w[AX_HEAVE] - authority(AX_HEAVE)) < 2e-5f);
-    std::printf("torpedo7: CAD hub/action lines, six axes, roll-pair heave, %u mixed allocations, invalid inputs PASS\n", cases);
+    std::printf("mongla: CAD hub/action lines, six axes, roll-pair heave, %u mixed allocations, invalid inputs PASS\n", cases);
 }

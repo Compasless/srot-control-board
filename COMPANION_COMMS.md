@@ -29,14 +29,14 @@ The companion does not duplicate the attitude/depth loops or the primitive's bra
 | Autopilot compid| **1** = `MAV_COMP_ID_AUTOPILOT1` (`MAV_COMPONENT_ID`)        |
 | GCS failsafe    | No GCS `HEARTBEAT` for **5 s** (`GCS_FAILSAFE_MS = 5000`) → failsafe (surface) |
 
-The Torpedo 7 propulsion build takes SROT_USB_BAUD_VALUE from its PlatformIO
+The Mongla propulsion build takes SROT_USB_BAUD_VALUE from its PlatformIO
 monitor_speed. Set the SROT UART endpoint in mavlink-router to 115200.
 For direct connections, set Mongla's SROT_USB_BAUD or Bondor to 115200.
 The isolated USB log and esp32-usb-1m profiles still use 1000000. Leave
 Bondor at 115200 when using its separate USB-to-LoRa bridge. The Pico UART and
 LoRa profile already have their own settings.
 
-On the Torpedo 7 propulsion profile, the detailed lock table is sent in
+On the Mongla propulsion profile, the detailed lock table is sent in
 one five-second window per 30 seconds. ICM edge, skip, deferral, overrun,
 restart, stall, maximum timing and raw axis diagnostics are limited to
 one set per two seconds. Control readiness, reference, missed samples,
@@ -202,7 +202,7 @@ when that firmware includes the geometric selector. Mongla must use fresh
 `FRAME_ACT` when checking the active geometry. Existing tuning survives and
 this telemetry addition does not change allocator selection.
 
-Behaviour revision 20 adds the owner's `FRAME_CLASS=4` stern-pusher torpedo.
+Behaviour revision 20 adds the owner's `FRAME_CLASS=4` stern-pusher Mongla frame.
 Set `FRAME_REVERSE=0`. Output order is M1 bow vertical CCW, M2 bow lateral CW,
 M3 stern lateral CCW, M4 stern vertical CW, M5 stern axial CCW, M6 starboard
 vertical CCW and M7 port vertical CW. M8 is disabled through both processors.
@@ -212,7 +212,7 @@ The existing wire velocity conventions apply. Frame 4 has a separate learned
 motor-direction bank. Electrical thrust polarity requires physical qualification.
 Signed RPM bank admission requires fresh direction evidence for active outputs,
 and inactive wire slots are zeroed. Full CAD provenance and coordination are in
-[the revision-20 drive contract](JETSON_COMMS.md#revision-20-torpedo-drive-contract).
+[the revision-20 drive contract](JETSON_COMMS.md#revision-20-mongla-drive-contract).
 
 ## 2. Arm / disarm — `MAV_CMD_COMPONENT_ARM_DISARM` (400)
 

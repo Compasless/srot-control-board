@@ -634,15 +634,15 @@
 // eight-thruster vehicle, and the default until a hull's output order and
 // per-motor directions are recorded on the vehicle (issue #82). 1 is the mongla-5
 // hull, whose roll axis is unactuated. 3 retains the historical proposed order.
-// 4 is the owner's seven-thruster torpedo order, with the axial unit at the stern.
+// 4 is the owner's seven-thruster Mongla order, with the axial unit at the stern.
 // See src/control/frames.h and docs/THRUSTER_MAP.md.
 // The selector is compiled into every build. -DSROT_ENABLE_GEOMETRIC_FRAMES=0
 // builds without it, and then every stored class flies the legacy matrix.
 #ifndef SROT_ENABLE_GEOMETRIC_FRAMES
 #define SROT_ENABLE_GEOMETRIC_FRAMES 1
 #endif
-#if defined(SROT_ICM_TORPEDO7_MOUNT) && (!defined(SROT_ICM_CONTROL) || !SROT_ENABLE_GEOMETRIC_FRAMES)
-#error "The measured Torpedo 7 ICM mount requires ICM control and geometric frames"
+#if defined(SROT_ICM_MONGLA_MOUNT) && (!defined(SROT_ICM_CONTROL) || !SROT_ENABLE_GEOMETRIC_FRAMES)
+#error "The measured Mongla ICM mount requires ICM control and geometric frames"
 #endif
 #define DEF_FRAME_CLASS         0.0f
 #define DEF_ALLOC_PRIO          0.0f

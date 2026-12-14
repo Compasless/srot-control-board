@@ -2,7 +2,7 @@
 
 See the [companion communications reference](COMPANION_COMMS.md).
 
-For the Torpedo 7 ICM propulsion build use 115200 baud on the direct companion
+For the Mongla ICM propulsion build use 115200 baud on the direct companion
 serial port or on the router's SROT UART endpoint. The separate LoRa
 bridge and standard ESP32 profile remain at 115200.
 
@@ -19,7 +19,12 @@ The optional BME280 hull-pressure frame from `srot_power_subsystem` is
 local to SROT's OLED. The Bar30 depth source and the companion's MAVLink
 depth and battery fields retain their existing meanings.
 
-## Revision 20 torpedo drive contract
+## Revision 20 Mongla drive contract
+
+Use `mongla` for class 4 and `esp32-icm-mongla` for its CI profile.
+The output-isolated profile is `esp32-icm-mongla-usb-check`. Class 3
+retains its distinct `mongla7` name and output order. The name change
+preserves frame IDs, calibration keys, output assignments and wire values.
 
 `FRAME_CLASS=4` adds the owner's seven-output stern-pusher layout. Output order
 is bow vertical CCW, bow lateral CW, stern lateral CCW, stern vertical CW,

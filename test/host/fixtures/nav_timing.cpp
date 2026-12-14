@@ -27,11 +27,11 @@ static void sendNamed(uint32_t stamp, const char* key, float value) {
 #define MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN 18
 #define MAVLINK_NUM_NON_PAYLOAD_BYTES 12
 #include "nav_timing.inc"
-#define SROT_ICM_TORPEDO7_MOUNT
-namespace torpedo {
+#define SROT_ICM_MONGLA_MOUNT
+namespace mongla {
 #include "nav_timing.inc"
 }
-#undef SROT_ICM_TORPEDO7_MOUNT
+#undef SROT_ICM_MONGLA_MOUNT
 
 int main() {
     using namespace nav_timing;
@@ -156,7 +156,7 @@ int main() {
         emitted.clear();
         sent = 0;
         for (unsigned i=0; i<Window::fieldCount; ++i)
-            torpedo::sendNavTiming(end + 10*i, 500);
+            mongla::sendNavTiming(end + 10*i, 500);
         const bool full = end == 30000;
         assert(sent == Window::fieldCount - (full ? 0 : 2*Window::lockSites));
         assert(emitted.count("CTL_N") && emitted.count("DSH_N") && emitted.count("NAV_WIN"));

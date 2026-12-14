@@ -46,7 +46,7 @@ void vTaskDelayUntil(TickType_t* previous, TickType_t n) {
     }
     if (elapsed() > 200) throw std::runtime_error("end deterministic schedule");
     if (scenario == "normal" || scenario == "rollover" || scenario == "authority_mutex" ||
-        scenario == "authority_sliced" || scenario == "torpedo7" || scenario == "stats_only" ||
+        scenario == "authority_sliced" || scenario == "mongla" || scenario == "stats_only" ||
         scenario == "id_late" || scenario == "id_missing" || scenario == "id_reset")
         publish(true);
     if (scenario == "thruster_mutex") g_state.mtx_thrusters->held = true;
@@ -108,7 +108,7 @@ void send(const int16_t* cmd, bool armed, bool estop, bool rpm, bool, uint8_t ma
     if (scenario == "id_late" || scenario == "id_reset")
         assert(request_id == (elapsed() >= 10));
     if (scenario == "id_missing") assert(request_id);
-    if (scenario == "torpedo7") {
+    if (scenario == "mongla") {
         assert(mask == 0x7f && cmd[7] == DSHOT_DISARMED);
         assert(rpm == (g_params.rpm_loop > 0.5f));
         for (int i = 0; i < 7; ++i) assert(cmd[i] == (rpm ? 1000 : 600));
@@ -227,7 +227,7 @@ int main(int argc, char** argv) {
     start_ms = scenario == "rollover" ? UINT32_MAX - 9 : 0;
     host_millis = start_ms;
     g_state.initMutexes();
-    if (scenario == "torpedo7") mixer::selectFrame(4);
+    if (scenario == "mongla") mixer::selectFrame(4);
     g_state.control.armed = scenario != "disarmed";
     publish(scenario != "disarmed");
     if (scenario == "unpublished") g_state.thrusters.output_valid = false;
@@ -244,7 +244,7 @@ int main(int argc, char** argv) {
         active_count += f.active;
         if (!f.active && first_stop == UINT32_MAX) first_stop = f.elapsed;
         if (scenario == "normal" || scenario == "rollover" || scenario == "authority_sliced" ||
-            scenario == "torpedo7" || scenario == "id_late")
+            scenario == "mongla" || scenario == "id_late")
             assert(f.active);
         else if (scenario == "id_reset") assert(f.active == (f.elapsed < 20));
         else if (scenario == "id_missing") assert(!f.active);
