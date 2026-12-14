@@ -220,17 +220,26 @@ bool poll(int16_t rpm[NUM_THRUSTERS], uint8_t status[NUM_THRUSTERS], uint8_t& fa
         nav_timing::pico(validCrc ? nav_timing::TlmOk : nav_timing::TlmCrc);
 #endif
         if (!validCrc) { corrupt(); continue; }
-        for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
-            rpm[i] = t.rpm[i]; status[i] = t.status[i];
-            if (t.status[i] & TL_ST_RPM_VALID) rpm_updated |= 1u << i;
-        }
         fault = t.fault_mask;
         if (s_last_tlm_ms && (int32_t)(t.uptime_ms - s_pico_uptime) < 0) {
+            rpm_updated = 0; // Never carry samples across Pico boots in one batch.
             if (++s_pico_reset_seq == 0) ++s_pico_reset_seq;
             s_identity_stamp_ms = 0;
             s_esc_stats_stamp_ms = 0;
             invalidateRpmEvidence();
             s_rpm_evidence.boot_us = 0;
+        }
+        for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+            status[i] = t.status[i];
+            if (!(status[i] & TL_ST_PRESENT)) {
+                rpm_updated &= ~(1u << i);
+                status[i] &= ~TL_ST_RPM_VALID;
+            } else if (status[i] & TL_ST_RPM_VALID) {
+                rpm_updated |= 1u << i;
+            } else if ((rpm_updated & (1u << i)) && abs((int)rpm[i]) != abs((int)t.rpm[i])) {
+                rpm_updated &= ~(1u << i); // A changed placeholder is not the measured sample.
+            }
+            rpm[i] = t.rpm[i];
         }
         s_pico_uptime = t.uptime_ms;
         s_last_tlm_ms = millis();
