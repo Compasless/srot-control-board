@@ -4,7 +4,7 @@ This inventory covers the installed **ESP32 esp32-icm-mongla** at [c7e4c0d](http
 
 **Board** records configuration from Kutum on 2026-12-14 at 11:22:40 UTC+06 (251/251 parameters). On means the rule applies when its trigger and mode conditions hold. It does not mean a fault was active. Fixed timers are compiled into the images. Values are rounded for display. Defaults come from `comms/params.cpp:147-276` and `../include/config.h:482-760`.
 
-**Bench finding.** Active frame 4 requires M1 through M7 (mask 0x7f). The disarmed capture showed presence and valid RPM masks of 0x7e. M1 had no valid reply, M2 through M7 reported zero RPM, and M8 was inactive. With ARMING_CHECK and DSHOT_BIDIR both 1, that mask predicts `expected ESC absent` if earlier checks pass. No arm attempt is needed to identify the missing bit.
+**Bench finding.** Active frame 4 requires M1 through M7 (mask 0x7f). An earlier disarmed capture showed presence and valid RPM masks of 0x7e. M1 had no valid reply, M2 through M7 reported zero RPM, and M8 was inactive. With ARMING_CHECK and DSHOT_BIDIR both 1, that mask predicts `expected ESC absent` if earlier checks pass. A later disarmed sample on the same Pico reported 0x7f for both masks. These are time-dependent observations. Check both masks live before interpreting a zero RPM.
 
 ## Arm requests
 
@@ -60,7 +60,7 @@ Trigger | Threshold or parameter | Action | How to clear | Default | Board | Sou
 ---|---|---|---|---|---|---
 Hall CUT or fault | Fresh non-clear switch state | Inhibit output, cancel work, select STABILIZE on entry | Resolve fault, verify CLEAR and explicitly disarm | On | On | `drivers/espnow_link.cpp:81`, `tasks/task_control_loop.cpp:574-611`
 Power state lost | Missing, invalid or >=2000 ms old | Same latched output inhibit | Restore fresh CLEAR and disarm | On | On | `tasks/task_control_loop.cpp:234`, `tasks/task_control_loop.cpp:574-611`
-Leak | LEAK_EN enabled and leak active | Surface latch | Disarm, inspect and dry | Off, 0 | On, 1 | `tasks/task_control_loop.cpp:1168`, `tasks/task_control_loop.cpp:1230`
+Leak | LEAK_EN >0 and leak active | Surface latch | Disarm, inspect and dry | Off, 0 | On, 1 | `tasks/task_control_loop.cpp:1168`, `tasks/task_control_loop.cpp:1230`
 Thruster undervoltage | FS_BAT_ENABLE >0 and 1 V < pack < FS_BAT_VOLTAGE continuously for 3000 ms armed | Surface latch | Disarm and restore voltage | On, 1 / 13.2 V | On, 1 / 13.2 V | `tasks/task_control_loop.cpp:1191-1200`
 General link lost | FS_GCS_ENABLE >0, no accepted heartbeat or age >=5000 ms | Surface latch | Restore heartbeat and disarm | On, 1 | On, 1 | `tasks/task_control_loop.cpp:1202`, `comms/mav_commands.cpp:115`, `comms/mav_commands.cpp:1215-1221`
 Companion AUTO owner lost | FS_GCS_ENABLE >0, previously seen companion heartbeat missing >=5000 ms during its move | Surface latch | Restore owner link and disarm | On, 1 | On, 1 | `tasks/task_control_loop.cpp:1209-1239`, `comms/mav_commands.cpp:122`
@@ -69,7 +69,7 @@ Stale companion move request | FS_GCS_ENABLE >0 and owner matches FS_GCS_SYSID /
 Competing mode during recovery | Surface latch still set | Retain SURFACE | Disarm and confirm release | On | On | `tasks/task_control_loop.cpp:640-653`
 Depth lost during SURFACE | No usable depth | Fixed upward heave +0.35, no depth-based auto-disarm | Restore depth or disarm | On | On | `tasks/task_control_loop.cpp:336-363`, `tasks/task_control_loop.cpp:1277`
 Failsafe reaches surface | Valid depth <0.25 m for 5000 ms continuously with latch set | Auto-disarm | Confirm disarm and resolve initial fault | On | On | `tasks/task_control_loop.cpp:1277-1294`
-Pilot input lost | Missing stamp or age 1000 to 1500 ms | Fade to neutral, zero by 1500 ms | Send fresh pilot input | On | On | `tasks/task_control_loop.cpp:173-181`
+Pilot input lost | Missing stamp or age >1000 ms | Zero immediately without a stamp, otherwise fade to zero by 1500 ms | Send fresh pilot input | On | On | `tasks/task_control_loop.cpp:173-181`
 Stale stick after arm transition | Arm or disarm edge | Clear stored input | Send new command | On | On | `comms/mav_commands.cpp:435`
 Invalid depth in AUTO, PATTERN or DEPTH_HOLD | Invalid, nonfinite, jittery or age >=1500 ms | STABILIZE, cancel displaced move | Restore depth and explicitly reselect | On | On | `tasks/task_control_loop.cpp:211`, `tasks/task_control_loop.cpp:766-794`, `tasks/task_control_loop.cpp:918`
 Bar30 sample loss | 3 read failures or stale >=1500 ms | Mark unhealthy, request recovery at 10 failures or stale sample pair | Restore valid conversion pairs | On | On | `drivers/bar30.cpp:39-45`, `drivers/bar30.cpp:250`, `drivers/bar30.cpp:319`, `drivers/bar30.cpp:373`
@@ -77,7 +77,7 @@ Bar30 init or PROM failure | Reset, bus or CRC failure | Retry reset and PROM wi
 Bar30 jitter | 8 samples, peak-to-peak > BARO_JIT_MAX and trend test fails (0.25 m/s cap) | Invalidate depth while noisy | Wait for clean window | On, 15 mbar | On, 25 mbar | `drivers/bar30.cpp:89-135`
 Depth sample discontinuity | Derivative sample gap >=150 ms | Reset derivative history | Restore regular samples | On | On | `control/depth_control.cpp:84`
 BNO reference unavailable | 500 ms stale | ICM holdover up to 3 s or 8 s gravity-aided, then lose attitude validity | Restore tilt reference | On | On | `control/inertial_attitude.h:166-170`, `control/inertial_attitude.h:197-211`
-ICM unavailable outside monitored modes | Invalid observer or stale gyro | Suppress stabilized rotation, MANUAL remains direct, translation and heave may persist | Restore valid IMU | On | On | `tasks/task_control_loop.cpp:489`, `tasks/task_control_loop.cpp:1330-1355`, `tasks/task_control_loop.cpp:1535`
+ICM unavailable outside monitored modes | Invalid observer or stale gyro | Suppress stabilized rotation immediately, warn after >300 ms if previously valid. MANUAL remains direct, translation and heave may persist | Restore valid IMU | On | On | `tasks/task_control_loop.cpp:489`, `tasks/task_control_loop.cpp:1330-1355`, `tasks/task_control_loop.cpp:1535`
 
 General heartbeat and companion ownership are separate. The companion match uses FS_GCS_SYSID and FS_GCS_COMPID (zero fields are wildcards, both zero disable scoping). A Bondor-owned move does not require a Pi heartbeat. Operator-selected SURFACE alone does not start the failsafe auto-disarm timer.
 
@@ -116,7 +116,7 @@ Pico disarmed | Armed flag clear | Stop motor drive | Verify disarmed state befo
 Physical E-stop input | GP15 HIGH, internal pull-down does not detect an open lead | Stop motor drive | Disarm and resolve asserted input | On | On | `pico/main.cpp:423`, `pico/main.cpp:466`
 UART E-stop | TL_FLAG_ESTOP set | Stop motor drive | Disarm and resolve ESP32 output fault | On | On | `pico/main.cpp:466-467`
 Pico watchdog | 250 ms without feed | Restart Pico | Resolve stalled task, confirm recovery disarmed | On | On | `pico/main.cpp:428`
-Startup neutral | New mask/startup, 50 ms loop gap or disarm edge, beacon interrupts readiness | Hold neutral until 400 ms qualified | Wait for ready | On | On | `pico/main.cpp:499-503`
+Startup neutral | Startup, >=50 ms output gap or disarm edge, beacon interrupts readiness | Hold neutral until 400 ms qualified | Wait for ready | On | On | `pico/main.cpp:499-503`
 Passthrough | Disarmed service session entered | DShot unavailable, identity not ready | Exit service and confirm normal link | On | On | `pico/main.cpp:375-404`
 ESC reply absent | No reply or age >=500 ms | Clear presence, affects next arm | Restore replies | On | On | `pico/main.cpp:647`
 RPM feedback stale | No valid eRPM or age >=50 ms | Mark invalid, never infer a stopped shaft | Restore fresh eRPM | On | On | `pico/main.cpp:100`, `pico/main.cpp:266`
@@ -132,8 +132,9 @@ Move accepted | Admitted SROT_MOVE | Enter AUTO, retire displaced move | Complet
 AUTO interrupted | Mode leaves AUTO or disarm | Cancel move, preserve terminal outcome | New request required | On | On | `tasks/task_control_loop.cpp:918-921`, `comms/mav_commands.cpp:440`
 AUTO deadline | Move timeout p5, default 60 s, cap 600 s | End via braking and terminal outcome | Check cause and issue new request | On | On | `control/movement.cpp:135`, `control/movement.cpp:288-298`
 AUTO ends | Current move completes, fails or times out while still armed in AUTO | Handoff | Fresh pilot input | On | On | `tasks/task_control_loop.cpp:1692-1712`
-STUNT accepted | Admitted armed ticket | Enter STUNT | Complete or cancel | On | On | `comms/mav_commands.cpp:467-518`
-PATTERN accepted | Admitted armed ticket with depth | Enter PATTERN | Complete or cancel | On | On | `comms/mav_commands.cpp:467-518`
+Manoeuvre depth gate | Invalid depth, age >=1500 ms or depth below positive clearance | Deny STUNT or PATTERN | Restore fresh depth and safe clearance | On | On | `comms/mav_commands.cpp:293-305`, `comms/mav_commands.cpp:488`
+STUNT accepted | Armed ticket with HEADROOM_DEPTH clearance | Enter STUNT | Complete or cancel | On | On | `comms/mav_commands.cpp:467-518`
+PATTERN accepted | Armed ticket with requested clearance | Enter PATTERN | Complete or cancel | On | On | `comms/mav_commands.cpp:467-518`
 STUNT completes | Requested rotation reached | STABILIZE | Resume pilot control | On, STUNT_SPIN_CNT 1 | On, 1 | `control/stunt.cpp:67-91`, `tasks/task_control_loop.cpp:1463-1466`
 STUNT invalid | Invalid turn request or sensor input, including gyro gap >20 ms | Fail and handoff | Restore valid turn data | On | On | `control/stunt.cpp:33-49`, `control/stunt.cpp:67-91`, `control/attitude_control.cpp:233`, `tasks/task_control_loop.cpp:1460`
 STUNT timeout | 5 s plus twice nominal turn duration, capped at 600 s | Fail and handoff | Check rotation and timing | On, STUNT_RATE 90 deg/s | On, 90 deg/s | `control/stunt.cpp:48`, `tasks/task_control_loop.cpp:1460-1466`
@@ -144,7 +145,11 @@ PATTERN depth timeout | HEADROOM >=30 s | Fail and handoff | Check depth trackin
 PATTERN return timeout | RETURN >=30 s | Fail and handoff | Check return depth | On | On | `control/pattern.cpp:104`, `tasks/task_control_loop.cpp:1486`
 Manoeuvre ticket expires | 600 s outer timeout | Fail ticket, STABILIZE | Check terminal result | On | On | `comms/mav_stream.cpp:1172-1178`
 Autotune pending while armed | ATUNE request outside surface recovery or kill inhibit | Enter AUTOTUNE | End tune and clear ATUNE | Off, 0 | Off, 0 | `tasks/task_control_loop.cpp:989-1018`
-Autotune quality failure | Insufficient oscillation, fewer than 8 periods in 20 s, invalid amplitude or inconsistent periods | Abort, restore gains and disarm | Review measurements | On during tune | On during tune | `control/autotune.cpp:58-99`, `control/autotune.cpp:300-318`, `control/autotune.cpp:345-359`, `tasks/task_control_loop.cpp:1431`
+Autotune oscillation timeout | Fewer than 8 periods in 20 s, discard halves <120 ms | Abort, restore gains and disarm | Review oscillation | On during tune | On during tune | `control/autotune.cpp:58-65`, `control/autotune.cpp:301`, `control/autotune.cpp:357`, `tasks/task_control_loop.cpp:1431`
+Autotune amplitude too small | Below twice phase hysteresis | Abort tune and disarm | Review phase amplitude | On during tune | On during tune | `control/autotune.cpp:302`, `control/autotune.cpp:357`
+Autotune amplitude too large | Above 0.6 rad/s, 0.5 rad or 0.5 m by phase | Abort tune and disarm | Review measured excursion | On during tune | On during tune | `control/autotune.cpp:97-99`, `control/autotune.cpp:303-305`
+Autotune period unusable | Median half-period <=0 | Abort tune and disarm | Inspect timing | On during tune | On during tune | `control/autotune.cpp:307-308`
+Autotune period unstable | Fewer than 60% of halves within 40% of median | Abort tune and disarm | Review stability | On during tune | On during tune | `control/autotune.cpp:84-85`, `control/autotune.cpp:310-317`
 Autotune ends | Update returns inactive | Clear ATUNE, disarm, AUTOTUNE to STABILIZE | Review tune result | On during tune | On during tune | `tasks/task_control_loop.cpp:1431-1439`
 Motor tune feedback lost | Missing RPM or age >50 ms | Fail tune and disarm | Restore valid RPM | On during tune | On during tune | `control/motor_tune.cpp:91-122`, `tasks/task_control_loop.cpp:1412`
 Motor tune ends | Completed or failed, including incomplete results | Disarm and select STABILIZE | Inspect reported result | MTUNE_EN 0 | MTUNE_EN 0 | `control/motor_tune.cpp:141`, `control/motor_tune.cpp:180`, `tasks/task_control_loop.cpp:1412-1416`
