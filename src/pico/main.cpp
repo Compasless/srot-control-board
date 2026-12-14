@@ -28,6 +28,7 @@
 #include <serial_comm.h>
 #include <Global.h>
 #include "hardware/watchdog.h"
+#include "hardware/structs/io_bank0.h"
 #include "hardware/pio.h"
 #include "pico/mutex.h"
 #include "pico/time.h"
@@ -508,6 +509,27 @@ void loop() {
         dr[i] = dir;
     }
 
+    // Temporary bench comparison. M8 alone, only while inactive on the
+    // seven-output mask. The override disconnects the driver, leaving a weak
+    // pull-down. The PIO receiver still runs. Restore before mapping checks.
+    static bool isolated = false;
+    static uint32_t highCount=0, oeCount=0, samples=0, peak[8]{};
+    const bool isolate = active_mask == 0x7f && link_ok && !armed && !estop &&
+                         s_bidir && now >= 90000 && now < 105000;
+    if (isolated != isolate) {
+        if (isolate) {
+            gpio_set_oeover(13, GPIO_OVERRIDE_LOW);
+            gpio_pull_down(13);
+        } else {
+            gpio_pull_up(13);
+            gpio_set_oeover(13, GPIO_OVERRIDE_NORMAL);
+        }
+        isolated = isolate;
+    }
+    ++samples;
+    highCount += gpio_get(13);
+    oeCount += (io_bank0_hw->io[13].status & IO_BANK0_GPIO0_STATUS_OETOPAD_BITS) != 0;
+
     // ---- output + telemetry, per mode ----
     static EdtEnable edt_enable[TL_NUM_THRUSTERS];
     if (s_bidir) {
@@ -523,6 +545,7 @@ void loop() {
             // Telemetry frames), but only ERPM updates the measured speed.
             uint32_t tval = 0;
             const auto packet = s_esc[i]->getTelemetryPacket(&tval);
+            if (packet == BidirDshotTelemetryType::ERPM && tval>peak[i]) peak[i]=tval;
             const uint8_t bit = 1u << i;
             const bool request_edt = link_ok && (flags & TL_FLAG_EDT) && (active_mask & bit);
             if (request_edt) {
@@ -699,6 +722,20 @@ void loop() {
             }
             dbg_size += length;
         }
+#ifdef PICO_RP2350
+        if (dbg_size && dbg_size + 210 < sizeof(dbg_line)) {
+            dbg_size += snprintf(dbg_line+dbg_size,sizeof(dbg_line)-dbg_size,
+                "t=%u iso=%d gp13=%u/%u oe=%u up=%d down=%d ",unsigned(now),int(isolated),
+                unsigned(highCount),unsigned(samples),unsigned(oeCount),int(gpio_is_pulled_up(13)),int(gpio_is_pulled_down(13)));
+            for (unsigned j=0;j<8;++j) {
+                const auto& sm=(j<4?pio0:pio1)->sm[j%4];
+                dbg_size+=snprintf(dbg_line+dbg_size,sizeof(dbg_line)-dbg_size,"%u:%u ",
+                    unsigned((sm.execctrl & PIO_SM0_EXECCTRL_JMP_PIN_BITS)>>PIO_SM0_EXECCTRL_JMP_PIN_LSB),unsigned(peak[j]));
+                peak[j]=0;
+            }
+            highCount=oeCount=samples=0;
+        }
+#endif
         if (dbg_size && dbg_size < sizeof(dbg_line)) dbg_line[dbg_size++] = '\n';
     }
     // SerialUSB::write waits up to a second if its FIFO fills. One writer sends only room available.
