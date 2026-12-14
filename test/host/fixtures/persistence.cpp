@@ -19,6 +19,7 @@ static float first = 1, second = 2;
 struct Desc { const char* name; const char* nvskey; float* ptr; float def; uint8_t cal_id; };
 static Desc s_table[] = {{"A", "A", &first, 1, 0}, {"B", "B", &second, 2, 0},
                          {"CAL", "CAL", nullptr, 0, 1},
+#include "depth_params.inc"
 #ifdef SROT_ICM_CONTROL
 #include "icm_accel_params.inc"
 #endif
@@ -162,6 +163,10 @@ int main() {
     g_state.control.armed = false;
     assert(storage(2) == MAV_RESULT_ACCEPTED);
     assert(!params::writesPending() && Preferences::data["A"] == 1);
+    // The production reset must update RAM and the next boot's stored gains.
+    assert(g_params.depth_p == 2.0f && Preferences::data.at("DEPTH_P") == 2.0f);
+    assert(g_params.depth_i == 0.1f && Preferences::data.at("DEPTH_I") == 0.1f);
+    assert(g_params.depth_d == 1.0f && Preferences::data.at("DEPTH_D") == 1.0f);
     const unsigned writes_before_invalid = Preferences::writes;
     assert(!params::set("A", NAN) && !params::set("A", INFINITY));
     params::s_table[0].name = "RPM_KP";

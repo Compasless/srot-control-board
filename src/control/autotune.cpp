@@ -38,9 +38,8 @@ static const float H_DEPTH  = 0.02f;   // 2 cm
 // at all: for the rate loops the P and D limits could never be reached, and the I limit,
 // when it did bind, bound at 111x the default.
 //
-// These are roughly 7-11x each family's compiled default: loose enough that a genuine tune
-// is never truncated, tight enough that a bad measurement cannot write something that will
-// not fly. Hitting one is itself a signal, so it is reported (see applyGains).
+// These limits apply to gains derived by autotune. The bench-selected depth D
+// default exceeds the depth autotune ceiling. A clipped tune is reported by applyGains.
 struct GainLimit { float kp, ki, kd; };
 static const GainLimit LIMITS[] = {
     { 1.0f, 0.6f, 0.04f },   // rate roll   (def 0.135 / 0.090 / 0.0036)
@@ -49,7 +48,7 @@ static const GainLimit LIMITS[] = {
     { 12.0f, 0.0f, 0.0f },   // angle roll  (def 4.5, P-only)
     { 12.0f, 0.0f, 0.0f },   // angle pitch (def 4.5, P-only)
     { 12.0f, 0.0f, 0.0f },   // angle yaw   (def 4.5, P-only)
-    { 10.0f, 2.0f, 0.5f },   // depth       (def 0.5 / 0.1 / 0.2)
+    { 10.0f, 2.0f, 0.5f },   // depth       (autotune limits are independent of reset gains)
 };
 
 // 20 s, not 8. Median statistics need samples, and 8 s with MIN_PERIODS plus two discarded
