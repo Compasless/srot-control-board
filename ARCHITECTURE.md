@@ -428,6 +428,10 @@ status. Deploy paired Hengla/Pico images. Installed recovery remains unverified.
 For ESC diagnostics, the ESP32 sets the optional protocol 3 flag
 `TL_FLAG_ESC_STATS` when an output mask is configured. In bidirectional mode
 the Pico takes one-second differences of the four reply counters for each pin.
+Inactive outputs have their pad output enable overridden off in both DShot
+backends. The Pico applies a weak pull-down and skips inactive bidirectional
+transfers entirely. A mask change clears the affected speed history, drops
+the partial diagnostic window and discards a queued reply on reactivation.
 The USB debug printer has an independent baseline. Core 1 sends the completed
 window after regular telemetry over UART2. Older firmware on either processor
 continues using the same command and telemetry layouts without these diagnostics.

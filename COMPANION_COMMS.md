@@ -886,8 +886,12 @@ ESC voltage from a pack reading or a different ESC.
 
 For example, a high `ESC_NONE1` with zero `ESC_ERPM1` and `ESC_EDT1` means
 GP6 got no usable answers. A high `ESC_CRC1` points to decode errors. Neither
-identifies a defective part by itself. All eight pins are sampled, including
-the inactive eighth output of frame 4. Its raw replies cannot enable it.
+identifies a defective part by itself. Interpret these rates only on active
+outputs. An inactive pin (M8 in frame 4) has its output disabled and a weak
+pull-down. Each skipped slot contributes one `ESC_NONE` to preserve the
+equal window totals across all eight channels. It contributes no speed,
+extended telemetry, CRC failure or valid RPM sample. Its raw evidence has
+age UINT32_MAX, zero flags and no direction.
 
 The optional protocol 3 command flag `0x10` requests a CRC16-protected
 `AA 5A` frame (schema 1, 75 bytes). The Pico records the actual duration of
