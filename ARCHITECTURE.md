@@ -457,7 +457,7 @@ command mask determines which drivers can own pins. Both backends leave
 inactive pins in SIO input mode with the digital input buffer disabled,
 output enable forced off, a high output latch and a weak pull-down. Clearing
 IE after GPIO setup prevents [RP2350-E9](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf#page=1359)
-leakage on A2. GP13 remains input-disabled during seven-channel passthrough.
+leakage on A2. In the standard build GP13 remains input-disabled during seven-channel passthrough.
 Active pins regain input sensing when PIO takes ownership. With IE clear,
 the input status bit cannot be used to infer the physical pin voltage.
 This avoids driving GP13 low at boot on a seven-output frame. Disarmed mask changes rebuild the drivers. The Pico skips inactive bidirectional
@@ -574,6 +574,25 @@ implementation boundaries, including the horizontal position-hold integration wo
 
 ### Pico 2 USB ESC maintenance
 
+**Optional Mongla harness with M1 on GP13.** The standard `pico` image uses
+GP6 for M1. Only use `pico-m1-gp13` if fault isolation points to output 1
+and the M1 signal has been moved to the spare output 8 header. Keep M2–M7 on
+GP7–GP12. GP6 is parked with output and input disabled from boot through
+4-way service. GP13 now carries M1, including its telemetry, boot restart
+and 4-way index 0. The GP13 debug registers now describe an active pad.
+Logical M8 stays disabled. Only the seven-channel mask `0x7f` is accepted.
+Bidirectional M1 uses PIO0. One-way X4 packs GP7–9 and GP10–13 separately.
+
+For this harness only the RP2350 firmware changes. Build with
+`pio run -e pico-m1-gp13` or select the matching CI profile. With propulsion
+isolated and the controller disarmed, connect the Pico's own USB in BOOTSEL
+mode. Verify the target identity and back up its flash. Use the matching
+manifest to check the UF2 SHA-256, load that UF2 onto the Pico 2 and verify
+the returned Pico build identity and fresh M1–M7 telemetry before use.
+The ESP32 USB port cannot load this image. For rollback restore the standard
+Pico image and the GP6 harness together. Leave the ESP32, ESCs, frame and
+direction parameters unchanged.
+
 The Pico uses the commit pinned in platformio.ini from Compasless/srot-esc-flasher.
 During USB maintenance the library feeds the 250 ms Pico watchdog on elapsed
 20 ms intervals during long waits and bulk transfers. USB reply waits are
@@ -585,6 +604,6 @@ telemetry and emits an unavailable identity. The existing pre-arm gates report
 `Pico firmware update needed` or `thruster link down`, even with ARMING_CHECK=0.
 Entry waits 550 ms for old telemetry to expire before acknowledging. A lost
 admission, InterfaceExit or hardware reset restarts the Pico. Commands queued
-during maintenance cannot resume. Only GP6 through GP12 are routed to 4-way.
+during maintenance cannot resume. The standard build routes only GP6 through GP12 to 4-way.
 M8 stays idle. Use props-off bench conditions and disconnect ESC supply before
 changing any connections. A CDC disconnect alone does not restore DShot.

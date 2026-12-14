@@ -23,6 +23,7 @@ and may not compile against an older API.
 | motor_tune / motor_tune_mongla7 | Actual tuning state machine and flight output line, including direct duty, break-away confirmation without a rising stimulus, successful-result averages, per-cycle Pico integral units, frame output count and abort. |
 | rpm_freshness | Actual UART poll and RPM publication blocks. Fresh eRPM flags survive a burst of telemetry, held values retain their sample stamp, and corrupt frames provide no sample. |
 | velocity_receiver | Actual MAVLink camera receiver and publication blocks. Busy locks retain accepted samples, publication retries between reports, bursts coalesce to the latest sample and delayed publication preserves capture-time expiry. |
+| pico_gp13 | Optional seven-channel harness. Exercises driver allocation for all masks, bidirectional replies, one-way lane packing, boot restart, service handoff and GP6 isolation. |
 | pico_usb | Actual Pico diagnostic block. A full transmit FIFO causes no write, available capacity bounds every chunk, short writes retry and the complete eight-motor line survives backpressure. |
 | companion_link | Actual heartbeat tracking, named identity/wildcards, disabled tracking, seen/lost, delayed receive ordering and clock wrap. |
 | pico_health | Actual reboot and link-loss diagnostics reach queued critical notices with classified causes. |

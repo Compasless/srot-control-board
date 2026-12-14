@@ -51,7 +51,7 @@ def main():
         [sys.executable, '-m', 'platformio', 'project', 'config', '--json-output'], cwd=root))
     settings = dict(dict(config)['env:' + args.profile])
     flags = settings['build_flags']
-    pico = args.profile == 'pico'
+    pico = args.profile in ('pico', 'pico-m1-gp13')
     backend = 'pio-dshot' if pico else ('rmt' if '-D THRUSTER_BACKEND=THRUSTER_RMT' in flags else 'pico-uart')
     build = root / '.pio' / 'build' / args.profile
     names = ('firmware.elf', 'firmware.bin', 'firmware.uf2' if pico else 'firmware.map')
