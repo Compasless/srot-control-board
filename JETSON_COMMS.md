@@ -6,6 +6,11 @@ For the Torpedo 7 ICM propulsion build use 115200 baud on the direct companion
 serial port or on the router's SROT UART endpoint. The separate LoRa
 bridge and standard ESP32 profile remain at 115200.
 
+Optional Pico EDT observations are USB NAMED_VALUE_FLOAT fields `ESC_V1`,
+`ESC_TEMP1` and `ESC_STAT1` through output 8. Preserve missing data and
+expire by observation window as specified in
+[ESC reply diagnostics](COMPANION_COMMS.md#esc-reply-diagnostics).
+
 Hengla reports behaviour revision 20. Signed ARC support begins at revision 16,
 which remains the minimum for Mongla PR #619's `move_arc` entry point.
 The firmware mirror and source pin advance with this integration.

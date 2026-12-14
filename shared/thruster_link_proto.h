@@ -28,6 +28,9 @@
 #define TL_MAGIC_ID_1      0x58
 #define TL_MAGIC_RPM_1     0x59
 #define TL_MAGIC_ESC_1     0x5A
+#define TL_MAGIC_EDT_1     0x5B
+#define TL_EDT_SCHEMA      1
+#define TL_FLAG_EDT        0x40   // request volatile EDT + optional observation frames
 #define TL_ESC_SCHEMA      1
 #define TL_ESC_WINDOW_MS   1000u
 #define TL_ESC_MAX_WINDOW_MS 1100u
@@ -125,6 +128,17 @@ typedef struct __attribute__((packed)) {
 static_assert(sizeof(tl_esc_stats_t) == 75, "ESC reply counter schema 1");
 static_assert(sizeof(tl_esc_stats_t) <= sizeof(tl_rpm_evidence_t), "UART parser buffer");
 
+// One sample per field per output, tied to the counter window by uptime_ms.
+// Zero is a valid measurement. Missing fields have their mask bit clear.
+typedef struct __attribute__((packed)) {
+    uint8_t magic0, magic1, schema;
+    uint32_t uptime_ms;
+    uint8_t voltage_valid, temperature_valid, status_valid;
+    uint8_t voltage_qv[TL_NUM_THRUSTERS], temperature_c[TL_NUM_THRUSTERS], status[TL_NUM_THRUSTERS];
+    uint16_t crc;
+} tl_edt_t;
+static_assert(sizeof(tl_edt_t) == 36 && sizeof(tl_edt_t) <= sizeof(tl_rpm_evidence_t), "EDT schema 1");
+
 // --- ESP32 -> Pico : RPM closed-loop config (sent on boot + on change) --------
 // Lets the ESP32 (and MOTOR_TUNE) set the Pico's per-motor RPM control gains without
 // reflashing. Applied when a CRC-valid cfg frame arrives.
@@ -172,6 +186,10 @@ static inline uint16_t tl_identity_crc(const tl_identity_t* t) {
 static inline uint16_t tl_rpm_evidence_crc(const tl_rpm_evidence_t* t) {
     return tl_crc16((const uint8_t*)t, sizeof(tl_rpm_evidence_t) - sizeof(uint16_t));
 }
+static inline uint16_t tl_edt_crc(const tl_edt_t* t) {
+    return tl_crc16((const uint8_t*)t, sizeof(tl_edt_t) - sizeof(uint16_t));
+}
+
 static inline uint16_t tl_esc_stats_crc(const tl_esc_stats_t* t) {
     return tl_crc16((const uint8_t*)t, sizeof(tl_esc_stats_t) - sizeof(uint16_t));
 }

@@ -307,6 +307,7 @@ struct ThrusterState {
     uint64_t rpm_evidence_stamp_us = 0;
     uint16_t rpm_evidence_epoch = 0;
     tl_esc_stats_t esc_stats{};
+    tl_edt_t edt{};
     uint32_t esc_stats_stamp_ms = 0; // receipt of the latest complete reply window
     // Control producer evidence. Written with throttle/norm/armed under this
     // mutex; consumers must not refresh it on reads or telemetry reception.

@@ -862,6 +862,21 @@ All four measure driver poll outcomes per second, including while disarmed.
 | `ESC_CRCN` | Replies the DShot decoder rejected, including checksum and invalid period errors |
 | `ESC_NONEN` | Polls with no packet available |
 
+With protocol 3 flag `0x40`, the paired Pico also sends an optional 36-byte
+`AA 5B` schema 1 CRC16 frame after the matching counter window. Its uptime
+must match that window exactly. Each field has a validity bitmap. Only the
+last value actually received in that window on a present, active pin is sent.
+
+| Name | Unit |
+| --- | --- |
+| `ESC_VN` | Volts in 0.25 V increments, only on ESCs that report supply voltage |
+| `ESC_TEMPN` | ESC temperature in degrees Celsius |
+| `ESC_STATN` | Raw EDT status byte, including zero for the enable acknowledgement |
+
+Missing fields are unavailable. The [Bluejay 0.21.0 scheduler](https://github.com/bird-sanctuary/bluejay/blob/v0.21.0/src/Modules/Scheduler.asm)
+has temperature and status frames but no supply voltage frame. Never infer
+ESC voltage from a pack reading or a different ESC.
+
 For example, a high `ESC_NONE1` with zero `ESC_ERPM1` and `ESC_EDT1` means
 GP6 got no usable answers. A high `ESC_CRC1` points to decode errors. Neither
 identifies a defective part by itself. All eight pins are sampled, including
@@ -878,7 +893,7 @@ unidirectional DShot and the RMT backend provide no reply rates.
 Group readings by their common ESP32 receipt `time_boot_ms`. Only compare
 complete groups from the same window. Show missing or stale fields as
 `--` and expire a cached group after 2.5 seconds. USB sends at most one
-field per MAVLink task pass (32 messages, at most 960 bytes per second at
+field per MAVLink task pass (32 counters and up to 24 optional readings, at most 1680 bytes per second at
 the default rate). Busy TX buffers and parameter downloads can omit fields.
 Disabling the named stream suppresses these values. The LoRa link is unchanged.
 
