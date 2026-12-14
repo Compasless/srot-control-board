@@ -4,6 +4,64 @@ The Bluejay/BLHeli_S defaults are tuned for **5-inch quadcopter motors**. A T200
 high-inertia, water-loaded motor and needs a different profile. This page records the T200's real
 numbers, the ESC settings to use, and the firmware constants that depend on them.
 
+## Installed Mongla vehicle, M1 through M7
+
+All seven Bluejay 0.21.0 ESCs use **raw minimum startup power 102** and
+**raw maximum startup power 38**. Previously these fields were 21 and 5.
+For a replacement ESC, look for **1050 minimum and 1152 maximum** in
+ESC Configurator. In a tool that shows raw bytes, compare **102/38**.
+
+| Startup power | Raw | Bluejay throttle scale | ESC Configurator display |
+| --- | ---: | --- | ---: |
+| Minimum | 102 | `1000 + 102 * 1000 / 2047` = 1049.83 | **1050** |
+| Maximum | 38 | `1000 + 38 * 1000 / 255` = 1149.02 | **1152** |
+
+[Bluejay 0.21.0](https://github.com/bird-sanctuary/bluejay/blob/v0.21.0/src/Bluejay.asm#L170-L173)
+maps raw 0-255 to approximately 1000-1125 for minimum and 1000-2000 for
+maximum. The firmware [caps the maximum at raw 80](https://github.com/bird-sanctuary/bluejay/blob/v0.21.0/src/Modules/Settings.asm#L94-L99).
+[ESC Configurator](https://github.com/stylesuxx/esc-configurator/blob/21b407a3f30aaff1b079496f4d13d82544c667c4/src/sources/Bluejay/settings.js#L188-L203)
+uses four-unit slider steps for maximum, so raw 38 displays as
+`1000 + 38 * 1000 / 250 = 1152`. A tool using Bluejay's exact maximum
+scale will show about 1149 for the same byte.
+
+> **Stall risk.** Higher startup power lets the ESC apply more power before
+> it gives up on a stalled motor. A jammed propeller can draw more current
+> before shutdown, increasing the risk of motor or ESC damage. The bench
+> tests used no propellers. Startup and stall current have not been measured
+> with propellers fitted or in water.
+
+**Each ESC chip stores its own startup settings.** An ESP32 parameter backup
+or Pico firmware image cannot restore them. After any ESC swap or settings
+restore, read the affected ESC back and check both raw fields against this
+profile. Leave all other settings unchanged.
+
+### Owner's bench measurements, 14 December 2026
+
+With propellers removed, M2 made 40 starts from rest at each setting. A
+failure meant the motor did not reach 1,000 rpm within 2 seconds.
+
+| M2 measurement | Previous raw min/max 21/5 | Installed raw min/max 102/38 |
+| --- | ---: | ---: |
+| Failures by 2 s | 5/40 | 0/40 |
+| Median time to 1,000 rpm | 0.59 s | 0.12 s |
+| 90th percentile time | at least 1.13 s | 0.30 s |
+| Steady speed at 10% command | 5,028 rpm | 5,034 rpm |
+
+The change shortened startup while steady speed differed by just 6 rpm.
+M1, M3, M4, M5, M6 and M7 each passed **20 of 20** starts with the installed
+settings. Their 90th percentiles ranged from 0.24 to 0.37 s. M5 previously
+took up to 10 s to start. Its new 90th percentile was 0.32 s.
+
+### Repeat after a swap or restore
+
+After verifying the raw fields, repeat the props-off check on each affected
+channel. Use the same 10% command from rest, let the shaft stop between
+trials and record fresh RPM for each start. For 20 starts per channel,
+report failures to reach 1,000 rpm within 2 s, median and 90th percentile
+start times, and steady RPM. Compare against the installed results above.
+Use 40 trials per setting for a direct repeat of the M2 comparison. These
+measurements describe unloaded startup. They do not establish in-water thrust.
+
 ## T200 facts (measured/published)
 
 | Property | Value | Source |
@@ -18,11 +76,12 @@ numbers, the ESC settings to use, and the firmware constants that depend on them
 > bidirectional RPM telemetry (as SROT does) is off their supported path — it works, but expect to
 > tune the ESC yourself, which is what this page is for.
 
-## ESC settings — apply in esc-configurator
+## General T200 configurator reference
 
-Steps 1-5 are **settings writes only, no reflash**.
+The examples below predate the Mongla bench measurements. Use the installed
+profile above for this vehicle when checking a replacement or restored ESC.
 
-| Setting | Bluejay default | **Use for a T200** | Why |
+| Setting | Bluejay default | Earlier example | Why |
 |---|---|---|---|
 | **Max Startup Power** | 1020 | **1300** | The big one — see below |
 | **Min Startup Power** | 1010 | **1100** | Enough initial torque to break rotor inertia |
@@ -56,8 +115,8 @@ Symptom: the motor judders and reports only a couple of hundred RPM at a healthy
 > (EFM8BB21 here), which runs BLHeli_S/Bluejay only.
 
 > ⚠️ **Dry running:** T200s are water-lubricated and water-cooled. Bench-testing in air is fine in
-> short bursts, but sustained high power dry wears the bearings and overheats the motor. Raising
-> startup power also removes the anti-stall protection — watch current on the bench.
+> short bursts, but sustained high power dry wears the bearings and overheats the motor.
+> Watch current on the bench, especially with increased startup power.
 
 ## Firmware constants that depend on this
 
