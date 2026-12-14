@@ -6,6 +6,10 @@ For the Mongla ICM propulsion build use 115200 baud on the direct companion
 serial port or on the router's SROT UART endpoint. The separate LoRa
 bridge and standard ESP32 profile remain at 115200.
 
+Use the active frame mask when evaluating ESC counters. Inactive pins
+contribute unavailable slots to `ESC_NONE` and have no valid RPM evidence.
+The seven-output Mongla frame uses M1 through M7 on GP6 through GP12.
+
 Optional Pico EDT observations are USB NAMED_VALUE_FLOAT fields `ESC_V1`,
 `ESC_TEMP1` and `ESC_STAT1` through output 8. Preserve missing data and
 expire by observation window as specified in

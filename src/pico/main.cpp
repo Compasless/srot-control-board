@@ -302,6 +302,23 @@ static float rpmLevel(int motor, int16_t target, uint32_t now_us) {
     return shapeRpmLevel(base + s_integ[motor], s_prev_lvl[motor], target);
 }
 
+// Driver recreation resets pin policy even if the frame stays the same.
+static bool s_pins_configured = false;
+static uint8_t s_pin_mask = 0;
+
+// Even a DShot stop requests a reply on the bidirectional backend. Release
+// the output enable on unused pads in both modes. Do not drive against an
+// external pull-up. Keep the physical pin and state-machine order unchanged.
+static void selectDshotPad(uint8_t pin, bool active, bool bidir) {
+    if (!active) {
+        gpio_set_oeover(pin, GPIO_OVERRIDE_LOW);
+        gpio_pull_down(pin);
+    } else {
+        gpio_set_pulls(pin, bidir, false);
+        gpio_set_oeover(pin, GPIO_OVERRIDE_NORMAL);
+    }
+}
+
 // Driver recreation is gated on disarm by the caller.
 static void initDrivers(bool bidir) {
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
@@ -322,6 +339,7 @@ static void initDrivers(bool bidir) {
         s_esc4[1] = new DShotX4(DSHOT_PIN[4], 4, DSHOT_SPEED_KBAUD, pio1);   // GP10-13
     }
     s_bidir = bidir;
+    s_pins_configured = false;
 }
 
 // Only core 0 can latch maintenance. Reboot is the only way back to DShot.
@@ -510,6 +528,22 @@ void loop() {
 
     // ---- output + telemetry, per mode ----
     static EdtEnable edt_enable[TL_NUM_THRUSTERS];
+    const uint8_t changed = s_pins_configured ? uint8_t(active_mask ^ s_pin_mask) : 0xff;
+    if (changed) {
+        for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+            if (!(changed & (1u << i))) continue;
+            selectDshotPad(DSHOT_PIN[i], active_mask & (1u << i), s_bidir);
+            s_last_tlm_ms[i] = s_raw_magnitude[i] = s_raw_sequence[i] = 0;
+            s_raw_stamp_us[i] = 0;
+            s_rpm_sample_us[i] = s_rpm_interval_us[i] = 0;
+            s_direction_cmd[i] = s_prev_dir[i] = 0;
+            s_rpm_known[i] = s_rpm_reversing[i] = s_rpm_new[i] = false;
+            s_filt_rpm[i] = 0;
+            edt_enable[i] = {};
+        }
+        s_pins_configured = true;
+        s_pin_mask = active_mask;
+    }
     if (s_bidir) {
         for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
             status[i] = 0;
@@ -521,9 +555,19 @@ void loop() {
             // "ESC is answering" and "we got an RPM" are different things — any valid
             // frame type proves the ESC is alive (Bluejay interleaves Extended DShot
             // Telemetry frames), but only ERPM updates the measured speed.
-            uint32_t tval = 0;
-            const auto packet = s_esc[i]->getTelemetryPacket(&tval);
             const uint8_t bit = 1u << i;
+            if (!(active_mask & bit)) {
+                // One unavailable slot maintains the equal poll totals checked
+                // by the peer. No FIFO read, speed/EDT update or stop request.
+                ++s_tc_none[i];
+                rpm[i] = 0;
+                continue;
+            }
+            uint32_t tval = 0;
+            const auto received = s_esc[i]->getTelemetryPacket(&tval);
+            // Drain any old FIFO word on reactivation. The first command for
+            // this mask has not gone out yet, so there cannot be a reply.
+            const auto packet = (changed & bit) ? BidirDshotTelemetryType::NO_PACKET : received;
             const bool request_edt = link_ok && (flags & TL_FLAG_EDT) && (active_mask & bit);
             if (request_edt) {
                 if (packet == BidirDshotTelemetryType::VOLTAGE) {
@@ -573,13 +617,6 @@ void loop() {
             const bool answering = s_last_tlm_ms[i] && now - s_last_tlm_ms[i] < PRESENT_TIMEOUT_MS;
             const bool enable = edt_enable[i].next(now, request_edt && answering,
                 !(flags & (TL_FLAG_ARMED | TL_FLAG_BEEP)) && !estop && !beeping && rv[i] == 0);
-            if (!(active_mask & (1u << i))) {
-                s_esc[i]->sendThrottle(0);
-                s_prev_dir[i] = 0;
-                status[i] = 0;
-                rpm[i] = 0;
-                continue;
-            }
             if (rv[i] == -1) {                          // beacon chirp
                 s_esc[i]->sendRaw11Bit(BEACON_CMD);
                 s_prev_dir[i] = 1;
@@ -662,7 +699,7 @@ void loop() {
         s_sh.direction[i] = s_rpm_known[i] ? s_rpm_sign[i] : 0;
     }
     s_sh.fault_mask = fault;
-    captureEscStats(now, s_bidir && link_ok && (flags & TL_FLAG_ESC_STATS));
+    captureEscStats(now, !changed && s_bidir && link_ok && (flags & TL_FLAG_ESC_STATS));
     mutex_exit(&s_mtx);
 
     // --- USB debug (~2 Hz): open the Pico's USB serial @115200. Reading it:
@@ -781,6 +818,10 @@ static void sendRpmEvidence(uint32_t now) {
     frame.schema = TL_RPM_SCHEMA;
     mutex_enter_blocking(&s_mtx);
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+        if (!(s_sh.active_mask & (1u << i))) {
+            stamp_us[i] = 0;
+            continue;
+        }
         frame.sample[i].magnitude = s_sh.raw_magnitude[i];
         frame.sample[i].sequence = s_sh.raw_sequence[i];
         frame.sample[i].direction = s_sh.direction[i];
@@ -863,6 +904,10 @@ void loop1() {
                     mutex_enter_blocking(&s_mtx);
                     memcpy(s_sh.cmd, c.cmd, sizeof(c.cmd));
                     s_sh.flags = c.flags;
+                    if (s_sh.active_mask != c.active_mask) {
+                        s_sh.esc_stats.window_ms = pending_stats.window_ms = 0;
+                        pending_edt = {};
+                    }
                     s_sh.active_mask = c.active_mask;
                     s_sh.seq   = c.seq;
                     s_last_cmd_ms = millis();
@@ -905,7 +950,14 @@ void loop1() {
         t.seq        = s_sh.seq;                       // last accepted command's seq
         memcpy(t.rpm, s_sh.rpm, sizeof(t.rpm));
         memcpy(t.status, s_sh.status, sizeof(t.status));
-        t.fault_mask = s_sh.fault_mask;
+        // A fresh command may change the mask between core 0 publications.
+        for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
+            if (!(s_sh.active_mask & (1u << i))) {
+                t.status[i] = 0;
+                t.rpm[i] = 0;
+            }
+        }
+        t.fault_mask = s_sh.fault_mask & s_sh.active_mask;
         if (s_sh.esc_stats.window_ms) {
             pending_stats = s_sh.esc_stats;
             pending_edt = s_sh.edt;

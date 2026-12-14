@@ -80,17 +80,42 @@ static uint8_t learning_mask(uint32_t nowt) {
     return present;
 }
 
-enum class BidirDshotTelemetryType { VOLTAGE, TEMPERATURE, STATUS, ERPM };
+enum class BidirDshotTelemetryType { VOLTAGE, TEMPERATURE, STATUS, ERPM, NO_PACKET };
+static constexpr int GPIO_OVERRIDE_LOW=2, GPIO_OVERRIDE_NORMAL=0;
+static int oe[14]{};
+static bool pullUp[14]{}, pullDown[14]{};
+static void gpio_set_oeover(int pin, int state) { oe[pin]=state; }
+static void gpio_set_pulls(int pin, bool up, bool down) { pullUp[pin]=up; pullDown[pin]=down; }
+static void gpio_pull_down(int pin) { gpio_set_pulls(pin,false,true); }
+#include "pico_pad.inc"
+static void checkPadMask() {
+    for (bool bidir : {true,false}) {
+        for (unsigned mask : {0xff,0x7f,0x1f,0x00,0xff}) {
+            for (unsigned i=0; i<8; ++i) {
+                const bool active=mask & (1u<<i);
+                const int pin=6+i;
+                selectDshotPad(pin,active,bidir);
+                assert(oe[pin]==(active ? GPIO_OVERRIDE_NORMAL : GPIO_OVERRIDE_LOW));
+                assert(pullDown[pin]==!active && pullUp[pin]==(active && bidir));
+            }
+        }
+    }
+}
 static void checkEdtOutput() {
     using namespace pico_sender;
     struct Esc {
-        int commands=0, consecutive=0, longest=0;
+        int commands=0, consecutive=0, longest=0, reads=0, sends=0;
+        BidirDshotTelemetryType getTelemetryPacket(uint32_t *value) {
+            ++reads;
+            *value=28;
+            return BidirDshotTelemetryType::TEMPERATURE;
+        }
         void sendRaw11Bit(int v) {
             assert(v==13); // Never save settings or send another command.
             ++commands;
             if (++consecutive > longest) longest = consecutive;
         }
-        void sendThrottle(int v) { assert(v==0); consecutive=0; }
+        void sendThrottle(int v) { assert(v==0); consecutive=0; ++sends; }
     };
     constexpr uint32_t PRESENT_TIMEOUT_MS=500, BEACON_CMD=2;
     auto rawToThrottle=[](int v) { return v; };
@@ -110,8 +135,7 @@ static void checkEdtOutput() {
             for (int i=0; i<8; ++i) {
                 s_esc[i]=&drivers[i];
                 s_last_tlm_ms[i]=now;
-                const auto packet=BidirDshotTelemetryType::TEMPERATURE;
-                const uint32_t tval=28+i;
+                const uint8_t changed=tick==0 ? 0xff : 0;
 #include "edt_observe.inc"
 #include "edt_send.inc"
             }
@@ -120,6 +144,8 @@ static void checkEdtOutput() {
             const int expected = !scenario && i<7 ? 10 : 0;
             assert(drivers[i].commands==expected);
             assert(drivers[i].longest==expected);
+            assert(drivers[i].reads==(i<7 ? 2200 : 0));
+            assert(drivers[i].sends+expected==drivers[i].reads);
         }
         assert(s_edt_window.temperature_valid==((link_ok && flags) ? 0x7f : 0));
         assert(!s_edt_window.voltage_valid && !s_edt_window.status_valid);
@@ -128,6 +154,7 @@ static void checkEdtOutput() {
 }
 
 static void checkEscReplies() {
+    checkPadMask();
     checkEdtOutput();
     puts("EDT: ten consecutive command 13 frames per active ESC, none on M8 or inhibited paths PASS");
     using namespace pico_sender;
@@ -148,7 +175,7 @@ static void checkEscReplies() {
 
     host_millis = 10000;
     Serial1.bytes.clear();
-    for (int i=0; i<8; ++i) s_tc_erpm[i] = 65500;
+    for (int i=0; i<8; ++i) { s_tc_erpm[i] = 65500; s_tc_none[i] = 0; }
     captureEscStats(9000, false);
     captureEscStats(9010, true);
     captureEscStats(10009, true);
@@ -447,6 +474,14 @@ int main() {
     host_millis = 50000;
     held.uptime_ms = host_millis;
     receive(held); assert(thruster_link::poll(rpm,st,fault));
+    // The active mask can change after the previous core-0 publication.
+    // A fresh, CRC-valid inactive reply must never reach the evidence wire.
+    pico_sender::s_sh.active_mask = 0x7f;
+    pico_sender::s_sh.raw_magnitude[7] = 5200;
+    pico_sender::s_sh.raw_sequence[7] = 123;
+    pico_sender::s_sh.raw_stamp_us[7] = (uint64_t)host_millis*1000 - 500;
+    pico_sender::s_sh.direction[7] = 1;
+    pico_sender::s_sh.status[7] = TL_ST_DIR_TRACKED | TL_ST_DIR_KNOWN | TL_ST_PRESENT;
     pico_sender::s_sh.raw_magnitude[0] = 1200;
     pico_sender::s_sh.raw_sequence[0] = 65535;
     pico_sender::s_sh.raw_stamp_us[0] = (uint64_t)host_millis*1000 - 1000;
@@ -468,6 +503,9 @@ int main() {
     assert(evidence.sample[0].magnitude == 1200 && evidence.sample[0].sequence == 65535);
     assert(evidence.sample[0].age_us == 1000 && evidence.sample[0].direction == -1);
     assert(evidence.sample[1].age_us == UINT32_MAX && !(evidence.sample[1].flags & TL_ST_RPM_VALID));
+    const auto& masked = evidence.sample[7];
+    assert(!masked.flags && !masked.magnitude && !masked.direction && !masked.sequence);
+    assert(masked.age_us == UINT32_MAX);
     const auto original = evidence;
     auto push_evidence = [&](tl_rpm_evidence_t frame, bool corrupt=false) {
         frame.crc = tl_rpm_evidence_crc(&frame);
