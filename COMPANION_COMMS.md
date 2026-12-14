@@ -30,8 +30,8 @@ The companion does not duplicate the attitude/depth loops or the primitive's bra
 | GCS failsafe    | No GCS `HEARTBEAT` for **5 s** (`GCS_FAILSAFE_MS = 5000`) → failsafe (surface) |
 
 The Torpedo 7 propulsion build takes SROT_USB_BAUD_VALUE from its PlatformIO
-monitor_speed. Set the SROT UART endpoint in mavlink-router to 460800.
-For direct connections, set Mongla's SROT_USB_BAUD or Bondor to 460800.
+monitor_speed. Set the SROT UART endpoint in mavlink-router to 115200.
+For direct connections, set Mongla's SROT_USB_BAUD or Bondor to 115200.
 The isolated USB log and esp32-usb-1m profiles still use 1000000. Leave
 Bondor at 115200 when using its separate USB-to-LoRa bridge. The Pico UART and
 LoRa profile already have their own settings.
