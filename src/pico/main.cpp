@@ -29,6 +29,11 @@
 #include <Global.h>
 #include "hardware/watchdog.h"
 #include "hardware/pio.h"
+#include "hardware/structs/io_bank0.h"
+#include "hardware/structs/pads_bank0.h"
+#include "hardware/structs/sio.h"
+
+static uint32_t startCtrl, startStatus, startPad;
 #include "pico/mutex.h"
 #include "pico/time.h"
 #include "thruster_link_proto.h"
@@ -401,6 +406,9 @@ void setup() {
     Serial.begin(115200);                          // USB debug
     pinMode(PIN_ESTOP, INPUT_PULLDOWN);            // floats LOW = run; ESP32 HIGH = stop
     initDrivers(true);                             // bidir by default (unchanged behaviour)
+    startCtrl = io_bank0_hw->io[13].ctrl;
+    startStatus = io_bank0_hw->io[13].status;
+    startPad = pads_bank0_hw->io[13];
     rp2040.wdt_begin(250);                          // 250 ms hardware watchdog (margin vs a
                                                     // loop() spike spuriously resetting the Pico
                                                     // → a "SILENT" link gap. Still << the ESP32's
@@ -544,6 +552,25 @@ void loop() {
         s_pins_configured = true;
         s_pin_mask = active_mask;
     }
+    // #720 temporary disarmed probe. Replay the internal PIO traffic only
+    // behind a continuously disabled physical output. Never release GP13 OE.
+    static bool replaying = false;
+    static unsigned polls = 0, driven = 0, highs = 0;
+    const bool replay = active_mask == 0x7f && link_ok && !armed && !estop &&
+        !(flags & TL_FLAG_ARMED) && s_bidir && now >= 25000 && now < 45000;
+    if (replay && !replaying) {
+        gpio_set_oeover(13, GPIO_OVERRIDE_LOW);
+        gpio_pull_down(13);
+    }
+    replaying = replay;
+    const uint32_t ctrl13 = io_bank0_hw->io[13].ctrl;
+    const uint32_t status13 = io_bank0_hw->io[13].status;
+    const uint32_t pad13 = pads_bank0_hw->io[13];
+    const unsigned pioOE = (pio1->dbg_padoe >> 13) & 1;
+    const unsigned pioOUT = (pio1->dbg_padout >> 13) & 1;
+    ++polls;
+    driven += !!(status13 & IO_BANK0_GPIO0_STATUS_OETOPAD_BITS);
+    highs += !!(status13 & IO_BANK0_GPIO0_STATUS_INFROMPAD_BITS);
     if (s_bidir) {
         for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
             status[i] = 0;
@@ -557,6 +584,14 @@ void loop() {
             // Telemetry frames), but only ERPM updates the measured speed.
             const uint8_t bit = 1u << i;
             if (!(active_mask & bit)) {
+#ifdef PICO_RP2350
+                if (i == 7 && replay && !(status13 & IO_BANK0_GPIO0_STATUS_OETOPAD_BITS) &&
+                    ((ctrl13 & IO_BANK0_GPIO0_CTRL_OEOVER_BITS) >> IO_BANK0_GPIO0_CTRL_OEOVER_LSB) == GPIO_OVERRIDE_LOW) {
+                    uint32_t ignored = 0;
+                    s_esc[i]->getTelemetryPacket(&ignored);
+                    s_esc[i]->sendThrottle(0);
+                }
+#endif
                 // One unavailable slot maintains the equal poll totals checked
                 // by the peer. No FIFO read, speed/EDT update or stop request.
                 ++s_tc_none[i];
@@ -736,6 +771,16 @@ void loop() {
             }
             dbg_size += length;
         }
+#ifdef PICO_RP2350
+        if (dbg_size && dbg_size + 252 < sizeof(dbg_line)) {
+            dbg_size += snprintf(dbg_line + dbg_size, sizeof(dbg_line) - dbg_size,
+                "t=%u replay=%u CTRL=%08x STATUS=%08x PAD=%08x SIOoe/out/in=%u/%u/%u PIOoe/out=%u/%u samples=%u high=%u oe=%u boot=%08x/%08x/%08x",
+                unsigned(now),unsigned(replay),unsigned(ctrl13),unsigned(status13),unsigned(pad13),
+                unsigned((sio_hw->gpio_oe >> 13)&1),unsigned((sio_hw->gpio_out >> 13)&1),unsigned((sio_hw->gpio_in >> 13)&1),
+                pioOE,pioOUT,polls,highs,driven,unsigned(startCtrl),unsigned(startStatus),unsigned(startPad));
+            polls = highs = driven = 0;
+        }
+#endif
         if (dbg_size && dbg_size < sizeof(dbg_line)) dbg_line[dbg_size++] = '\n';
     }
     // SerialUSB::write waits up to a second if its FIFO fills. One writer sends only room available.
