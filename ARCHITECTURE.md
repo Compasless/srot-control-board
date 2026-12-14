@@ -430,9 +430,13 @@ For ESC diagnostics, the ESP32 sets the optional protocol 3 flag
 the Pico takes one-second differences of the four reply counters for each pin.
 The Pico starts with all DShot pins as SIO inputs. The first CRC-valid
 command mask determines which drivers can own pins. Both backends leave
-inactive pins as inputs with output enable forced off, a high output latch
-and a weak pull-down. This avoids driving GP13 low at boot on a seven-output
-frame. Disarmed mask changes rebuild the drivers. The Pico skips inactive bidirectional
+inactive pins in SIO input mode with the digital input buffer disabled,
+output enable forced off, a high output latch and a weak pull-down. Clearing
+IE after GPIO setup prevents [RP2350-E9](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf#page=1359)
+leakage on A2. GP13 remains input-disabled during seven-channel passthrough.
+Active pins regain input sensing when PIO takes ownership. With IE clear,
+the input status bit cannot be used to infer the physical pin voltage.
+This avoids driving GP13 low at boot on a seven-output frame. Disarmed mask changes rebuild the drivers. The Pico skips inactive bidirectional
 transfers entirely. A mask change clears the affected speed history, drops
 the partial diagnostic window and discards a queued reply on reactivation.
 The USB debug printer has an independent baseline. With M8 inactive and

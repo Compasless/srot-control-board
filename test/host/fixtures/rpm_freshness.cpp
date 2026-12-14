@@ -87,14 +87,15 @@ static bool pullUp[14]{}, pullDown[14]{};
 static void gpio_set_oeover(int pin, int state) { oe[pin]=state; }
 static void gpio_set_pulls(int pin, bool up, bool down) { pullUp[pin]=up; pullDown[pin]=down; }
 static void gpio_pull_down(int pin) { gpio_set_pulls(pin,false,true); }
-static bool sioInput[14]{}, latch[14]{};
-static void gpio_init(int pin) { sioInput[pin]=true; oe[pin]=GPIO_OVERRIDE_NORMAL; latch[pin]=false; }
+static bool sioInput[14]{}, latch[14]{}, inputEnabled[14]{};
+static void gpio_set_input_enabled(int pin,bool enabled) { inputEnabled[pin]=enabled; }
+static void gpio_init(int pin) { sioInput[pin]=inputEnabled[pin]=true; oe[pin]=GPIO_OVERRIDE_NORMAL; latch[pin]=false; }
 static void gpio_put(int pin, bool high) { latch[pin]=high; }
 static constexpr uint8_t DSHOT_PIN[]={6,7,8,9,10,11,12,13};
 static constexpr int pio0=0, pio1=1;
 static void pio_gpio_init(int pio,int pin) {
     assert(pio==(pin-6)/4);
-    sioInput[pin]=false; oe[pin]=GPIO_OVERRIDE_NORMAL;
+    sioInput[pin]=false; inputEnabled[pin]=true; oe[pin]=GPIO_OVERRIDE_NORMAL;
 }
 #include "pico_pad.inc"
 namespace driver_test {
@@ -105,7 +106,7 @@ static void attach(int pin, int pio) {
     // pio_gpio_init clears OEOVER, then the constructor sets output direction.
     touched |= 1u<<(pin-6);
     oe[pin]=GPIO_OVERRIDE_NORMAL;
-    sioInput[pin]=latch[pin]=false;
+    sioInput[pin]=latch[pin]=false; inputEnabled[pin]=true;
 }
 struct BidirDShotX1 { BidirDShotX1(int pin,int,int pio) { attach(pin,pio); } };
 struct DShotX4 { DShotX4(int pin,int width,int,int pio) {
@@ -122,6 +123,7 @@ static float s_integ[8],s_prev_lvl[8],s_filt_rpm[8];
 static void checkBoot() {
 #include "pico_driver_boot.inc"
     assert(touched==0 && "PIO drove a pad before the first frame mask");
+    for (int pin=6;pin<=13;pin++) assert(!inputEnabled[pin] && "RP2350-E9 at boot");
     for (bool bidir : {true,false}) {
         for (unsigned mask : {0x7f,0xff,0x7f,0x1f,0x00}) {
             touched=0;
@@ -132,6 +134,7 @@ static void checkBoot() {
                 const int pin=6+i;
                 assert(sioInput[pin] && latch[pin] && oe[pin]==GPIO_OVERRIDE_LOW);
                 assert(pullDown[pin] && !pullUp[pin]);
+                assert(!inputEnabled[pin]);
             }
         }
     }
@@ -147,6 +150,7 @@ static void checkPadMask() {
                 selectDshotPad(pin,active,bidir);
                 assert(oe[pin]==(active ? GPIO_OVERRIDE_NORMAL : GPIO_OVERRIDE_LOW));
                 assert(sioInput[pin]==!active && (active || latch[pin]));
+                assert(inputEnabled[pin]==active);
                 assert(pullDown[pin]==!active && pullUp[pin]==(active && bidir));
             }
         }
