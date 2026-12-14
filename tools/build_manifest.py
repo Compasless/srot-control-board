@@ -55,7 +55,14 @@ def main():
     backend = 'pio-dshot' if pico else ('rmt' if '-D THRUSTER_BACKEND=THRUSTER_RMT' in flags else 'pico-uart')
     build = root / '.pio' / 'build' / args.profile
     names = ('firmware.elf', 'firmware.bin', 'firmware.uf2' if pico else 'firmware.map')
+    if args.profile.startswith('esp32-icm-torpedo7'):
+        names += ('bootloader.bin',)
     artifacts = {name: (build / name).read_bytes() for name in names}
+    if 'bootloader.bin' in artifacts:
+        for name in ('bootloader.bin', 'firmware.bin'):
+            header = artifacts[name][:4]
+            if len(header) != 4 or header[0] != 0xe9 or header[2:] != bytes((2, 0x2f)):
+                raise ValueError(f'{name} must use DIO, 4 MiB and 80 MHz')
     toolchain_name = 'toolchain-rp2040-earlephilhower' if pico else 'toolchain-xtensa-esp32'
     toolchain_dir = args.core_dir / 'packages' / toolchain_name
     toolchain = json.loads((toolchain_dir / 'package.json').read_text())

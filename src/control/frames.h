@@ -217,7 +217,9 @@ enum Class : int {
     CLASS_TORPEDO7         = 4,   // owner numbering, bow opposite the stern axial unit
 };
 
-inline const Frame* get(int cls) {
+// Keep frame descriptors in the same translation unit as their static tables.
+// Otherwise Xtensa -O2 can discard the table a caller still references.
+static inline const Frame* get(int cls) {
     static const Frame f1 = { "mongla5",       5, MONGLA5_T   };
     static const Frame f2 = { "vectored8_geom", 8, VECTORED8_T };
     static const Frame f3 = { "mongla7",        7, MONGLA7_T   };

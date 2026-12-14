@@ -29,11 +29,19 @@ The companion does not duplicate the attitude/depth loops or the primitive's bra
 | Autopilot compid| **1** = `MAV_COMP_ID_AUTOPILOT1` (`MAV_COMPONENT_ID`)        |
 | GCS failsafe    | No GCS `HEARTBEAT` for **5 s** (`GCS_FAILSAFE_MS = 5000`) → failsafe (surface) |
 
-The optional `esp32-usb-1m` build sets the firmware's UART0 and its PlatformIO
-monitor to 1,000,000 baud. For that build, set Mongla's `SROT_USB_BAUD` to
+The Torpedo 7 ICM profiles and the optional esp32-usb-1m build set UART0
+and the PlatformIO monitor to 1,000,000 baud. Configure the SROT UART
+endpoint in mavlink-router at 1000000. For direct connections, set Mongla's `SROT_USB_BAUD` to
 `1000000` or select `1000000` in Bondor for a direct USB connection. Leave
 Bondor at 115200 when using its separate USB-to-LoRa bridge. The Pico UART and
 LoRa profile already have their own settings.
+
+On the Torpedo 7 propulsion profile, the detailed lock table is sent in
+one five-second window per 30 seconds. ICM edge, skip, deferral, overrun,
+restart, stall, maximum timing and raw axis diagnostics are limited to
+one set per two seconds. Control readiness, reference, missed samples,
+I/O errors, command acknowledgements, kill and pressure retain their cadence.
+The isolated USB capture profile retains the detailed diagnostics.
 
 Qualify the faster profile while disarmed on the actual USB adapter and
 companion, using one port owner at a time. The September 10 bench measurement

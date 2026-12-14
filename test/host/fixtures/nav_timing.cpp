@@ -11,6 +11,7 @@
 static nav_timing::Window snapshot;
 static uint32_t closed;
 static unsigned sent;
+static std::set<std::string> emitted;
 const nav_timing::Window& nav_timing::closeWindow(uint32_t now) {
     closed = now;
     return snapshot;
@@ -19,12 +20,18 @@ const nav_timing::Window& nav_timing::closeWindow(uint32_t now) {
 static void sendNamed(uint32_t stamp, const char* key, float value) {
     assert(stamp == closed && strlen(key) <= 10);
     if (!strcmp(key, "BNO_MAXUS")) assert(value == 837422);
+    emitted.insert(key);
     ++sent;
 }
 
 #define MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN 18
 #define MAVLINK_NUM_NON_PAYLOAD_BYTES 12
 #include "nav_timing.inc"
+#define SROT_ICM_TORPEDO7_MOUNT
+namespace torpedo {
+#include "nav_timing.inc"
+}
+#undef SROT_ICM_TORPEDO7_MOUNT
 
 int main() {
     using namespace nav_timing;
@@ -140,4 +147,15 @@ int main() {
     sendNavTiming(10010, 500);
     sendNavTiming(12510, 500);
     assert(closed == 10010 && sent == Window::fieldCount + 1);
+    for (unsigned end : {5000u, 10000u, 15000u, 20000u, 25000u, 30000u}) {
+        emitted.clear();
+        sent = 0;
+        for (unsigned i=0; i<Window::fieldCount; ++i)
+            torpedo::sendNavTiming(end + 10*i, 500);
+        const bool full = end == 30000;
+        assert(sent == Window::fieldCount - (full ? 0 : 2*Window::lockSites));
+        assert(emitted.count("CTL_N") && emitted.count("DSH_N") && emitted.count("NAV_WIN"));
+        assert(emitted.count("PUB_GAPUS") && emitted.count("DSH_SKIP"));
+        assert(emitted.count("L01_US") == full && emitted.count("L35_MISS") == full);
+    }
 }

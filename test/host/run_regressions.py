@@ -107,7 +107,7 @@ for name, modules in cases.items():
         if name == 'nav_timing':
             source = (root/'src/comms/mav_stream.cpp').read_text()
             start = source.index('static void sendNavTiming(')
-            (Path(d)/'nav_timing.inc').write_text(source[start:source.index('#endif', start)])
+            (Path(d)/'nav_timing.inc').write_text(source[start:source.index('\n}\n#endif', start)+2])
             assert 'sendNavTiming(now, iv_nvf);' in source[source.index('void update(',start):]
         if name == 'icm_driver':
             source = (root/'src/drivers/icm42605.cpp').read_text()
