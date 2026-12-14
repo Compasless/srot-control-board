@@ -563,6 +563,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
         if (filterRates) rates = notch.update(rawRates, gyroStamp, hz);
 #endif
         if (!continuousRates) attitude::resetRateMeasurement();
+        depth::beginControlTick();
         attitude::setMeasurement(in.attitude, gyroStamp, filterRates ? &rates : nullptr,
                                  earlier, earlierCount);
 #ifdef SROT_ICM_VIBRATION_LOG
@@ -1630,22 +1631,26 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 g_state.thrusters.output_valid = in.direction_snapshot_valid;
 #ifdef SROT_ICM_CONTROL
                 outputPublished = g_state.thrusters.output_valid;
-                if (control_trace::slot.requested && outputPublished) {
-                    rotation::Vector target{};
-                    const bool gyro = in.imu_ok &&
-                        micros() - in.control_gyro_stamp_us < ICM_GYRO_FRESHNESS_US;
-                    const bool tracking = armed && !kill_inhibit && !in.pico_recovery_pending &&
-                        !test_active && !at_active && !mt_active;
-                    const bool rates = tracking && gyro && attitude::trackingTarget(target);
-                    const bool depthLoop = tracking && in.depth_ok &&
-                        (in.mode == FlightMode::DEPTH_HOLD || in.mode == FlightMode::SURFACE ||
-                         (in.mode == FlightMode::AUTO && movement::type() != movement::Type::STYLE));
-                    control_trace::slot.capture(esp_timer_get_time(), dshot, mixer::activeOutputMask(),
-                        rates ? target.x : NAN, rates ? target.y : NAN, rates ? target.z : NAN,
-                        depthLoop ? depth::target() : NAN,
-                        gyro ? in.gx : NAN, gyro ? in.gy : NAN, gyro ? in.gz : NAN,
-                        in.imu_ok ? in.roll : NAN, in.imu_ok ? in.pitch : NAN,
-                        in.imu_ok ? in.yaw : NAN, in.depth_ok ? in.depth : NAN);
+                auto& trace = control_trace::slot;
+                if (g_params.ctrl_trace == 1 && outputPublished) {
+                    const uint64_t us = esp_timer_get_time();
+                    if (trace.due(us)) {
+                        const bool gyro = in.imu_ok &&
+                            micros() - in.control_gyro_stamp_us < ICM_GYRO_FRESHNESS_US;
+                        const bool tracking = armed && !kill_inhibit && !in.pico_recovery_pending &&
+                            !test_active && !mt_active;
+                        const bool heave = tracking && in.depth_ok && depth::updatedThisTick();
+                        const auto& measured = filterRates ? rates : rawRates;
+                        const control_trace::Controllers empty{};
+                        trace.capture(us, dshot, mixer::activeOutputMask(),
+                            tracking && gyro ? attitude::controlTrace() : empty,
+                            heave ? depth::target() : NAN, heave ? depth::lastOutput() : NAN,
+                            gyro ? measured.x : NAN, gyro ? measured.y : NAN, gyro ? measured.z : NAN,
+                            in.imu_ok ? in.roll : NAN, in.imu_ok ? in.pitch : NAN,
+                            in.imu_ok ? in.yaw : NAN, in.depth_ok ? in.depth : NAN);
+                    }
+                } else {
+                    trace.stamp = trace.next = 0;
                 }
                 previousRateControl = armed && in.imu_ok && !test_active && !at_active && !mt_active &&
                     !kill_inhibit && !in.pico_recovery_pending && in.direction_snapshot_valid &&

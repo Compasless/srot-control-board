@@ -50,6 +50,10 @@ float preview(float meas_depth, float tgt);
 // agrees with what preview() showed on the bench. Published as DEPTH_ERR / DEPTH_OUT.
 float lastError();
 float lastOutput();
+#ifdef SROT_ICM_CONTROL
+void beginControlTick();
+bool updatedThisTick();
+#endif
 
 // True only while lastError()/lastOutput() describe a controller that is ACTUALLY RUNNING.
 // False when disarmed, when armed in a mode that does not use the depth loop, and after a

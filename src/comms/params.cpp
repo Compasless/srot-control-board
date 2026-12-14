@@ -339,6 +339,7 @@ static const Desc SCALARS[] = {
     { "ATC_ACC_R_MAX", "ATC_ACC_R_MAX", &g_params.atc_acc_roll,  DEF_ATC_ACC_MAX },
     { "ATC_ACC_P_MAX", "ATC_ACC_P_MAX", &g_params.atc_acc_pitch, DEF_ATC_ACC_MAX },
     { "ATC_ACC_Y_MAX", "ATC_ACC_Y_MAX", &g_params.atc_acc_yaw,   DEF_ATC_ACC_MAX },
+    { "CTRL_TRACE",   "CTRL_TRACE", &g_params.ctrl_trace, 0.0f },
     { "ATC_RAT_RLL_SMAX", "atc_rll_smax", &g_params.rat_rll_smax, DEF_ICM_RATE_SMAX },
     { "ATC_RAT_PIT_SMAX", "atc_pit_smax", &g_params.rat_pit_smax, DEF_ICM_RATE_SMAX },
     { "ATC_RAT_YAW_SMAX", "atc_yaw_smax", &g_params.rat_yaw_smax, DEF_ICM_RATE_SMAX },
@@ -445,6 +446,7 @@ static bool paramValueValid(const char* name, float value) {
     if (!strcmp(name, hull_pressure_gauge::PARAM_NAME))
         return value == 0.0f || hull_pressure_gauge::validReference(value);
 #ifdef SROT_ICM_CONTROL
+    if (!strcmp(name, "CTRL_TRACE")) return value == 0 || value == 1;
     if (!strcmp(name, "ATC_ACC_R_MAX") || !strcmp(name, "ATC_ACC_P_MAX") ||
         !strcmp(name, "ATC_ACC_Y_MAX")) return value >= ATC_ACC_MIN && value <= ATC_ACC_MAX;
     if (!strcmp(name, "ATC_RAT_RLL_SMAX") || !strcmp(name, "ATC_RAT_PIT_SMAX") ||

@@ -45,6 +45,7 @@ struct Params {
     // Attitude — outer angle-loop P
     float ang_rll_p, ang_pit_p, ang_yaw_p;
 #ifdef SROT_ICM_CONTROL
+    float ctrl_trace;  // CTRL_TRACE: 20 Hz direct-link PID trace
     float atc_acc_roll, atc_acc_pitch, atc_acc_yaw; // deg/s²
     float rat_rll_smax, rat_pit_smax, rat_yaw_smax; // normalized torque/s
     float rat_rll_pdmx, rat_pit_pdmx, rat_yaw_pdmx; // normalized torque

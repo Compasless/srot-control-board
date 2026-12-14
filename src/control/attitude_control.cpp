@@ -35,6 +35,8 @@ rotation::Vector rateFeedbackScale() {
             (s_feedback_updated & 4) ? s_rate_yaw.feedbackScale() : NAN};
 }
 static bool s_target_updated;
+static control_trace::Controllers s_trace;
+const control_trace::Controllers& controlTrace() { return s_trace; }
 
 bool trackingTarget(rotation::Vector& target) {
     target = s_shaped_rate;
@@ -44,6 +46,7 @@ bool trackingTarget(rotation::Vector& target) {
 SROT_FLIGHT_IRAM void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const rotation::Vector* filteredRates,
                     const icm_control_sample::RateSample* earlier, unsigned count) {
+    s_trace = {};  // no target or PID output survives into a different tick
     s_attitude = attitude;
     s_gyro_stamp_us = gyroStampUs;
     s_feedback_updated = 0;
@@ -108,7 +111,9 @@ SROT_FLIGHT_IRAM static inline float updateRate(PID& pid, unsigned axis, float t
         }
     }
     s_feedback_updated |= 1u << axis;
-    return pid.update(target, rate, dt, modelTorque, s_gyro_stamp_us, ffGain);
+    s_trace.rates[axis] = target;
+    s_trace.output[axis] = pid.update(target, rate, dt, modelTorque, s_gyro_stamp_us, ffGain);
+    return s_trace.output[axis];
 #else
     (void)axis;
     return pid.update(target, rate, dt, ffGain * target + modelTorque, s_gyro_stamp_us);
@@ -319,6 +324,10 @@ SROT_FLIGHT_IRAM static void stabilizeQuaternion(float targetRoll, float targetP
         holdYaw(atan2f(forward.y,forward.x));
     }
 
+    s_trace.angle[0] = targetRoll;
+    s_trace.angle[1] = targetPitch;
+    // Heading is undefined during rate steering, braking or vertical attitude.
+    s_trace.angle[2] = !steering && !s_yaw_capture_pending && headingObservable ? s_yaw_target : NAN;
     const auto target = rotation::Quaternion::fromEuler(targetRoll,targetPitch,s_yaw_target);
     const auto tilt = rotation::tiltError(s_attitude,target);
     const auto accel = bodyAcceleration();

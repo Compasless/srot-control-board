@@ -1589,27 +1589,33 @@ companions need no change. All pressure units and depth signs are unchanged.
 
 ## Opt-in control trace for Bondor PID recordings
 
-ICM control builds advertise named value `CTRL_CAP=1`. On a direct link send
-`MAV_CMD_SET_MESSAGE_INTERVAL` with p1=350, p2=100000 microseconds and
-p3=21315. Renew every 2 seconds. The shared stream expires after 5 seconds,
-or stops with p2=-1 or 0. Other intervals are denied for this array.
-The ordinary p3=0 RPM evidence subscription is independent.
+ICM control builds advertise `CTRL_CAP=2`. The persistent parameter
+`CTRL_TRACE` defaults to 0 (off). Set it to 1 to stream on the direct
+link independently of any recorder. Turn it off after capture to resume
+the navigation timing and ESC reply counter diagnostics. Temperature,
+voltage and status reporting continue. The RPM evidence array is independent.
 
-`DEBUG_FLOAT_ARRAY` name `CTRL_TRACE`, array ID 21315, carries a control
-snapshot timestamped in ESP32 boot microseconds. At most 10 snapshots/s
-are sent after normal traffic with UART headroom. Use the timestamp to
-deduplicate recorder rows. NaN denotes unavailable data.
+`DEBUG_FLOAT_ARRAY` name `CTRL_TRACE`, array ID 21315, carries one coherent
+control snapshot timestamped in ESP32 boot microseconds. Sampling is at
+20 Hz, on a 50 ms grid. MAVLink 2 trims the zero tail to at most 144 bytes
+per frame unsigned. The nominal budget is 2880 bytes/s. Heartbeat, ACK,
+pressure, RPM and fault reports go first. A busy link or parameter list
+download can cause gaps. Use board timestamps to measure delivery.
+Unavailable controller fields are NaN.
 
 | Float slots | Meaning |
 | --- | --- |
-| 0-7 | M1-8 requested DShot codes at publication before downstream inhibition. Inactive slots are zero. |
-| 8-10 | Shaped body-rate targets before PID target filtering, rad/s, X/Y/Z |
-| 11 | Depth target, m positive down, in closed-loop depth modes |
-| 12-13 | Active output bitmask, schema version 1 |
-| 14-16 | Controller gyro rates, rad/s, X/Y/Z |
-| 17-19 | Roll, pitch, yaw in radians |
+| 0-7 | M1-8 post-mixer DShot commands at publication, before downstream inhibition. Inactive slots are zero. |
+| 8-10 | Body-rate inputs to each PID before target filtering, rad/s, X/Y/Z |
+| 11 | Depth target in m positive down when the depth loop ran |
+| 12-13 | Active output bitmask, schema version 2 |
+| 14-16 | Controller gyro rates after active filtering, rad/s, X/Y/Z |
+| 17-19 | Measured roll, pitch, yaw in radians |
 | 20 | Measured depth in m positive down |
+| 21-23 | Roll, pitch and yaw attitude targets in radians. Yaw is absent during rate steering, braking or unobservable heading. |
+| 24-26 | Normalized roll, pitch and yaw PID return values, including feedforward and limiting, before trim and allocation |
+| 27 | Depth PID return value including damping, positive for ascent |
 
-ESC RPM remains an asynchronous measurement with its own validity.
-Do not infer actuator motion from a command or use the disarmed depth
-preview as a setpoint. This stream changes no persistent settings.
+A bypassed PID has no output, including the relay axis during rate tuning.
+ESC RPM is an asynchronous measurement with independent validity. Actual
+shaft response can differ from commanded output.

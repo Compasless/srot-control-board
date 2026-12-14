@@ -181,6 +181,8 @@ int main() {
     assert(params::storedValue("RPM_KP", .8f, .6f) == .8f);
     assert(params::invalidStoredCount() == 2);
 #ifdef SROT_ICM_CONTROL
+    assert(g_params.ctrl_trace == 0 && !params::set("CTRL_TRACE", .5f));
+    assert(params::set("CTRL_TRACE", 1) && Preferences::data.at("CTRL_TRACE") == 1);
     assert(g_params.atc_acc_roll == DEF_ATC_ACC_MAX);
     assert(!params::set("ATC_ACC_R_MAX", 0) && !params::set("ATC_ACC_P_MAX", 721));
     assert(!params::set("ATC_ACC_Y_MAX", NAN));

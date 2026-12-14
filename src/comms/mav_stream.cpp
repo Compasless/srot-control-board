@@ -1399,6 +1399,10 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
         end = now;
         field = 0;
     }
+#ifdef SROT_ICM_CONTROL
+    // Keep timing windows rotating but leave the wire for PID samples.
+    if (g_params.ctrl_trace == 1) { closed = nullptr; return; }
+#endif
     constexpr int bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
     if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||
         MAVLINK_SERIAL.availableForWrite() < 512 + bytes) return;
@@ -1429,6 +1433,10 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
         window_stamp = stamp;
         field = 0;
     }
+#ifdef SROT_ICM_CONTROL
+    // During PID capture give bandwidth to live EDT, not the 32 reply counters.
+    if (g_params.ctrl_trace == 1 && field < 4 * TL_NUM_THRUSTERS) field = 4 * TL_NUM_THRUSTERS;
+#endif
     constexpr int tx_reserve = 512;
     constexpr int frame_bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
     if (field >= 7 * TL_NUM_THRUSTERS || MAVLINK_SERIAL.availableForWrite() < tx_reserve + frame_bytes) return;
@@ -1461,21 +1469,19 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
 }
 
 #ifdef SROT_ICM_CONTROL
-static void sendControlTrace(uint32_t now) {
-    if (MAVLINK_SERIAL.availableForWrite() < 512 + MAVLINK_MAX_PACKET_LEN) return;
+static void sendControlTrace() {
+    // MAVLink 2 truncates the unused zero tail. Leave at least 256 bytes
+    // for higher priority traffic even if the full array is serialized.
+    if (g_params.ctrl_trace != 1 || MAVLINK_SERIAL.availableForWrite() < 256 + MAVLINK_MAX_PACKET_LEN) return;
     float data[58]{};
     uint64_t stamp;
     {
         StateLock lk(g_state.mtx_thrusters, 0);
         auto& slot = control_trace::slot;
-        if (!lk.ok() || !slot.due(now)) return;
-        if (!slot.ready(esp_timer_get_time())) {
-            slot.requested = true;
-            return;
-        }
+        if (!lk.ok() || !slot.ready(esp_timer_get_time())) return;
         stamp = slot.stamp;
         memcpy(data, slot.data, sizeof(slot.data));
-        slot.sent(now); // drop rather than queue/retry under TX contention
+        slot.stamp = 0; // consume exactly once
     }
     mavlink_message_t m;
     mavlink_msg_debug_float_array_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
@@ -1646,7 +1652,7 @@ void update(uint32_t now) {
         // otherwise never sees, so models that learn hull speed from demand went silent
         // for exactly the verbs a mission uses most.
 #ifdef SROT_ICM_CONTROL
-        diagnostic("CTRL_CAP", 1.0f);
+        diagnostic("CTRL_CAP", 2.0f);
 #endif
         diagnostic("DEM_FWD", controlDemandFwd());
         diagnostic("DEM_LAT", controlDemandLat());
@@ -1839,15 +1845,15 @@ void update(uint32_t now) {
         sendNamed(now, "HEAP_MIN", (float)ESP.getMinFreeHeap());
     }
 #ifdef SROT_ICM42605
+#ifdef SROT_ICM_CONTROL
+    sendControlTrace(); // after heartbeat, ACK, pressure, RPM and fault reporting
+#endif
     if (iv_nvf) batch.drain(now, [] { return MAVLINK_SERIAL.availableForWrite(); }, sendNamed);
     else batch.begin(now);
 #endif
     sendEscReplyRate(s, iv_nvf);
 #ifdef SROT_ICM42605
     sendNavTiming(now, iv_nvf);
-#endif
-#ifdef SROT_ICM_CONTROL
-    sendControlTrace(now);
 #endif
 }
 
