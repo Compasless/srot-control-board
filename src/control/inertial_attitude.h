@@ -169,6 +169,12 @@ public:
     bool referenceFresh(uint32_t now) const {
         return initialized_ && now-lastBnoTilt_ < referenceMaxAgeUs;
     }
+    // Motion pauses the tilt check by design: turning or shaking fails the rate and
+    // gravity gates for under a second while the gyro carries attitude. Tell the
+    // operator only when the pause is long, still well before tiltMaxAgeUs.
+    bool referenceOverdue(uint32_t now) const {
+        return initialized_ && now-lastBnoTilt_ >= referenceNoticeUs;
+    }
     uint32_t generation() const { return generation_; }
     uint32_t stamp() const { return previous_; }
     Quaternion attitude() const { return attitude_; }
@@ -195,6 +201,7 @@ private:
     static constexpr float seedRmsLimit = .045f;   // rad/s, max gyro residual RMS
     static constexpr float seedReferenceDot = .99995f; // about 1.15 degrees
     static constexpr uint32_t referenceMaxAgeUs = 500000;
+    static constexpr uint32_t referenceNoticeUs = 1500000;
     static constexpr uint32_t quietTimeUs = 500000;
     static constexpr uint32_t holdoverMaxUs = 8000000;
     static constexpr float gravityCorrectionLimit = .02618f; // 1.5 degrees per outage

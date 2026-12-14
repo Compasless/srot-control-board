@@ -43,7 +43,7 @@ ESC starting | Any expected channel STARTING, 400 ms neutral interval | Refuse |
 ESC stall fault | Any expected fault bit | Refuse | Resolve stall and confirm flag clears | On | On, M1-M7 | `control/arming.cpp:93`
 Sensor state busy | Lock unavailable for 5 ms | Refuse | Wait for sensor state | On | On | `control/arming.cpp:99`
 ICM attitude unavailable | Invalid IMU, missing stamps, attitude or gyro age >=500 ms, or control gyro age >=20 ms | Refuse | Restore fresh observer and gyro | On | On | `control/arming.cpp:108`, `../include/state_types.h:173`
-BNO tilt stale | Observer in holdover at 500 ms | Refuse | Restore a fresh tilt reference | On | On | `control/arming.cpp:111`, `control/inertial_attitude.h:166`
+BNO tilt stale | Observer in holdover at 500 ms (the STATUSTEXT waits until 1.5 s, so a normal turn stays quiet) | Refuse | Restore a fresh tilt reference | On | On | `control/arming.cpp:111`, `control/inertial_attitude.h:166`
 Thruster power cut | Fresh PM2 reports CUT or switch fault | Refuse | Resolve fault, verify fresh CLEAR | On | On | `control/arming.cpp:116-122`, `drivers/espnow_link.cpp:81`
 Control lock lost at commit | Failed final state acquisition | Temporarily reject | Wait for state and retry | On | On | `comms/mav_commands.cpp:431-460`
 Surface latch raced arm | Latch set at final commit | Reject | Disarm and confirm latch released | On | On | `comms/mav_commands.cpp:431-460`
