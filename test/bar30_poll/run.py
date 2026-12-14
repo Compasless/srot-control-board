@@ -7,7 +7,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 root = HERE.parents[1]
-scenarios = ("steady", "bus_error", "recovery", "rollover", "smooth_motion",
+scenarios = ("steady", "deferred", "bus_error", "recovery", "rollover", "smooth_motion",
              "jitter_faults", "startup_faults", "pressure_time")
 for profile in ("standard", "osr8192"):
     with tempfile.TemporaryDirectory(prefix="hengla-bar30-") as directory:

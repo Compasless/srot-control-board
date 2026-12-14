@@ -154,6 +154,41 @@ int main(int argc, char** argv) {
         assert(recovered.delays == 0 && recovered.max_tx <= 3);
         printf("recovery: invalid PROM suppressed, then %u samples without a tick wait PASS\n",
                recovered.samples);
+    } else if (scenario == "deferred") {
+        tick(200);
+        for (unsigned stage = 0; stage < 3; ++stage) {
+            // Synchronize just after a sample, then defer D1, the D1
+            // fetch or the D2 fetch. No partial pair may be published.
+            bar30::Sample out;
+            unsigned steps = 0;
+            while (bar30::poll(out, 1013.25f) != bar30::Poll::SAMPLE) {
+                assert(++steps < 60);
+                host_millis += 2;
+            }
+            auto old = out.stamp_ms;
+            auto start = host_millis;
+            for (unsigned i=0; i<stage; ++i) {
+                host_millis += 60;
+                assert(bar30::poll(out,1013.25f) == bar30::Poll::PENDING);
+            }
+            host_millis += 60;
+            g_fake.defer_next = 1;
+            assert(bar30::poll(out,1013.25f) == bar30::Poll::PENDING);
+            assert(!g_fake.defer_next && out.stamp_ms == old);
+            auto failedAt = host_millis;
+            host_millis += 2;
+            auto recovered = tick(60);
+            assert(recovered.samples && !recovered.failed && !recovered.delays);
+            assert(g_fake.pressure_ms > failedAt && failedAt >= start);
+        }
+        g_fake.defer_next = 2;
+        Run blocked = tick(120);
+        assert(blocked.failed == 1 && !blocked.samples && !blocked.delays);
+        unsigned tx = g_fake.transactions;
+        tick(350);
+        assert(g_fake.transactions == tx);
+        assert(tick(400).samples && bar30::healthy());
+        puts("deferred: one fresh pair retry, repeated refusal backs off PASS");
     } else if (scenario == "bus_error") {
         tick(200);
         g_fake.fail_next = 1;                       // the next conversion command fails

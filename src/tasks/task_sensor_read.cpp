@@ -37,8 +37,8 @@ void Task_SensorRead(void* pv) {
 #ifdef SROT_ICM42605
     // The BNO reads' 8 ms minimum, for the Bar30 too. The patched IDF driver skips a
     // transfer whose budget went waiting behind the ICM for the port; at 4 ms that
-    // skipped ~43 Bar30 transactions a minute at rest, each a counted read failure with
-    // a 500 ms backoff, and runs of them withdrew depth. The legacy IDF driver's bus
+    // skipped ~43 Bar30 transactions a minute at rest. A single refusal now
+    // restarts a conversion pair on the next poll. The legacy IDF driver's bus
     // recovery can still exceed this.
     Wire.setTimeOut(8);
     uint32_t bnoMaxUs = 0, baroMaxUs = 0;
@@ -47,6 +47,10 @@ void Task_SensorRead(void* pv) {
 
     bno085::Sample imu;
     bar30::Sample  baro;
+#ifdef SROT_ICM42605
+    bool pressurePending = false;
+    uint32_t lastPressureMs = 0;
+#endif
     analog_mon::Sample an;
 
     const uint8_t ANLG_DIV = TASK_SENSOR_HZ / 10;
@@ -276,6 +280,13 @@ void Task_SensorRead(void* pv) {
         // If this is revisited it needs an I2C0 mutex shared with bar30, not a bare call from
         // this loop. bno085::setMagReportEnabled() is left in place, unused, for that work.
 
+#ifdef SROT_ICM42605
+        // Retain a completed conversion on a publication lock miss. A newer
+        // sample supersedes it. Never change its age or mask a health fault.
+        pressurePending = baro_new || (pressurePending && bar30::healthy() &&
+                          millis()-baro.stamp_ms < DEPTH_STALE_MS);
+        baro_new = pressurePending;
+#endif
         // --- Publish under mtx_sensors (short lock, skip cycle if contended) ---
 #ifdef SROT_ICM42605
         nav_timing::mark(nav_timing::Publish);
@@ -346,6 +357,9 @@ void Task_SensorRead(void* pv) {
                 s.pressure_mbar = baro.pressure_mbar;
                 s.water_temp_c  = baro.temp_c;
                 s.baro_stamp_ms = baro.stamp_ms ? baro.stamp_ms : 1; // zero is reserved for no sample
+#ifdef SROT_ICM42605
+                pressurePending = false;
+#endif
             }
             // OUTSIDE the `if (baro_new)`: health must be able to go FALSE without a
             // successful read, or the flag can only ever be cleared by the very event that
@@ -378,6 +392,13 @@ void Task_SensorRead(void* pv) {
             // s.kill_switch is set from the 2nd board over ESP-NOW, not here.
         }
         }   // <- mtx_sensors released HERE, before the delay below
+#ifdef SROT_ICM42605
+        if (baro_new && !pressurePending) {
+            const uint32_t now = millis();
+            nav_timing::pressure(lastPressureMs ? now-lastPressureMs : 0, now-baro.stamp_ms);
+            lastPressureMs = now;
+        }
+#endif
 
         // Report stack headroom ~1 Hz (diagnostic for overflow reboots).
         if (++stk_cnt >= TASK_SENSOR_HZ) { stk_cnt = 0; g_stack_hw[1] = uxTaskGetStackHighWaterMark(nullptr); }

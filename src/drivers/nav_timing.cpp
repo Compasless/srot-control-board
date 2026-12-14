@@ -1,5 +1,6 @@
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
+#include "drivers/bar30.h"
 #include "config.h"
 #include <Arduino.h>
 #include <esp_err.h>
@@ -22,6 +23,7 @@ extern "C" void srot_nav_complete(uint8_t address, uint32_t elapsed, int error, 
     portENTER_CRITICAL(&mux);
     windows[active].add(d, elapsed, result, clears);
     portEXIT_CRITICAL(&mux);
+    if (d == Baro && result == Deferred) bar30::noteDeferredTransfer();
 }
 
 void observe(uint32_t us, uint32_t cycles, uint32_t mhz, Activity a, Activity b) {
@@ -65,6 +67,12 @@ void tx(unsigned room, unsigned len, bool named, bool heartbeat) {
 void lockWait(uint8_t site, uint32_t elapsedUs, bool acquired) {
     portENTER_CRITICAL(&mux);
     windows[active].lockWait(site, elapsedUs, acquired);
+    portEXIT_CRITICAL(&mux);
+}
+
+void pressure(uint32_t gapMs, uint32_t ageMs) {
+    portENTER_CRITICAL(&mux);
+    windows[active].pressure(gapMs, ageMs);
     portEXIT_CRITICAL(&mux);
 }
 

@@ -4,6 +4,7 @@
 // conversion's datasheet maximum time (0.60 .. 18.08 ms by OSR) has passed.
 #include "Arduino.h"
 #include <vector>
+#include "drivers/bar30.h"
 
 struct FakeMs5837 {
     uint16_t prom[8] = {0};
@@ -21,6 +22,7 @@ struct FakeMs5837 {
     unsigned transactions = 0, early_adc_reads = 0, fail_next = 0;
     unsigned reset_commands = 0;
     std::vector<uint8_t> osr_seen;
+    unsigned defer_next = 0;
     bool reject_conversion = false;
     bool reject_reset = false, reject_prom = false, short_prom = false;
 
@@ -30,6 +32,7 @@ struct FakeMs5837 {
     }
     int command(uint8_t c, uint32_t now) {
         ++transactions;
+        if (defer_next) { --defer_next; bar30::noteDeferredTransfer(); return 4; }
         if (fail_next) { --fail_next; return 2; }
         if (c == 0x1E) {
             ++reset_commands;

@@ -103,6 +103,8 @@ int main() {
     w.published(0);
     w.published(21345);
     w.published(3100);
+    w.pressure(0,25);
+    w.pressure(215,21);
     std::set<std::string> keys;
     for (unsigned i=0; i<Window::fieldCount; ++i) {
         char name[11]{};
@@ -124,6 +126,9 @@ int main() {
         if (!strcmp(name,"L35_US")) assert(value == 3700);
         if (!strcmp(name,"L35_MISS")) assert(value == 0);
         if (!strcmp(name,"PUB_N")) assert(value == 3);
+        if (!strcmp(name,"BAR_PUB_N")) assert(value == 2);
+        if (!strcmp(name,"BAR_GAP_MS")) assert(value == 215);
+        if (!strcmp(name,"BAR_AGE_MS")) assert(value == 25);
         if (!strcmp(name,"PUB_GAPUS")) assert(value == 21345);
         if (!strcmp(name,"TX_LOW")) assert(value == 17);
         if (!strcmp(name,"TX_HB_DRP")) assert(value == 1);

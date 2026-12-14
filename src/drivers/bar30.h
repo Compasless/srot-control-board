@@ -10,6 +10,9 @@
 
 namespace bar30 {
 
+// Synchronous I2C0 driver callback, only for a refused admission at 0x76.
+void noteDeferredTransfer();
+
 struct Sample {
     float pressure_mbar = 0;
     float temp_c = 0;

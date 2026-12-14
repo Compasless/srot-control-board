@@ -303,6 +303,13 @@ The ICM Torpedo 7 profile, its USB check and `esp32-bar30-osr8192` use
 continuous OSR 8192 conversions. On the Torpedo 7 bench, OSR 256 gave
 26–35 mbar spikes with the hull stationary, causing repeated pressure
 withdrawals. The jitter gate and freshness checks stay in effect.
+In ICM builds the I2C0 callback distinguishes a transfer refused before
+bus access from an actual wire failure. For the first refusal during a
+conversion pair, SensorRead discards both values and starts a new pressure
+conversion on its next poll. A second refusal or any wire error uses the
+usual 500 ms backoff. If publishing a valid pair misses the sensor mutex,
+the next pass can publish it with the original stamp while it remains
+healthy and fresh. These paths do not change depth mode admission or faults.
 Scheduled SCALED_PRESSURE2 runs just after heartbeat. A rejected heartbeat,
 pressure or attitude write stays due for the next fresh snapshot. Small
 pressure slips preserve phase. A slip of half an interval or more restarts

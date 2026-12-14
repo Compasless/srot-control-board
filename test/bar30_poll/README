@@ -5,6 +5,7 @@ steady     OSR 256 at 20 Hz and continuous OSR 8192; no wait inside
            poll(), so the IMU poll on the same tick is never held; no ADC read before the
            datasheet maximum conversion time; the result equals the blocking read() on the
            same conversions.
+deferred   retry one refused transfer with a new pair. Back off on a second refusal.
 bus_error  one failed command gives one FAILED, then no bus traffic for the back-off,
            then samples again.
 recovery   sustained failures trigger a reset. No poll waits or reads the PROM in a
