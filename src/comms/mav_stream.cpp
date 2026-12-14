@@ -20,6 +20,7 @@
 #include "config.h"
 #ifdef SROT_ICM_CONTROL
 #include "control_trace.h"
+#include "drivers/sd_log.h"
 #endif
 #include "move_token.h"
 #include "state_types.h"
@@ -1664,6 +1665,11 @@ void update(uint32_t now) {
             last_move_cap_ms = now;
             sendMoveCapability(now);
             diagnostic("RPM_CAP", TL_RPM_SCHEMA);
+#ifdef SROT_ICM_CONTROL
+            diagnostic("SD_OK", sd_log::healthy() ? 1.0f : 0.0f);
+            diagnostic("SD_PID", sd_log::pidRecording() ? 1.0f : 0.0f);
+            diagnostic("SD_DROP", (float)sd_log::pidDrops());
+#endif
             sendPicoBuildIdentity(now);
         }
         // Which MANUAL_CONTROL extension axes this board reads (manual_axes.h), once

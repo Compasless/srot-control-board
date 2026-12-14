@@ -9,6 +9,7 @@
 #include "config.h"
 #ifdef SROT_ICM_CONTROL
 #include "control_trace.h"
+#include "drivers/sd_log.h"
 #endif
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
@@ -25,7 +26,6 @@
 #endif
 #if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
 #include "control/pid.h"
-#include "drivers/sd_log.h"
 #endif
 #ifdef SROT_ICM_NOTCH_SOURCES
 #include "control/rpm_notch.h"
@@ -1597,6 +1597,9 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
         // --- Publish thruster demand + loop timestamp. ---
 #ifdef SROT_ICM_CONTROL
         previousRateControl = false;
+        const bool traceEnabled = g_params.ctrl_trace == 1;
+        const bool pidEnabled = traceEnabled && sd_log::pidAvailable();
+        static control_trace::Slot pidSample; // Core 1 only, no stack allocation
 #endif
         {
             StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 29);
@@ -1633,9 +1636,9 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
 #ifdef SROT_ICM_CONTROL
                 outputPublished = g_state.thrusters.output_valid;
                 auto& trace = control_trace::slot;
-                if (g_params.ctrl_trace == 1 && outputPublished) {
+                if (traceEnabled && outputPublished) {
                     const uint64_t us = esp_timer_get_time();
-                    if (trace.due(us)) {
+                    if (pidEnabled || trace.due(us)) {
                         const bool gyro = in.imu_ok &&
                             micros() - in.control_gyro_stamp_us < ICM_GYRO_FRESHNESS_US;
                         const bool tracking = armed && !kill_inhibit && !in.pico_recovery_pending &&
@@ -1643,12 +1646,14 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                         const bool heave = tracking && in.depth_ok && depth::updatedThisTick();
                         const auto& measured = filterRates ? rates : rawRates;
                         const control_trace::Controllers empty{};
-                        trace.capture(us, dshot, mixer::activeOutputMask(),
+                        // Share the payload, never the SD cadence, with the UART.
+                        pidSample.capture(us, dshot, mixer::activeOutputMask(),
                             tracking && gyro ? attitude::controlTrace() : empty,
                             heave ? depth::target() : NAN, heave ? depth::lastOutput() : NAN,
                             gyro ? measured.x : NAN, gyro ? measured.y : NAN, gyro ? measured.z : NAN,
                             in.imu_ok ? in.roll : NAN, in.imu_ok ? in.pitch : NAN,
                             in.imu_ok ? in.yaw : NAN, in.depth_ok ? in.depth : NAN);
+                        trace.publishDue(pidSample);
                     }
                 } else {
                     trace.stamp = trace.next = 0;
@@ -1660,6 +1665,10 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
 #endif
             }
         }
+#ifdef SROT_ICM_CONTROL
+        // Outside the existing demand lock. An unpublished command is a gap.
+        sd_log::queuePid(outputPublished ? &pidSample : nullptr, pidEnabled);
+#endif
 #if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
         if (sd_log::icmHealthy()) {
             static uint32_t lastTrackingMs = 0;

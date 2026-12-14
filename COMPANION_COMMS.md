@@ -1631,3 +1631,38 @@ Unavailable controller fields are NaN.
 A bypassed PID has no output, including the relay axis during rate tuning.
 ESC RPM is an asynchronous measurement with independent validity. Actual
 shaft response can differ from commanded output.
+
+### Full-rate PID file on SD
+
+On ICM control builds, the same `CTRL_TRACE=1` also starts a local
+`pidNNN.bin` when the flight logger is healthy. Its number matches the
+boot's `logNNN.bin`. The USB stream stays at 20 Hz with or without a card.
+Set `CTRL_TRACE=0` after recording to drain and flush the last partial batch.
+Re-enabling during the same boot appends to the same file.
+
+Check these best-effort `NAMED_VALUE_FLOAT` diagnostics about once a second.
+
+| Name | Meaning |
+| --- | --- |
+| `SD_OK` | 1 when the base flight log opened and its writes have succeeded so far. 0 includes a missing card, mount failure, unavailable filename or failed base write. |
+| `SD_PID` | 1 when recording is enabled and the PID file has opened successfully. A PID open or short write stops this logger for the boot and issues a warning. |
+| `SD_DROP` | Cumulative lost PID samples this boot due to a full queue or unpublished demand. Check file health separately for storage errors. |
+
+These values report logger state. There is no physical card-detect signal
+here, and buffered writes can delay detection of a removed or failing card.
+An older image such as `6b5b481` does not publish these names.
+
+Copy the file to the host and choose a new CSV filename.
+
+```sh
+python tools/decode_pid_log.py pid000.bin pid000.csv
+```
+
+The 512-byte header starts with `SROTPID1`, little-endian uint16 record
+size 128 and uint16 trace schema 2. Each record is little-endian
+`<QII28f` with ESP32 boot microseconds, attempt sequence, cumulative drops
+and the 28 fields above. In CSV, unavailable fields and inactive motors are
+blank. A final row with blank time carries a trailing loss count. A partial
+last record returns an error and preserves complete rows. Check time gaps
+as well as drops. A skipped scheduler tick has no sample attempt, and a
+200 Hz gyro reading can appear in multiple 500 Hz control snapshots.

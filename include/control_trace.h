@@ -18,6 +18,18 @@ struct Slot {
     float data[28]{};
     bool due(uint64_t us) const { return us >= next; }
     bool ready(uint64_t us) const { return stamp && us - stamp < PERIOD_US; }
+    // The source can update on every PID tick. Only advance the wire grid
+    // when a sample is actually due, even if the previous stamp was consumed.
+    bool publishDue(const Slot& sample) {
+        if (!due(sample.stamp)) return false;
+        const uint64_t deadline = nextDeadline(sample.stamp);
+        *this = sample;
+        next = deadline;
+        return true;
+    }
+    uint64_t nextDeadline(uint64_t us) const {
+        return (!next || us - next >= PERIOD_US ? us : next) + PERIOD_US;
+    }
     void capture(uint64_t us, const int16_t* demand, uint8_t mask, const Controllers& c,
                  float depthTarget, float depthOutput, float gx, float gy, float gz,
                  float roll, float pitch, float yaw, float depth) {
@@ -33,7 +45,7 @@ struct Slot {
         data[17] = roll; data[18] = pitch; data[19] = yaw; data[20] = depth;
         data[27] = depthOutput;
         stamp = us;
-        next = (!next || us - next >= PERIOD_US ? us : next) + PERIOD_US;
+        if (due(us)) next = nextDeadline(us);
     }
 };
 extern Slot slot;
