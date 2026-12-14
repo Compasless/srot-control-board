@@ -18,6 +18,17 @@ namespace {
 constexpr auto dataPin = gpio_num_t(PIN_I2C0_SDA);
 constexpr auto clockPin = gpio_num_t(PIN_I2C0_SCL);
 struct BusPins {
+    void takeOver() {
+        // Preload release before selecting open-drain GPIO.
+        sda(true);
+        scl(true);
+        esp_rom_gpio_connect_out_signal(dataPin, SIG_GPIO_OUT_IDX, false, false);
+        esp_rom_gpio_connect_out_signal(clockPin, SIG_GPIO_OUT_IDX, false, false);
+    }
+    bool restore() {
+        return i2c_set_pin(I2C_NUM_0, dataPin, clockPin, GPIO_PULLUP_ENABLE,
+                           GPIO_PULLUP_ENABLE, I2C_MODE_MASTER) == ESP_OK;
+    }
     void sda(bool release) { gpio_set_level(dataPin, release); }
     void scl(bool release) { gpio_set_level(clockPin, release); }
     void half() { esp_rom_delay_us(5); }
@@ -26,16 +37,7 @@ struct BusPins {
 
 void clearOwned(void* context) {
     BusPins pins;
-    // Wire already configured both pads as input/output open drain. Preload
-    // release before selecting GPIO. Restore the I2C matrix on every exit.
-    pins.sda(true);
-    pins.scl(true);
-    esp_rom_gpio_connect_out_signal(dataPin, SIG_GPIO_OUT_IDX, false, false);
-    esp_rom_gpio_connect_out_signal(clockPin, SIG_GPIO_OUT_IDX, false, false);
-    auto& result = *static_cast<ClearResult*>(context);
-    pulseBus(pins, result);
-    if (i2c_set_pin(I2C_NUM_0, dataPin, clockPin, GPIO_PULLUP_ENABLE,
-                    GPIO_PULLUP_ENABLE, I2C_MODE_MASTER) != ESP_OK) result.stop = false;
+    pulseBus(pins, *static_cast<ClearResult*>(context));
 }
 } // namespace
 
@@ -56,7 +58,7 @@ bool takeCheck(uint32_t& stamp) {
 bool tryClear(ClearResult& r) {
 #ifdef SROT_ICM42605
     if (!srot_try_clear_i2c0(clearOwned, &r)) return false;
-    nav_timing::baroClear();
+    if (r.clocks) nav_timing::baroClear();
 #else
     // SensorRead alone owns both BNO and pressure on non-ICM builds.
     clearOwned(&r);

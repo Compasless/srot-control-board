@@ -277,9 +277,9 @@ static Poll pollRecovery(uint32_t now) {
             snprintf(text, sizeof(text), "Bar30 #%u SDA/SCL %u%u>%u%u clk%u %s",
                      unsigned(s_attempt), bus.before>>1, bus.before&1,
                      bus.after>>1, bus.after&1, unsigned(bus.clocks),
-                     bus.stop ? "STOP" : "held");
-            reportRecovery(text, !bus.stop);
-            if (!bus.stop) {
+                     bus.idle() ? "idle" : bus.stop ? "STOP" : "held");
+            reportRecovery(text, !bus.ready());
+            if (!bus.ready()) {
                 s_next_reset_ms = now + RETRY_GAP_MS;
                 return Poll::FAILED;
             }

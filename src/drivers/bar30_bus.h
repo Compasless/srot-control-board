@@ -5,6 +5,8 @@ namespace bar30 {
 struct ClearResult {
     uint8_t before = 0, after = 0, clocks = 0; // bit 1 SDA, bit 0 SCL
     bool stop = false;
+    bool idle() const { return before == 3 && after == 3; }
+    bool ready() const { return idle() || stop; }
 };
 
 // Pins are open drain. A high write releases a line. Do not clock a held
@@ -12,7 +14,13 @@ struct ClearResult {
 // budget keeps even a shorted clock bounded (<= 215 us of explicit waits).
 template<class Pins>
 void pulseBus(Pins& io, ClearResult& r) {
-    r.before = io.lines();
+    // Under the port lock, sample the real pads BEFORE changing their routing.
+    // A NACK with both lines released needs only a device retry. Leave a
+    // held SCL alone too. Only SDA low with SCL high warrants clock recovery.
+    r = {};
+    r.before = r.after = io.lines();
+    if (r.before != 1) return;
+    io.takeOver();
     io.sda(true);
     io.scl(true);
     unsigned stretch = 20;
@@ -46,6 +54,7 @@ void pulseBus(Pins& io, ClearResult& r) {
     }
     r.after = io.lines();
     r.stop = ok && r.after == 3;
+    if (!io.restore()) r.stop = false;
 }
 
 // Single producer (command task), single consumer (SensorRead).

@@ -11,9 +11,12 @@
 #include "config.h"
 
 static bool stuck, clockHeld, owned;
-static unsigned clears, stops, pulses, notices, ready;
+static unsigned clears, stops, pulses, notices, ready, takeovers, restores, idle;
+static bool restoreFails;
 struct FakePins {
     bool data=true, clock=true;
+    void takeOver() { ++takeovers; }
+    bool restore() { ++restores; return !restoreFails; }
     unsigned halves=0;
     void half() { assert(++halves<=43); }
     uint8_t lines() { return 2*(data && !stuck) + (clock && !clockHeld); }
@@ -43,6 +46,7 @@ bool tryClear(ClearResult& r) {
 void reportRecovery(const char* text, bool) {
     assert(strlen(text)<50);
     if (strstr(text,"Bar30 #")) ++notices;
+    if (strstr(text,"SDA/SCL 11>11 clk0 idle")) ++idle;
     if (strstr(text,"Bar30 ready")) ++ready;
 }
 }
@@ -104,6 +108,22 @@ int main(int argc, char** argv) {
     bar30::begin();
     assert(host_delay_calls == 0 && g_fake.transactions == 0);
     assert(bar30::healthReason() == 3 && bar30::initStatus() == InitStatus::WAITING);
+    if (scenario == "idle_retry") {
+        // An absent MS5837 NACKs RESET with SDA/SCL both high. Reproduce
+        // repeated retries while the gyro and tilt reference share this port.
+        g_fake.reject_reset = true;
+        const auto absent = tick(6800);
+        assert(absent.samples == 0 && !bar30::healthy());
+        assert(g_fake.reset_commands >= 5 && notices >= 4);
+        assert(!stops && !pulses);
+        g_fake.reject_reset = false;
+        const auto back = tick(2500);
+        assert(back.samples && bar30::healthy() && ready == 1);
+        assert(!stops && !pulses && !host_delay_calls);
+        assert(idle == notices && !takeovers && !restores);
+        puts("idle_retry: RESET NACKs, zero extra SCL or STOP, hot reconnect PASS");
+        return 0;
+    }
     if (scenario == "stuck_boot") {
         // A held SDA needs nine clocks and a STOP before RESET can succeed.
         stuck = g_fake.reject_reset = true;
@@ -114,7 +134,8 @@ int main(int argc, char** argv) {
         bar30::requestRecovery();
         assert(!bar30::healthy() && !tick(4).samples);
         assert(tick(120).samples && ready==2);
-        assert(stops==2 && notices==2 && clears==2);
+        assert(stops==1 && notices==2 && clears==2 && idle==1);
+        assert(takeovers==1 && restores==1);
         stops = notices = clears = ready = 0;
         g_fake.prom[0] ^= 0x1000;
         host_millis += DEPTH_STALE_MS;
@@ -125,10 +146,15 @@ int main(int argc, char** argv) {
         assert(!tick(100).samples && clears==1 && bar30::initStatus()==InitStatus::PROM_INVALID);
         sensor();
         clockHeld=true;
-        assert(!tick(2100).samples && pulses==0 && stops==1 && clears==2);
+        assert(!tick(2100).samples && pulses==0 && stops==0 && clears==2 && takeovers==1);
         clockHeld=false;
         assert(tick(2200).samples && bar30::healthy());
-        assert(clears==3 && stops==2 && notices==3 && ready==1 && !host_delay_calls);
+        assert(clears==3 && stops==0 && notices==3 && ready==1 && !host_delay_calls);
+        // If routing cannot be restored, even released pads are not success.
+        stuck = restoreFails = true;
+        bar30::ClearResult bus;
+        assert(bar30::tryClear(bus) && !bus.ready() && bus.after==3);
+        assert(takeovers==2 && restores==2);
         puts("stuck_boot: nine clocks, STOP, stale pair, port busy, CRC, held clock and recovery PASS");
         return 0;
     }
@@ -209,7 +235,7 @@ int main(int argc, char** argv) {
         // The 1.5 s freshness deadline now preempts ten half-second
         // conversion retries. Require the PROM reloads themselves instead.
         assert(bad.failed >= 4 && bad.samples == 0 && !bar30::healthy());
-        assert(stops >= 2 && g_fake.reset_commands >= 3 && bar30::initStatus()==InitStatus::PROM_INVALID);
+        assert(idle >= 2 && stops == 0 && takeovers == 0 && g_fake.reset_commands >= 3 && bar30::initStatus()==InitStatus::PROM_INVALID);
         assert(bad.delays == 0 && bad.max_tx <= 3);
 
         g_fake.reject_conversion = false;

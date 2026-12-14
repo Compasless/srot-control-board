@@ -310,8 +310,11 @@ conversion on its next poll. A second refusal or any wire error uses the
 usual 500 ms backoff. If publishing a valid pair misses the sensor mutex,
 the next pass can publish it with the original stamp while it remains
 healthy and fresh. These paths do not change depth mode admission or faults.
-After a failed reset, PROM transfer or CRC check, SensorRead retries with
-nine open-drain SCL pulses and STOP, RESET, then a complete PROM reload.
+After a failed reset, PROM transfer or CRC check, SensorRead inspects the
+shared pads under the port lock before retrying RESET and reloading the PROM.
+SDA/SCL high means idle. A device NACK does not justify taking the pins from
+I2C0 or sending clocks to the BNO and ICM. Only SDA low with SCL high calls
+for nine open-drain SCL pulses and STOP. A held SCL defers the attempt.
 A missing plausible pair for 1500 ms discards both conversion halves and
 uses the same path. Timely but noisy pairs keep their jitter history.
 The ICM build takes the IDF I2C0 master mutex with zero wait and never
@@ -319,8 +322,9 @@ remaps an in-use port. A busy port defers the clear, with a 2 s backoff
 after 50 ms of contention or a held line. The clock train has at most
 215 us of explicit waits. No sensor-state lock is held during bus work.
 STATUSTEXT shows SDA/SCL before and after each attempt, observed rising
-clocks, STOP or held lines, then the first valid pressure. BAR_CLR includes
-these attempts. The depth gate stays closed until a new valid pair.
+clocks, idle, STOP or held lines, then the first valid pressure. BAR_CLR
+counts clocked recoveries and driver resets, excluding idle probes.
+The depth gate stays closed until a new valid pair.
 
 Scheduled SCALED_PRESSURE2 runs just after heartbeat. A rejected heartbeat,
 pressure or attitude write stays due for the next fresh snapshot. Small

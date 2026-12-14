@@ -1593,10 +1593,13 @@ Hengla accepts command 31021 with param1 = 30 and all other parameters zero.
 ACCEPTED acknowledges one queued check. SensorRead rechecks disarm within
 250 ms and reports cancellation if busy, armed or expired. A pending check
 or a repeat within 10 s returns TEMPORARILY_REJECTED. This uses the runtime
-clear, reset and PROM validation path without changing the calibration or
+bus check, conditional clear, reset and PROM validation path without changing the calibration or
 NVS. Wait for the Bar30 ready STATUSTEXT, BARO_HEALT=0, BARO_INIT=0 and
 fresh SCALED_PRESSURE2 before treating depth as available. Existing
 companions need no change. All pressure units and depth signs are unchanged.
+An idle retry logs \`SDA/SCL 11>11 clk0 idle\`. It skips GPIO remapping and
+does not increment BAR_CLR. The message describes bus state only. It does
+not certify pressure health.
 
 ## Opt-in control trace for Bondor PID recordings
 
