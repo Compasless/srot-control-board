@@ -246,6 +246,12 @@ void Task_LoRa_SD(void* pv) {
             if (!s_slot_open) ++s_tx_skips;
         }
 
+#ifdef SROT_ICM_CONTROL
+        // Service at most one contiguous 1 KiB batch after polling the radio.
+        // The 20 Hz maintenance gate below is too slow for 500 Hz samples.
+        if (!sd_log::servicePid(now))
+            mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "PID SD write failed, trace stopped");
+#endif
         const TickType_t tick = xTaskGetTickCount();
         if (tick - maintenance_last < period) { vTaskDelay(1); continue; }
         maintenance_last = tick;
@@ -395,6 +401,8 @@ void Task_LoRa_SD(void* pv) {
                 if (lk.ok()) rec.mode = (uint8_t)g_state.control.mode;
             }
             sd_log::logRecord(rec);
+            if (!sd_log::healthy())
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "SD flight log write failed");
 #if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
             if (sd_log::icmHealthy() && !sd_log::writeIcmBatch(rpm))
                 mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "ICM high-rate SD log stopped");

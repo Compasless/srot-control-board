@@ -29,6 +29,7 @@ cases = {
     'icm_driver': [],
     'nav_timing': [],
     'control_trace': [],
+    'pid_sd': [],
     'flight_schedule': [],
     'icm_worker': ['control/icm_control_sample.cpp'],
     'i2c_boot_recovery': [],
@@ -576,7 +577,10 @@ for name, modules in cases.items():
         build=subprocess.run(cmd,text=True,capture_output=True)
         if build.returncode:
             print(build.stderr); failed.append(name); continue
-        run=subprocess.run([str(binary)],text=True,capture_output=True)
+        run=subprocess.run([str(binary)],text=True,capture_output=True,cwd=d if name=='pid_sd' else None)
+        if name == 'pid_sd' and run.returncode == 0:
+            run=subprocess.run([sys.executable,str(HERE/'check_pid_csv.py'),str(root/'tools/decode_pid_log.py')],
+                               cwd=d,text=True,capture_output=True)
         print(run.stdout,end='')
         if run.returncode:
             print(name+': FAIL '+run.stderr); failed.append(name)

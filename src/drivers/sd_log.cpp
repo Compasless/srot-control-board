@@ -7,8 +7,11 @@
 #include <SD.h>
 #include "config.h"
 #include "comms/params.h"
-#ifdef SROT_ICM_VIBRATION_LOG
 #include <atomic>
+#ifdef SROT_ICM_CONTROL
+#include "drivers/pid_ring.h"
+#endif
+#ifdef SROT_ICM_VIBRATION_LOG
 #include <esp_timer.h>
 #include "control/mixer.h"
 #include "drivers/icm42605.h"
@@ -18,10 +21,67 @@
 namespace sd_log {
 
 static File s_file;
-static bool s_ok = false;
+static std::atomic<bool> s_ok{false};
+#ifdef SROT_ICM_CONTROL
+static pid_log::Ring<64> s_pid;
+static File s_pid_file;
+static char s_pid_path[16];
+static std::atomic<bool> s_pid_failed{false}, s_pid_open{false};
+
+bool pidAvailable() {
+    return healthy() && !s_pid_failed.load(std::memory_order_acquire);
+}
+
+bool pidRecording() {
+    return pidAvailable() && s_pid_open.load(std::memory_order_acquire) && g_params.ctrl_trace == 1;
+}
+
+uint32_t pidDrops() { return s_pid.drops(); }
+
+void queuePid(const control_trace::Slot* sample, bool enabled) {
+    if (enabled) s_pid.push(sample);
+    else s_pid.finish();
+}
+
+static bool pidError() {
+    s_pid_failed.store(true, std::memory_order_release);
+    s_pid_file.close();
+    return false;
+}
+
+bool servicePid(uint32_t now) {
+    static uint32_t lastFlush;
+    static bool dirty;
+    if (!pidAvailable()) return true;
+    const bool enabled = g_params.ctrl_trace == 1;
+    const auto write = [](const void* data, size_t size) {
+        return s_pid_file.write(static_cast<const uint8_t*>(data), size);
+    };
+    if (s_pid.pending()) {
+        if (!s_pid_open.load(std::memory_order_relaxed)) {
+            s_pid_file = SD.open(s_pid_path, FILE_WRITE);
+            if (!s_pid_file || !pid_log::header(write)) return pidError();
+            s_pid_file.flush();
+            lastFlush = now;
+            s_pid_open.store(true, std::memory_order_release);
+        }
+        if (!enabled || s_pid.pending() >= 8) {
+            if (!s_pid.writeBatch(write, !enabled)) return pidError();
+            dirty = true;
+        }
+    }
+    // Disabling the trace must also drain and flush the last partial batch.
+    if (dirty && (now - lastFlush >= 1000 || (!enabled && !s_pid.pending()))) {
+        s_pid_file.flush();
+        lastFlush = now;
+        dirty = false;
+    }
+    return true;
+}
+#endif
 static uint32_t s_since_flush = 0;
 
-// 12-byte header: magic "SROTLOG1" + record size.
+// 10-byte header: magic "SROTLOG1" + record size.
 static const char MAGIC[8] = { 'S', 'R', 'O', 'T', 'L', 'O', 'G', '1' };
 
 #ifdef SROT_ICM_VIBRATION_LOG
@@ -71,18 +131,29 @@ bool begin(SPIClass* spi) {
         snprintf(path, sizeof(path), "/log%03d.bin", i);
 #if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
         snprintf(icm_path, sizeof(icm_path), "/icm%03d.bin", i);
-        if (!SD.exists(path) && !SD.exists(icm_path)) break;
-        if (i == 999) return false;
-#else
-        if (!SD.exists(path)) break;
 #endif
+#ifdef SROT_ICM_CONTROL
+        snprintf(s_pid_path, sizeof(s_pid_path), "/pid%03d.bin", i);
+#endif
+        bool freeName = !SD.exists(path);
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
+        freeName = freeName && !SD.exists(icm_path);
+#endif
+#ifdef SROT_ICM_CONTROL
+        freeName = freeName && !SD.exists(s_pid_path);
+#endif
+        if (freeName) break;
+        if (i == 999) return false;
     }
     s_file = SD.open(path, FILE_WRITE);
     if (!s_file) { s_ok = false; return false; }
 
     uint16_t recsz = sizeof(Record);
-    s_file.write((const uint8_t*)MAGIC, sizeof(MAGIC));
-    s_file.write((const uint8_t*)&recsz, sizeof(recsz));
+    if (s_file.write((const uint8_t*)MAGIC, sizeof(MAGIC)) != sizeof(MAGIC) ||
+        s_file.write((const uint8_t*)&recsz, sizeof(recsz)) != sizeof(recsz)) {
+        s_file.close();
+        return false;
+    }
     s_file.flush();
 #if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
     s_icm_file = SD.open(icm_path, FILE_WRITE);
@@ -101,12 +172,22 @@ bool begin(SPIClass* spi) {
 
 void logRecord(const Record& r) {
     if (!s_ok) return;
-    s_file.write((const uint8_t*)&r, sizeof(Record));
+    if (s_file.write((const uint8_t*)&r, sizeof(Record)) != sizeof(Record)) {
+        s_ok = false;
+#if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
+        s_icm_ready.store(false, std::memory_order_release);
+#endif
+        s_file.close();
+        return;
+    }
     if (++s_since_flush >= 20) { s_file.flush(); s_since_flush = 0; }
 }
 
 void flush() {
     if (s_ok) s_file.flush();
+#ifdef SROT_ICM_CONTROL
+    if (s_pid_file) s_pid_file.flush();
+#endif
 #if defined(SROT_ICM_VIBRATION_LOG) && !defined(SROT_ICM_USB_LOG)
     if (icmHealthy()) s_icm_file.flush();
 #endif

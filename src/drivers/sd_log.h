@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-//  drivers/sd_log — binary flight logger on the SD card (VSPI, CS15)
+//  drivers/sd_log — binary flight logger on the SD card (VSPI, PIN_SDCS)
 //
 //  Packed fixed-width records appended at the logging rate. Shares VSPI with the
 //  LoRa radio (CS arbitration). A new numbered file is opened each boot.
@@ -10,6 +10,9 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <stddef.h>
+#ifdef SROT_ICM_CONTROL
+#include "control_trace.h"
+#endif
 
 namespace sd_log {
 
@@ -30,6 +33,14 @@ bool begin(SPIClass* spi);
 void logRecord(const Record& r);
 void flush();
 bool healthy();
+#ifdef SROT_ICM_CONTROL
+// Control task produces, LoRa/SD task consumes. No filesystem calls on Core 1.
+bool pidAvailable();
+void queuePid(const control_trace::Slot* sample, bool enabled);
+bool servicePid(uint32_t now);
+bool pidRecording();
+uint32_t pidDrops();
+#endif
 
 }  // namespace sd_log
 

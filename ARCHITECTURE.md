@@ -229,6 +229,23 @@ with zero commands. It also skips saving BNO085 calibration. CI builds
 a four-section notch bank, and `SROT_ICM_VIBRATION_LOG`. Bench checks of the installed mount need the
 measured angles.
 
+With `SROT_ICM_CONTROL` and `CTRL_TRACE=1`, Core 1 copies each published
+control snapshot to a 64-record single-producer/single-consumer ring after
+releasing the demand lock. There is no allocation, I/O or wait for space.
+Core 0 services at most one contiguous 1 KiB batch per LoRa/SD loop after
+radio polling, outside the 20 Hz maintenance gate. It flushes approximately
+once a second and after draining on disable. An empty ring holds 128 ms at
+500 Hz. Longer card stalls can lose samples. Check the
+[PID file and health counters](COMPANION_COMMS.md#full-rate-pid-file-on-sd).
+
+The computed PID payload at 500 Hz is 128 x 500 = 64,000 bytes/s, or
+3.84 MB/min plus one sector per file. The flight log adds 62 x 20 = 1,240
+bytes/s. At 200 gyro, 200 filter, 100 control and 20 RPM records/s, the
+40-byte ICM stream adds 20,800 bytes/s. The nominal total of 86,040 bytes/s
+uses 17.2% of raw 4 MHz SPI capacity. At that clock, a 1 KiB transfer
+takes at least 2.048 ms every 16 ms on average for PID alone. Filesystem
+overhead, card latency and shared LoRa traffic require on-board measurement.
+
 With `SROT_ICM_VIBRATION_LOG`, the SD task writes a matching `icmNNN.bin`
 beside `logNNN.bin`. The records contain every queued ICM data-ready
 timestamp, raw chip axes, and the accepted sample index. The same file
