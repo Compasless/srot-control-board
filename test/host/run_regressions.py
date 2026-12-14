@@ -37,6 +37,7 @@ cases = {
     'imu_freshness': [],
     'baro_zero': [],
     'autotune': ['control/attitude_control.cpp','control/depth_control.cpp'],
+    'autotune_icm': ['control/attitude_control.cpp','control/depth_control.cpp'],
     'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'rpm_freshness': [],
@@ -380,7 +381,8 @@ for name, modules in cases.items():
             source=(root/'src/comms/params.cpp').read_text()
             start=source.index('    { "DEPTH_P",')
             end=source.index('\n',source.index('    { "DEPTH_D",',start))
-            (Path(d)/'depth_params.inc').write_text(source[start:end])
+            axes = source.index('    { "ATUNE_AXES",')
+            (Path(d)/'depth_params.inc').write_text(source[start:end] + '\n' + source[axes:source.index('\n',axes)])
             start=source.index('static uint16_t s_invalid_stored_count')
             (Path(d)/'params_stored.inc').write_text(source[start:source.index('void init()',start)])
             start=source.index('void resetAllToDefaults(')
@@ -526,13 +528,15 @@ for name, modules in cases.items():
              str(HERE/'fixtures'/f'{name}.cpp')]
         if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated', 'depth_rate_aid',
                     'arming_icm_control', 'arming_icm_mongla', 'arming_icm_isolated', 'persistence_icm',
-                    'authority_icm'):
+                    'authority_icm', 'autotune_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name in ('icm_output_isolated', 'arming_icm_isolated'):
             cmd.insert(1, '-DSROT_ICM_OUTPUT_ISOLATED')
         if name == 'arming_icm_mongla':
             cmd.insert(1, '-DSROT_ICM_MONGLA_MOUNT')
+        if name == 'autotune_icm':
+            cmd[-1] = str(HERE/'fixtures'/'autotune.cpp')
         if name == 'icm_control':
             cmd.insert(1, '-DSROT_ICM_VIBRATION_LOG')
         if name == 'arming_rmt':

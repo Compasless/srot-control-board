@@ -15,7 +15,7 @@
 
 namespace autotune {
 
-// Begin tuning from the first phase. Call on the rising edge of the request.
+// Snapshot ATUNE_AXES and begin the first selected phase. Call on the rising edge of the request.
 // depth_ok = a working depth sensor. Without one the depth phase is SKIPPED: its relay
 // is open-loop on the depth signal, so a constant 0 reading makes it hold a fixed heave
 // for the whole phase timeout while the depth-runaway guard is also blind.
@@ -25,10 +25,10 @@ void start(bool depth_ok);
 // the depth phase); returns true while tuning, false when all phases are done.
 bool update(float roll, float pitch, float yaw,
             float gx, float gy, float gz, float depth,
-            float dt, uint32_t now,
+            bool depthFresh, float dt, uint32_t now,
             float& out_roll, float& out_pitch, float& out_yaw, float& out_thr);
 
-// 0..1 across all phases.
+// 0..1 across selected phases, including dependent skips.
 float progress();
 
 // Live limit-cycle measurement, published as AT_N / AT_AMP / AT_TU / AT_OKPCT so a run can be

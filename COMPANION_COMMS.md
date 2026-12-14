@@ -69,14 +69,24 @@ m.wait_heartbeat()                      # vehicle is sysid 1
 
 ### AUTOTUNE results
 
-AUTOTUNE captures its original gain fields before excitation. Disarm, mode exit,
-safety abort or a failed required measurement restores those gains. A failed
-measurement reports `Disarmed: autotune measurement failed`. A successful run
-accepts gains only after every required phase passes and then requests persistence.
-With no depth sensor, the six attitude phases remain required and depth is skipped.
-The relay output and measurement share the same hysteresis state. Parameter units
-and wire values are preserved. The paired Mongla client can use the existing
-STATUSTEXT health path to distinguish the failure from successful completion.
+The persistent REAL32 parameter `ATUNE_AXES` accepts integer masks 1-15.
+Add roll 1, pitch 2, yaw 4 and depth 8. The default 15 selects all four.
+The mask is latched at entry. An attitude axis includes rate and angle.
+Parameter units and command IDs are unchanged. Refresh the parameter list
+by name after upgrading. Existing stored gains are preserved.
+
+Read STATUSTEXT for per-phase results. A failed rate skips its angle.
+Independent phases can continue. Excessive measured amplitude ends the
+run. Missing depth at entry excludes the depth phase, and depth-only
+without pressure ends immediately. Disarm, mode exit, safety abort or
+loss of previously valid depth before completion restores the gain snapshot.
+
+`Autotune accepted N/M phases` counts eligible phases, including dependent
+skips in M. Partial completion reports `Disarmed: partial autotune, check gains`.
+No accepted phases means no save. Otherwise check for the separate Core-0
+persistence result and read gains back after disarm. Progress 1.0 alone
+does not indicate success.
+
 
 ### Sensor calibration admission and results
 

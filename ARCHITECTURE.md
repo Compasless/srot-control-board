@@ -533,11 +533,14 @@ air. Vertical/horizontal planes are decoupled by the mixer, so tune them indepen
 heading) · `PILOT_EXPO`/`PILOT_SPEED` (fine centre resolution + delicate translation).
 
 ### D. Relay auto-tune (Åström–Hägglund), `ATUNE=1` or `MAV_CMD_USER_5`
-In open water, armed in STABILIZE, set `ATUNE=1`. It relay-excites each loop in turn — RATE
-roll→pitch→yaw (`ATC_RAT_*`), ANGLE roll→pitch→yaw (`ATC_ANG_*`), then DEPTH (`DEPTH_*`) —
-measures the limit-cycle (`Ku = 4A/(π·a)`, period `Tu`) and sets conservative
-Ziegler–Nichols gains (`Kp=0.33·Ku`, `Ki=Kp/(0.5·Tu)`, `Kd=Kp·Tu/3`). ~1 min total; saves to
-NVS and resets `ATUNE`. Abort by disarming / `ATUNE=0`. A phase with no motion is skipped.
+The tuner snapshots `ATUNE_AXES` at entry (roll 1, pitch 2, yaw 4,
+depth 8, default 15). It runs selected rate phases before angle phases
+and depth. A rejected rate skips its dependent angle. Accepted phases
+survive a measurement failure. A safety abort or operator cancellation
+restores the original gains. Disarm cancels an active tune. Setting
+`ATUNE=0` only clears a pending trigger while disarmed. See
+[the relay algorithm](ALGORITHMS.md)
+and [results](COMPANION_COMMS.md#autotune-results).
 
 ### E. Stunt / pattern
 `STUNT_SPIN_CNT`, `STUNT_RATE` (default 1 × 90°/s), `HEADROOM_DEPTH` (0.5 m). During a stunt

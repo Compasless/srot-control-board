@@ -112,6 +112,7 @@ struct Params {
     float pilot_yaw_rate;   // PILOT_YAW_RATE (deg/s yaw at full stick — low = precise)
     float pilot_expo;       // PILOT_EXPO (0..1 stick expo for fine centre resolution)
     float arming_check;     // ARMING_CHECK (0 = skip pre-arm checks, 1 = enforce)
+    float atune_axes;       // ATUNE_AXES bitmask: roll 1, pitch 2, yaw 4, depth 8
     float atune;            // ATUNE (set 1 to start relay auto-tune; auto-resets)
     // ESPNOW_EN — tri-state, because "0 = off" plus "PM2_SRC defaults to ESP-NOW" shipped a
     // board that could never report its thruster pack:

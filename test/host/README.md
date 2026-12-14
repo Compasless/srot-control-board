@@ -19,7 +19,7 @@ and may not compile against an older API.
 |---|---|
 | attitude_frame | Actual BNO attitude decoder compared with an independent matrix basis transform across combined and large angles. Invalid quaternions retain the last attitude, and scaled/sign-reversed quaternions give the same orientation. |
 | baro_zero | Actual sensor-task auto-zero block. Armed and contended snapshots defer, the committed zero rebases the existing sample without a second conversion, and the unsaved zero occurs once per boot. |
-| autotune | Actual relay state machine and controllers. Hysteretic excitation, restored gains after partial-run abort or failed measurement, unrelated parameter preservation and successful full/attitude-only acceptance. |
+| autotune, autotune_icm | Actual relay state machine and controllers. Hysteresis, depth D ceiling, axis selection, dependent skips, partial acceptance, terminal zero output and rollback after cancellation or depth loss. |
 | motor_tune / motor_tune_mongla7 | Actual tuning state machine and flight output line, including direct duty, break-away confirmation without a rising stimulus, successful-result averages, per-cycle Pico integral units, frame output count and abort. |
 | rpm_freshness | Actual UART poll and RPM publication blocks. Fresh eRPM flags survive a burst of telemetry, held values retain their sample stamp, and corrupt frames provide no sample. |
 | velocity_receiver | Actual MAVLink camera receiver and publication blocks. Busy locks retain accepted samples, publication retries between reports, bursts coalesce to the latest sample and delayed publication preserves capture-time expiry. |

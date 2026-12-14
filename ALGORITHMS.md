@@ -641,12 +641,27 @@ Kd = Kp · (Tu/3)
 ```
 Excitation follows the same Schmitt-trigger state used to count measurement
 crossings, so small zero-crossing noise retains the previous relay direction.
-Results are clamped per loop family and applied live so later phases can use the
-tuned inner loops. The original gain fields are captured at the start. An abort
-or failed measurement restores them and requests no save. Unrelated parameters
-retain their current values. Every required phase must succeed before the gains
-are accepted and a Core-0 save is requested. Without a depth sensor, all six
-attitude phases must succeed and the depth gains retain their starting values.
+The tuner snapshots `ATUNE_AXES` at entry. Sum roll 1, pitch 2, yaw 4 and
+depth 8. The default 15 selects all axes. An attitude axis includes its rate
+and angle phases. Depth hold runs during selected attitude phases whenever
+depth is available, even when its gains are excluded. A missing depth sensor
+at entry excludes depth. A depth-only request then ends without excitation.
+
+The tuner applies accepted gains live so the angle phase can use the tuned
+rate loop. Depth D has a ceiling of 1.0 to admit the reset gain. A smaller
+estimate is allowed. A bad measurement leaves the affected gains unchanged.
+A failed rate skips its dependent angle. Other axes continue unless the
+measured excursion exceeded its limit, which ends the run. On completion,
+including partial completion, Core 0 receives one save request if any phase
+passed. Zero passes produce no save. Operator cancellation, a safety abort or
+loss of previously available depth during tuning restores the original gains.
+Normal completion and failure both end with the outputs disabled.
+
+On Mongla the roll pair shares vertical authority with depth and pitch.
+The relay calculation uses requested amplitude and does not compensate
+for thrust saturation. The other axes receive rate damping during excitation.
+The depth phase does not restore an absolute attitude. Check delivered
+authority, cross-axis drift and depth hold in simulation before water tests.
 
 ---
 

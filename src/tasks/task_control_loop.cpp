@@ -1422,9 +1422,10 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             if (at_active) {
                 bool running = autotune::update(in.roll, in.pitch, in.yaw,
                                                 in.gx, in.gy, in.gz, in.depth,
-                                                dt, millis(),
+                                                in.depth_ok, dt, millis(),
                                                 roll, pitch, yaw, thr);
                 fwd = 0; lat = 0;   // thr driven by the depth-tune phase
+                if (!running) armed = false; // stop this tick even on a control-lock miss
                 StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 26);
                 if (lk.ok()) {
                     g_state.control.stunt_progress = autotune::progress();  // reuse for ATUNE %
