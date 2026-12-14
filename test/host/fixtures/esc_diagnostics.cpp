@@ -95,6 +95,18 @@ static void checkRates() {
     host_millis += TL_ESC_STALE_MS;
     sendEscReplyRate(s, 500);
     assert(rates.size() == 67);
+    // Trace mode starts with valid EDT, even in a short TX window.
+    host_millis = s.esc_stats_stamp_ms = 6000;
+    rates.clear();
+    s.edt.temperature_valid = 0xff;
+    s.edt.voltage_valid = s.edt.status_valid = 0;
+    for (int i=0; i<7; ++i) {
+        sendEscReplyRate(s, 500, true);
+        assert(rates.size()==size_t(i+1));
+        assert(std::string(rates.back().name)=="ESC_TEMP"+std::to_string(i+1));
+    }
+    sendEscReplyRate(s, 500, true);
+    assert(rates.size()==7);
     puts("ESC diagnostic rates: 32 MAVLink fields, timing, stale data, TX reserve and legacy Pico PASS");
 }
 

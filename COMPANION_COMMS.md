@@ -1592,7 +1592,8 @@ companions need no change. All pressure units and depth signs are unchanged.
 ICM control builds advertise `CTRL_CAP=2`. The persistent parameter
 `CTRL_TRACE` defaults to 0 (off). Set it to 1 to stream on the direct
 link independently of any recorder. Turn it off after capture to resume
-the navigation timing and ESC reply counter diagnostics. Temperature,
+the navigation timing, raw ICM detail, stack, heap and ESC reply counter
+diagnostics. The ICM health reports remain active. Temperature,
 voltage and status reporting continue. The RPM evidence array is independent.
 
 `DEBUG_FLOAT_ARRAY` name `CTRL_TRACE`, array ID 21315, carries one coherent
