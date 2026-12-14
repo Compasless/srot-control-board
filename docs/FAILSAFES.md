@@ -118,9 +118,19 @@ UART E-stop | TL_FLAG_ESTOP set | Stop motor drive | Disarm and resolve ESP32 ou
 Pico watchdog | 250 ms without feed | Restart Pico | Resolve stalled task, confirm recovery disarmed | On | On | `pico/main.cpp:428`
 Startup neutral | Startup, >=50 ms output gap or disarm edge, beacon interrupts readiness | Hold neutral until 400 ms qualified | Wait for ready | On | On | `pico/main.cpp:499-503`
 Passthrough | Disarmed service session entered | DShot unavailable, identity not ready | Exit service and confirm normal link | On | On | `pico/main.cpp:375-404`
-ESC reply absent | No reply or age >=500 ms | Clear presence, affects next arm | Restore replies | On | On | `pico/main.cpp:647`
+ESC reply absent | No reply or age >=500 ms | Clear presence, affects next arm | [Reset each ESC and check fresh telemetry](#silent-esc-after-power-on) | On | On | `pico/main.cpp:647`
 RPM feedback stale | No valid eRPM or age >=50 ms | Mark invalid, never infer a stopped shaft | Restore fresh eRPM | On | On | `pico/main.cpp:100`, `pico/main.cpp:266`
 ESC stall | Armed and present, command margin >=60, fresh filtered speed <100 RPM for >1 s | Fault and warning, blocks subsequent arm | Disarm and resolve stall | On | On | `pico/main.cpp:684-692`, `tasks/task_dshot_rmt.cpp:276`
+
+### Silent ESC after power-on
+
+An ESC that stays silent after power-on or passthrough may still be in its bootloader. M1 recovered after a supply power cycle and a passthrough session that reset every ESC. The observations do not establish which action restored M1.
+
+1. Keep the board disarmed with propellers removed and the kill switch attended. Run one passthrough session. Select each fitted ESC in turn and issue `DeviceReset` on that channel before sending `InterfaceExit`. Leave settings and flash unchanged.
+2. Wait for the Pico link to return. Read **new** telemetry and check both `ESC_PRES` and `RPM_VALID` against the active mask. For frame 4, expect both masks to be `0x7f` (M1 through M7, M8 absent). A valid zero RPM is normal at rest. An adapter ACK alone cannot confirm recovery.
+3. If any active channel still lacks fresh replies, keep the board disarmed and follow the [flasher recovery procedure](https://github.com/Compasless/srot-esc-flasher/blob/c8a695601ef5eadc89d065ce16d6b5399d5bb824/README.md#after-passthrough).
+
+[Flasher PR #17](https://github.com/Compasless/srot-esc-flasher/pull/17) adds a restart request for each configured ESC on a valid `InterfaceExit`. The installed `bfe145d` predates that change. A disconnected host, incomplete exit frame or bad CRC can prevent the restart requests from being sent.
 
 ## Automatic mode entries, exits and overrides
 
