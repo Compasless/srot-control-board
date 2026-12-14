@@ -435,7 +435,10 @@ The ESP32 reports the rates over USB MAVLink and the companion router, outside
 the control path. They never refresh the Pico link or qualify an ESC for arming.
 The additional protocol 3 flag `TL_FLAG_EDT` requests extended telemetry.
 After one second of disarmed stop with replies, the bidirectional Pico driver
-sends six volatile command 13 frames per active channel with the telemetry bit.
+sends ten consecutive volatile command 13 frames per active channel with the
+telemetry bit. Bluejay v0.21.0 [starts a new command at zero](https://github.com/bird-sanctuary/bluejay/blob/v0.21.0/src/Modules/Isrs.asm#L219-L229)
+and [requires six repeats](https://github.com/bird-sanctuary/bluejay/blob/v0.21.0/src/Modules/DShot.asm#L98-L103).
+Seven identical frames are the minimum to reach the threshold.
 Arming, an e-stop or a beacon interrupts a partial burst. An absent ESC or
 loss of the request resets qualification. Passthrough owns the pins exclusively.
 No settings-save command is sent. Optional observations expire with the reply

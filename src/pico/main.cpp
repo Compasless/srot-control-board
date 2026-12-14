@@ -145,14 +145,15 @@ struct Shared {
 static Shared s_sh = {};
 static tl_edt_t s_edt_window{};
 
-// One consecutive six-frame burst per connected, stopped ESC. Wait for
-// replies so a late ESC power-up does not miss the entire burst.
+// Bluejay v0.21.0 starts a new command at count zero (Isrs.asm:219-229)
+// and requires six repeats (DShot.asm:98-103). Use ten consecutive frames
+// per answering ESC so the command clears that threshold before stop resumes.
 struct EdtEnable {
     uint32_t since_ms = 0;
     uint8_t sent = 0;
     bool next(uint32_t now, bool present, bool allowed) {
         if (!present) { *this = {}; return false; }
-        if (sent == 6) return false;
+        if (sent == 10) return false;
         if (!allowed) { *this = {}; return false; }
         if (!since_ms) since_ms = now;
         if (now - since_ms < 1000) return false;

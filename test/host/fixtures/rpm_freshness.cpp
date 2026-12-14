@@ -84,9 +84,13 @@ enum class BidirDshotTelemetryType { VOLTAGE, TEMPERATURE, STATUS, ERPM };
 static void checkEdtOutput() {
     using namespace pico_sender;
     struct Esc {
-        int commands=0;
-        void sendRaw11Bit(int v) { assert(v==13); ++commands; }
-        void sendThrottle(int v) { assert(v==0); }
+        int commands=0, consecutive=0, longest=0;
+        void sendRaw11Bit(int v) {
+            assert(v==13); // Never save settings or send another command.
+            ++commands;
+            if (++consecutive > longest) longest = consecutive;
+        }
+        void sendThrottle(int v) { assert(v==0); consecutive=0; }
     };
     constexpr uint32_t PRESENT_TIMEOUT_MS=500, BEACON_CMD=2;
     auto rawToThrottle=[](int v) { return v; };
@@ -112,7 +116,11 @@ static void checkEdtOutput() {
 #include "edt_send.inc"
             }
         }
-        for (int i=0; i<8; ++i) assert(drivers[i].commands==(!scenario && i<7 ? 6 : 0));
+        for (int i=0; i<8; ++i) {
+            const int expected = !scenario && i<7 ? 10 : 0;
+            assert(drivers[i].commands==expected);
+            assert(drivers[i].longest==expected);
+        }
         assert(s_edt_window.temperature_valid==((link_ok && flags) ? 0x7f : 0));
         assert(!s_edt_window.voltage_valid && !s_edt_window.status_valid);
         (void)s_prev_dir; (void)rpm; (void)status;
@@ -121,6 +129,7 @@ static void checkEdtOutput() {
 
 static void checkEscReplies() {
     checkEdtOutput();
+    puts("EDT: ten consecutive command 13 frames per active ESC, none on M8 or inhibited paths PASS");
     using namespace pico_sender;
     EdtEnable enable;
     for (unsigned i=1; i<1500; ++i) assert(!enable.next(i, false, true));
@@ -129,9 +138,9 @@ static void checkEscReplies() {
     assert(enable.next(2500, true, true));
     assert(!enable.next(2501, true, false)); // interruption aborts the partial burst
     assert(!enable.next(2502, true, true));
-    for (int i=0; i<6; ++i) assert(enable.next(3502+i/2, true, true));
-    assert(!enable.next(3505, true, true));
-    assert(!enable.next(3506, true, false));
+    for (int i=0; i<10; ++i) assert(enable.next(3502+i/2, true, true));
+    assert(!enable.next(3507, true, true));
+    assert(!enable.next(3508, true, false));
     assert(!enable.next(6500, true, true));
     assert(!enable.next(6600, false, true));
     assert(!enable.next(6700, true, true));
