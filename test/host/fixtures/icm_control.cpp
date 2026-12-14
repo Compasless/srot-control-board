@@ -372,6 +372,11 @@ int main() {
     for (unsigned i=0; i<200; ++i, time+=5000)
         still.advance(time,bias,force,time,{},ArmState::Disarmed,true);
     const auto goodGeneration = still.generation();
+    // A turn pauses the tilt check for under a second: holdover starts at 500 ms, which
+    // refuses arming, but the operator notice waits until 1.5 s, before tilt expires at 3 s.
+    const uint32_t lastTilt = time-5000;
+    assert(!still.referenceFresh(lastTilt+500000) && !still.referenceOverdue(lastTilt+500000));
+    assert(!still.referenceOverdue(lastTilt+1400000) && still.referenceOverdue(lastTilt+1500000));
     auto thrust = still;
     auto shock = still;
     auto expired = still;

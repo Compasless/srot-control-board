@@ -119,13 +119,14 @@ void Task_IcmRead(void*) {
         const bool fullyReady = estimateFresh && referenceFresh;
         if (previousFullyReady && !fullyReady) ++controlLosses;
         previousFullyReady = fullyReady;
-        const bool holdover = estimateFresh && !referenceFresh;
-        if (holdover && !reportedHoldover) {
+        const bool holdover = estimateFresh && !referenceFresh; // refuses arming at once
+        const bool notify = holdover && (reportedHoldover || estimate.referenceOverdue(estimateNow));
+        if (notify && !reportedHoldover) {
             mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "BNO tilt stale - ICM attitude holdover");
         } else if (reportedHoldover && fullyReady) {
             mav_stream::queueStatusText(MAV_SEVERITY_INFO, "BNO tilt reference restored");
         }
-        reportedHoldover = holdover;
+        reportedHoldover = notify;
 
         controlSample.stamp_us = estimateFresh ? estimate.stamp() : 0;
         controlSample.stamp_ms = estimateFresh ? millis()-(estimateNow-estimate.stamp())/1000 : 0;
