@@ -428,11 +428,16 @@ status. Deploy paired Hengla/Pico images. Installed recovery remains unverified.
 For ESC diagnostics, the ESP32 sets the optional protocol 3 flag
 `TL_FLAG_ESC_STATS` when an output mask is configured. In bidirectional mode
 the Pico takes one-second differences of the four reply counters for each pin.
-Inactive outputs have their pad output enable overridden off in both DShot
-backends. The Pico applies a weak pull-down and skips inactive bidirectional
+The Pico starts with all DShot pins as SIO inputs. The first CRC-valid
+command mask determines which drivers can own pins. Both backends leave
+inactive pins as inputs with output enable forced off, a high output latch
+and a weak pull-down. This avoids driving GP13 low at boot on a seven-output
+frame. Disarmed mask changes rebuild the drivers. The Pico skips inactive bidirectional
 transfers entirely. A mask change clears the affected speed history, drops
 the partial diagnostic window and discards a queued reply on reactivation.
-The USB debug printer has an independent baseline. Core 1 sends the completed
+The USB debug printer has an independent baseline. With M8 inactive and
+the Pico disarmed, GP13boot and GP13 show hex CTRL/STATUS/PAD at setup and
+at print time. Core 1 sends the completed
 window after regular telemetry over UART2. Older firmware on either processor
 continues using the same command and telemetry layouts without these diagnostics.
 The ESP32 reports the rates over USB MAVLink and the companion router, outside
