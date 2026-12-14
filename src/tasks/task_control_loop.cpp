@@ -563,7 +563,6 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
         if (filterRates) rates = notch.update(rawRates, gyroStamp, hz);
 #endif
         if (!continuousRates) attitude::resetRateMeasurement();
-        depth::beginControlTick();
         attitude::setMeasurement(in.attitude, gyroStamp, filterRates ? &rates : nullptr,
                                  earlier, earlierCount);
 #ifdef SROT_ICM_VIBRATION_LOG
@@ -660,6 +659,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                       millis()-in.depth_stamp_ms < DEPTH_STALE_MS && isfinite(in.depth);
         depth::setPressureSampleStamp(in.depth_ok ? in.depth_stamp_ms : 0);
 #ifdef SROT_ICM_CONTROL
+        depth::beginControlTick();
         const bool depthAidFresh = in.depth_ok && in.imu_ok && !imu.holdover;
         depth::setVerticalAcceleration(depthAidFresh ? imu.stamp_us : 0,
                                       depthAidFresh ? imu.attitude.rotate(imu.linear).z : 0.0f);
