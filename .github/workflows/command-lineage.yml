@@ -77,6 +77,9 @@ jobs:
           fi
           sha256sum ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.elf" ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.bin" ".pio/build/$FIRMWARE_ENVIRONMENT/$extra_image" > "$RUNNER_TEMP/command-evidence/image-sha256.txt"
           PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/pio-venv/bin/python" tools/build_manifest.py --profile "$FIRMWARE_ENVIRONMENT" --evidence "$RUNNER_TEMP/command-evidence" --core-dir "$PLATFORMIO_CORE_DIR"
+      - name: Replay shared-port NACKs in the generated IDF completion handler
+        if: matrix.environment == 'esp32-icm-mongla'
+        run: python3 test/host/test_i2c_recovery.py ".pio/build/$FIRMWARE_ENVIRONMENT/bounded-i2c-source/i2c.c"
       - name: Verify offline ICM vibration and rate analysis
         if: matrix.environment == 'esp32-icm-control-check'
         run: |
