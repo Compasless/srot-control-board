@@ -30,6 +30,11 @@ static float s_down_accel = 0;
 // Last error/output of the REAL controller, for telemetry. Lets the water test confirm the
 // armed loop matches what preview() showed on the bench.
 static float s_last_err = 0, s_last_out = 0;
+#ifdef SROT_ICM_CONTROL
+static bool s_updated;
+void beginControlTick() { s_updated = false; }
+bool updatedThisTick() { return s_updated; }
+#endif
 // When update() last actually executed. Without this, s_last_err/s_last_out are a FROZEN
 // REGISTER whenever the controller is not running -- disarmed, or armed in a mode that does
 // not use the depth loop -- while still being published at full rate. A consumer cannot tell
@@ -166,6 +171,9 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
     const float out = s_pid.update(-s_target, -meas_depth, dt, damping);
     s_last_err  = (-s_target) - (-meas_depth);   // == meas_depth - s_target
     s_last_out  = out;
+#ifdef SROT_ICM_CONTROL
+    s_updated = true;
+#endif
     s_last_run_ms = now_ms;
     return out;
 }

@@ -7,6 +7,9 @@
 #include "control/flight_iram.h"
 #include "tasks.h"
 #include "config.h"
+#ifdef SROT_ICM_CONTROL
+#include "control_trace.h"
+#endif
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
 #include "flight_schedule.h"
@@ -656,6 +659,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                       millis()-in.depth_stamp_ms < DEPTH_STALE_MS && isfinite(in.depth);
         depth::setPressureSampleStamp(in.depth_ok ? in.depth_stamp_ms : 0);
 #ifdef SROT_ICM_CONTROL
+        depth::beginControlTick();
         const bool depthAidFresh = in.depth_ok && in.imu_ok && !imu.holdover;
         depth::setVerticalAcceleration(depthAidFresh ? imu.stamp_us : 0,
                                       depthAidFresh ? imu.attitude.rotate(imu.linear).z : 0.0f);
@@ -1627,6 +1631,27 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 g_state.thrusters.output_valid = in.direction_snapshot_valid;
 #ifdef SROT_ICM_CONTROL
                 outputPublished = g_state.thrusters.output_valid;
+                auto& trace = control_trace::slot;
+                if (g_params.ctrl_trace == 1 && outputPublished) {
+                    const uint64_t us = esp_timer_get_time();
+                    if (trace.due(us)) {
+                        const bool gyro = in.imu_ok &&
+                            micros() - in.control_gyro_stamp_us < ICM_GYRO_FRESHNESS_US;
+                        const bool tracking = armed && !kill_inhibit && !in.pico_recovery_pending &&
+                            !test_active && !mt_active;
+                        const bool heave = tracking && in.depth_ok && depth::updatedThisTick();
+                        const auto& measured = filterRates ? rates : rawRates;
+                        const control_trace::Controllers empty{};
+                        trace.capture(us, dshot, mixer::activeOutputMask(),
+                            tracking && gyro ? attitude::controlTrace() : empty,
+                            heave ? depth::target() : NAN, heave ? depth::lastOutput() : NAN,
+                            gyro ? measured.x : NAN, gyro ? measured.y : NAN, gyro ? measured.z : NAN,
+                            in.imu_ok ? in.roll : NAN, in.imu_ok ? in.pitch : NAN,
+                            in.imu_ok ? in.yaw : NAN, in.depth_ok ? in.depth : NAN);
+                    }
+                } else {
+                    trace.stamp = trace.next = 0;
+                }
                 previousRateControl = armed && in.imu_ok && !test_active && !at_active && !mt_active &&
                     !kill_inhibit && !in.pico_recovery_pending && in.direction_snapshot_valid &&
                     usesSharedFlightRates(in.mode) &&

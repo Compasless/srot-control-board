@@ -18,6 +18,9 @@
 #include "drivers/bar30.h"           // jitterP2P() — why depth withdrew
 #include "comms/ui_log.h"
 #include "config.h"
+#ifdef SROT_ICM_CONTROL
+#include "control_trace.h"
+#endif
 #include "move_token.h"
 #include "state_types.h"
 #include <esp_ota_ops.h>
@@ -32,6 +35,10 @@ extern volatile uint32_t g_stack_hw[6];
 
 #ifndef MAV_CMD_SROT_MOVE
 #define MAV_CMD_SROT_MOVE 31000   // custom high-level move (see COMPANION_COMMS.md)
+#endif
+
+#ifdef SROT_ICM_CONTROL
+control_trace::Slot control_trace::slot;
 #endif
 
 namespace mav_stream {
@@ -1392,6 +1399,10 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
         end = now;
         field = 0;
     }
+#ifdef SROT_ICM_CONTROL
+    // Keep timing windows rotating but leave the wire for PID samples.
+    if (g_params.ctrl_trace == 1) { closed = nullptr; return; }
+#endif
     constexpr int bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
     if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||
         MAVLINK_SERIAL.availableForWrite() < 512 + bytes) return;
@@ -1410,7 +1421,7 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
 // At most one low-priority field per 100 Hz pass, after the control and
 // navigation streams. Leave half the TX ring free for the next burst. Every
 // field in one observation has the same ESP32 receipt time, even across ticks.
-static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
+static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms, bool edtOnly = false) {
     static uint32_t window_stamp = 0;
     static uint8_t field = 0;
     const uint32_t stamp = s.esc_stats_stamp_ms;
@@ -1422,6 +1433,7 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
         window_stamp = stamp;
         field = 0;
     }
+    if (edtOnly && field < 4 * TL_NUM_THRUSTERS) field = 4 * TL_NUM_THRUSTERS;
     constexpr int tx_reserve = 512;
     constexpr int frame_bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
     if (field >= 7 * TL_NUM_THRUSTERS || MAVLINK_SERIAL.availableForWrite() < tx_reserve + frame_bytes) return;
@@ -1453,8 +1465,35 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
     ++field;
 }
 
+#ifdef SROT_ICM_CONTROL
+static void sendControlTrace() {
+    // MAVLink 2 truncates the unused zero tail. Leave at least 256 bytes
+    // for higher priority traffic even if the full array is serialized.
+    if (g_params.ctrl_trace != 1 || MAVLINK_SERIAL.availableForWrite() < 256 + MAVLINK_MAX_PACKET_LEN) return;
+    float data[58]{};
+    uint64_t stamp;
+    {
+        StateLock lk(g_state.mtx_thrusters, 0);
+        auto& slot = control_trace::slot;
+        if (!lk.ok() || !slot.ready(esp_timer_get_time())) return;
+        stamp = slot.stamp;
+        memcpy(data, slot.data, sizeof(slot.data));
+        slot.stamp = 0; // consume exactly once
+    }
+    mavlink_message_t m;
+    mavlink_msg_debug_float_array_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
+        stamp, "CTRL_TRACE", control_trace::ID, data);
+    mav::tx(m);
+}
+#endif
+
 void update(uint32_t now) {
     configBanner(now);
+#ifdef SROT_ICM_CONTROL
+    const bool tracing = g_params.ctrl_trace == 1;
+#else
+    constexpr bool tracing = false;
+#endif
     static uint32_t t_hb = 0, t_sys = 0, t_att = 0, t_imu = 0,
                     t_prs = 0, t_hud = 0, t_bat = 0, t_pwr = 0, t_nvf = 0, t_diag = 0, t_esc = 0, t_rpm_evidence = 0;
     // Live intervals. HEARTBEAT is deliberately NOT allowed to be disabled: a GCS that turned
@@ -1545,7 +1584,7 @@ void update(uint32_t now) {
 #else
         constexpr bool detail = true;
 #endif
-        if (detail) {
+        if (detail && !tracing) {
             diagnostic("ICM_EDGE", (float)s.icm_gpio_edges);
             diagnostic("ICM_SKIP", (float)s.icm_late_starts);
             diagnostic("ICM_DEFER", (float)s.icm_admission_deferrals);
@@ -1570,7 +1609,7 @@ void update(uint32_t now) {
         diagnostic("PD_PIT", s.rate_feedback_scale.y);
         diagnostic("PD_YAW", s.rate_feedback_scale.z);
 #endif
-        if (detail && s.icm_fresh) {
+        if (detail && !tracing && s.icm_fresh) {
             diagnostic("ICM_GX", s.icm_gyro.x);
             diagnostic("ICM_GY", s.icm_gyro.y);
             diagnostic("ICM_GZ", s.icm_gyro.z);
@@ -1614,6 +1653,9 @@ void update(uint32_t now) {
         // FRAME_REVERSE. In AUTO the board ramps its own demand, which the companion
         // otherwise never sees, so models that learn hull speed from demand went silent
         // for exactly the verbs a mission uses most.
+#ifdef SROT_ICM_CONTROL
+        diagnostic("CTRL_CAP", 2.0f);
+#endif
         diagnostic("DEM_FWD", controlDemandFwd());
         diagnostic("DEM_LAT", controlDemandLat());
         diagnostic("CURR", s.curr);
@@ -1790,7 +1832,7 @@ void update(uint32_t now) {
     }
     // Diagnostics: task stack high-water (words free, min ever) + free heap.
     // A stack value trending toward 0 identifies a task about to overflow/reboot.
-    if (now - t_diag >= 2000) {
+    if (!tracing && now - t_diag >= 2000) {
         t_diag = now;
         g_stack_hw[0] = uxTaskGetStackHighWaterMark(nullptr);   // this = MAVLink task
         sendNamed(now, "STK_MAV",  (float)g_stack_hw[0]);
@@ -1805,10 +1847,18 @@ void update(uint32_t now) {
         sendNamed(now, "HEAP_MIN", (float)ESP.getMinFreeHeap());
     }
 #ifdef SROT_ICM42605
+#ifdef SROT_ICM_CONTROL
+    // Under load the diagnostic batch can consume every spare TX slot.
+    // Give fresh EDT a turn before draining the batch during PID capture.
+    if (tracing) {
+        sendControlTrace(); // after heartbeat, ACK, pressure, RPM and fault reporting
+        sendEscReplyRate(s, iv_nvf, true);
+    }
+#endif
     if (iv_nvf) batch.drain(now, [] { return MAVLINK_SERIAL.availableForWrite(); }, sendNamed);
     else batch.begin(now);
 #endif
-    sendEscReplyRate(s, iv_nvf);
+    if (!tracing) sendEscReplyRate(s, iv_nvf);
 #ifdef SROT_ICM42605
     sendNavTiming(now, iv_nvf);
 #endif

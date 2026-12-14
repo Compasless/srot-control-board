@@ -221,6 +221,17 @@ static void verifyShapedModelFeedforward() {
     assert(attitude::trackingTarget(shaped) && shaped.z > 0 && shaped.z < .01f);
     assert(fabsf(roll-.4f*shaped.z) < 1e-6f && fabsf(pitch+.3f*shaped.z) < 1e-6f);
     assert(fabsf(yaw-.25f*shaped.z*shaped.z) < 1e-6f);
+    const auto& trace = attitude::controlTrace();
+    assert(isnan(trace.angle[0]) && trace.rates[2] == shaped.z);
+    assert(trace.output[0] == roll && trace.output[1] == pitch && trace.output[2] == yaw);
+    attitude::setMeasurement({}, 10000);
+    assert(isnan(trace.output[0]) && isnan(trace.rates[2]));
+    attitude::holdYaw(.3f);
+    attitude::stabilize(.2f,-.2f,0,0,0,0,0,0,0,.002f,roll,pitch,yaw);
+    assert(trace.angle[0]>0 && trace.angle[1]<0 && fabsf(trace.angle[2]-.3f)<1e-5f);
+    attitude::setMeasurement({}, 12000);
+    attitude::stabilize(0,0,1,0,0,0,0,0,0,.002f,roll,pitch,yaw);
+    assert(isnan(trace.angle[2]) && isfinite(trace.rates[2]));
     g_params = Params{};
     attitude::reset();
 }

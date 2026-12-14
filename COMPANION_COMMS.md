@@ -1586,3 +1586,37 @@ clear, reset and PROM validation path without changing the calibration or
 NVS. Wait for the Bar30 ready STATUSTEXT, BARO_HEALT=0, BARO_INIT=0 and
 fresh SCALED_PRESSURE2 before treating depth as available. Existing
 companions need no change. All pressure units and depth signs are unchanged.
+
+## Opt-in control trace for Bondor PID recordings
+
+ICM control builds advertise `CTRL_CAP=2`. The persistent parameter
+`CTRL_TRACE` defaults to 0 (off). Set it to 1 to stream on the direct
+link independently of any recorder. Turn it off after capture to resume
+the navigation timing, raw ICM detail, stack, heap and ESC reply counter
+diagnostics. The ICM health reports remain active. Temperature,
+voltage and status reporting continue. The RPM evidence array is independent.
+
+`DEBUG_FLOAT_ARRAY` name `CTRL_TRACE`, array ID 21315, carries one coherent
+control snapshot timestamped in ESP32 boot microseconds. Sampling is at
+20 Hz, on a 50 ms grid. MAVLink 2 trims the zero tail to at most 144 bytes
+per frame unsigned. The nominal budget is 2880 bytes/s. Heartbeat, ACK,
+pressure, RPM and fault reports go first. A busy link or parameter list
+download can cause gaps. Use board timestamps to measure delivery.
+Unavailable controller fields are NaN.
+
+| Float slots | Meaning |
+| --- | --- |
+| 0-7 | M1-8 post-mixer DShot commands at publication, before downstream inhibition. Inactive slots are zero. |
+| 8-10 | Body-rate inputs to each PID before target filtering, rad/s, X/Y/Z |
+| 11 | Depth target in m positive down when the depth loop ran |
+| 12-13 | Active output bitmask, schema version 2 |
+| 14-16 | Controller gyro rates after active filtering, rad/s, X/Y/Z |
+| 17-19 | Measured roll, pitch, yaw in radians |
+| 20 | Measured depth in m positive down |
+| 21-23 | Roll, pitch and yaw attitude targets in radians. Yaw is absent during rate steering, braking or unobservable heading. |
+| 24-26 | Normalized roll, pitch and yaw PID return values, including feedforward and limiting, before trim and allocation |
+| 27 | Depth PID return value including damping, positive for ascent |
+
+A bypassed PID has no output, including the relay axis during rate tuning.
+ESC RPM is an asynchronous measurement with independent validity. Actual
+shaft response can differ from commanded output.

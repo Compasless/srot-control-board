@@ -28,6 +28,7 @@ cases = {
     'icm_output_isolated': [],
     'icm_driver': [],
     'nav_timing': [],
+    'control_trace': [],
     'flight_schedule': [],
     'icm_worker': ['control/icm_control_sample.cpp'],
     'i2c_boot_recovery': [],
