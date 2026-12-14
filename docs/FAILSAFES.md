@@ -124,13 +124,17 @@ ESC stall | Armed and present, command margin >=60, fresh filtered speed <100 RP
 
 ### Silent ESC after power-on
 
-An ESC that stays silent after power-on or passthrough may still be in its bootloader. M1 recovered after a supply power cycle and a passthrough session that reset every ESC. The observations do not establish which action restored M1.
+An ESC silent after passthrough is in its bootloader. A session that connects to an ESC and ends without restarting it leaves the bootloader in its command loop, which has no timeout and which DShot cannot end (Bluejay 0.21.0 `BLHeliBootLoad.inc`). The ESC stays silent until it is restarted or its power is cycled. Measured on 2026-12-14: M7 stayed silent for over two minutes after one such session, and revived when the Pico booted firmware that restarts every ESC.
 
-1. Keep the board disarmed with propellers removed and the kill switch attended. Run one passthrough session. Select each fitted ESC in turn and issue `DeviceReset` on that channel before sending `InterfaceExit`. Leave settings and flash unchanged.
-2. Wait for the Pico link to return. Read **new** telemetry and check both `ESC_PRES` and `RPM_VALID` against the active mask. For frame 4, expect both masks to be `0x7f` (M1 through M7, M8 absent). A valid zero RPM is normal at rest. An adapter ACK alone cannot confirm recovery.
-3. If any active channel still lacks fresh replies, keep the board disarmed and follow the [flasher recovery procedure](https://github.com/Compasless/srot-esc-flasher/blob/c8a695601ef5eadc89d065ce16d6b5399d5bb824/README.md#after-passthrough).
+The Pico now sends every ESC a restart at boot, before its first DShot frame, and the flasher sends one to each on a valid `InterfaceExit`. So rebooting the Pico recovers a stranded ESC, and no passthrough session needs to remember to.
 
-[Flasher PR #17](https://github.com/Compasless/srot-esc-flasher/pull/17) adds a restart request for each configured ESC on a valid `InterfaceExit`. The installed `bfe145d` predates that change. A disconnected host, incomplete exit frame or bad CRC can prevent the restart requests from being sent.
+If a channel still has no telemetry:
+
+1. Keep the board disarmed with propellers removed and the kill switch attended. Power-cycle or reset the Pico. Wait for the link to return.
+2. Read **new** telemetry and check both `ESC_PRES` and `RPM_VALID` against the active mask. For frame 4, expect both masks to be `0x7f` (M1 through M7, M8 absent). A valid zero RPM is normal at rest.
+3. If the channel is still silent, the cause is not a stranded bootloader that the Pico can reach. Power-cycle the thruster supply, then check that channel's signal wire, ESC and motor.
+
+One earlier dropout of M1 is not explained by this: it was still silent in a reading taken after a reported supply power cycle, and recovered after a passthrough session that reset every ESC.
 
 ## Automatic mode entries, exits and overrides
 
