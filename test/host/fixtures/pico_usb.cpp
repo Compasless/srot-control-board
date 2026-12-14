@@ -1,6 +1,47 @@
 #include "Arduino.h"
 #include "thruster_link_proto.h"
 
+#include <atomic>
+static constexpr int pio0=0, pio1=1, GPIO_OVERRIDE_NORMAL=0;
+static constexpr uint8_t NUM_ESC=7, ESC_PIN[]={6,7,8,9,10,11,12};
+static constexpr uint8_t DSHOT_PIN[]={6,7,8,9,10,11,12,13};
+static constexpr uint32_t LINK_TIMEOUT_MS=150;
+static uint32_t s_last_cmd_ms, disabled, released;
+static int s_mtx;
+static struct { uint8_t flags, active_mask; } s_sh;
+static void mutex_enter_blocking(int*) {}
+static void mutex_exit(int*) {}
+static void pio_set_sm_mask_enabled(int p, int mask, bool on) {
+    assert(mask==15 && !on); disabled |= 1u<<p;
+}
+static void gpio_init(uint8_t pin) { assert(disabled==3); released |= 1u<<pin; }
+static void gpio_set_outover(int,int) {}
+static void gpio_set_inover(int,int) {}
+static void gpio_set_oeover(int,int) {}
+static void gpio_pull_down(int) {}
+static bool renewal = false;
+static struct { void wdt_reset(){if (renewal) s_last_cmd_ms = millis();} } rp2040;
+#include "pico_service.inc"
+static void checkAdmission() {
+    host_millis = 1000;
+    s_sh.active_mask = 0x7f;
+    assert(!claimEscPins());
+    s_last_cmd_ms = 1000;
+    s_sh.flags = TL_FLAG_ARMED | TL_FLAG_ESTOP;
+    assert(!claimEscPins());
+    s_sh.flags = TL_FLAG_BEEP;
+    assert(!claimEscPins());
+    s_sh.flags = 0;
+    s_sh.active_mask = 0xff;
+    assert(!claimEscPins() && !servicing && !disabled);
+    s_sh.active_mask = 0x7f;
+    assert(!claimEscPins() && servicing && released==0x3fc0); // stale during handoff
+    servicing = false;
+    renewal = true;
+    s_last_cmd_ms = millis();
+    assert(claimEscPins() && servicing && released==0x3fc0);
+}
+
 struct UsbBoundary {
     int room = 0;
     size_t short_write = 1024;
@@ -33,6 +74,7 @@ static void tick(uint32_t now) {
 }
 
 int main() {
+    checkAdmission();
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i)
         s_tc_erpm[i] = s_tc_edt[i] = s_tc_crc[i] = s_tc_none[i] = 65535;
     tick(500);
@@ -42,6 +84,11 @@ int main() {
     for (int i = 0; i < 2000; ++i) tick(501 + i);
     assert(pico_usb.calls == 0 && pico_usb.bytes.empty());
 
+    usbQuiet = true;
+    pico_usb.room = 64;
+    tick(2500);
+    assert(!pico_usb.calls);
+    usbQuiet = false;
     pico_usb.short_write = 3;
     for (int i = 0; i < 400 && pico_usb.bytes.find('\n') == std::string::npos; ++i) {
         pico_usb.room = 7;

@@ -385,6 +385,8 @@ for name, modules in cases.items():
             (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
         if name == 'pico_usb':
             source=(root/'src/pico/main.cpp').read_text()
+            start=source.index('static std::atomic<bool> servicing')
+            (Path(d)/'pico_service.inc').write_text(source[start:source.index('static void serviceUsb()',start)])
             start=source.index('    static uint32_t dbg_ms = 0;')
             (Path(d)/'pico_usb.inc').write_text(source[start:source.index('    rp2040.wdt_reset();',start)])
         if name == 'velocity_receiver':

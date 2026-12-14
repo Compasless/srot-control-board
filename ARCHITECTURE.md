@@ -514,3 +514,17 @@ RPM feedback serve those tasks directly.
 
 See [Hengla vs ArduSub](docs/VS_ARDUSUB.md) for the design rationale and current
 implementation boundaries, including the horizontal position-hold integration work.
+
+### Pico 2 USB ESC maintenance
+
+The Pico uses the commit pinned in platformio.ini from Compasless/srot-esc-flasher.
+A valid MSP_SET_PASSTHROUGH on USB requires the seven-output mask and fresh
+disarmed ESP32 commands without a beacon request. The transition stops both
+PIO blocks and takes precedence over all DShot output. The UART core withdraws
+telemetry and emits an unavailable identity. The existing pre-arm gates report
+`Pico firmware update needed` or `thruster link down`, even with ARMING_CHECK=0.
+Entry waits 550 ms for old telemetry to expire before acknowledging. A lost
+admission, InterfaceExit or hardware reset restarts the Pico. Commands queued
+during maintenance cannot resume. Only GP6 through GP12 are routed to 4-way.
+M8 stays idle. Use props-off bench conditions and disconnect ESC supply before
+changing any connections. A CDC disconnect alone does not restore DShot.
