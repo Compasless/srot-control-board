@@ -184,9 +184,12 @@ The current Torpedo 7 hull's measured rotation is built into
 per direction and had a worst residual of 2.82 degrees. The angles apply to
 this mounting. Repeat the fit and the motion checks after moving the sensor.
 The propulsion commissioning profile requires active frame 4 at arming,
-keeps USB at 115200 baud, and records ICM rate and ESC evidence to SD when
+uses 1,000,000 baud USB, and records ICM rate and ESC evidence to SD when
 available. It sends open-loop DShot demand. The first runs under load provide
 the motor-harmonic evidence for selecting RPM notch sources.
+Both Torpedo 7 profiles use DIO flash at 80 MHz and compile with -O2.
+Install the matching bootloader at 0x1000 when upgrading the flash clock
+and the application at 0x10000. Preserve the partition table and NVS.
 Both profiles subtract the measured chip-axis acceleration offset before
 rotating specific force into the hull frame. This corrects ICM tilt checks,
 fused distance, and the inertial contribution to depth damping.

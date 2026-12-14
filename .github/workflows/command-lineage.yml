@@ -126,6 +126,7 @@ jobs:
             ${{ runner.temp }}/command-evidence/
             .pio/build/${{ matrix.environment }}/firmware.elf
             .pio/build/${{ matrix.environment }}/firmware.bin
+            .pio/build/${{ matrix.environment }}/bootloader.bin
             .pio/build/${{ matrix.environment }}/firmware.map
             .pio/build/${{ matrix.environment }}/firmware.uf2
           include-hidden-files: true

@@ -1381,6 +1381,12 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
     if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||
         MAVLINK_SERIAL.availableForWrite() < 512 + bytes) return;
     char name[11];
+#if defined(SROT_ICM_TORPEDO7_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
+    // Only publish the detailed lock profile once per six windows. Never
+    // delay task rates, publication gaps or fields following the lock table.
+    if (field == nav_timing::Window::baseFields + 6 && (end / 5000u) % 6u != 0)
+        field = nav_timing::Window::sectionStart;
+#endif
     const float value = closed->field(field++, name);
     sendNamed(end, name, value);
 }
@@ -1499,20 +1505,29 @@ void update(uint32_t now) {
         diagnostic("ICM_MISS", (float)s.icm_missed);
         diagnostic("ICM_N", (float)s.icm_received);
         diagnostic("ICM_IO", (float)s.icm_io_errors);
-        diagnostic("ICM_EDGE", (float)s.icm_gpio_edges);
-        diagnostic("ICM_SKIP", (float)s.icm_late_starts);
-        diagnostic("ICM_DEFER", (float)s.icm_admission_deferrals);
-        diagnostic("ICM_OVR", (float)s.icm_superseded_reads);
-        diagnostic("ICM_REINIT", (float)s.icm_restarts);
-        diagnostic("ICM_ST_RDY", (float)s.icm_stalled_ready);
-        diagnostic("ICM_ST_0", (float)s.icm_stalled_idle);
-        diagnostic("ICM_ST_IO", (float)s.icm_stalled_io);
-        diagnostic("ICM_AGE", s.icm_max_age_us/1000.f);
-        diagnostic("ICM_GAP", s.icm_max_gap_us/1000.f);
-        diagnostic("ICM_LATE", (float)s.icm_late_gaps);
-        diagnostic("ICM_BNO", s.icm_bno_max_us/1000.f);
-        diagnostic("ICM_BARO", s.icm_baro_max_us/1000.f);
-        diagnostic("ICM_TASK", s.icm_task_max_us/1000.f);
+#if defined(SROT_ICM_TORPEDO7_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
+        static uint32_t lastDetail = 0;
+        const bool detail = !lastDetail || now - lastDetail >= 2000u;
+        if (detail) lastDetail = now;
+#else
+        constexpr bool detail = true;
+#endif
+        if (detail) {
+            diagnostic("ICM_EDGE", (float)s.icm_gpio_edges);
+            diagnostic("ICM_SKIP", (float)s.icm_late_starts);
+            diagnostic("ICM_DEFER", (float)s.icm_admission_deferrals);
+            diagnostic("ICM_OVR", (float)s.icm_superseded_reads);
+            diagnostic("ICM_REINIT", (float)s.icm_restarts);
+            diagnostic("ICM_ST_RDY", (float)s.icm_stalled_ready);
+            diagnostic("ICM_ST_0", (float)s.icm_stalled_idle);
+            diagnostic("ICM_ST_IO", (float)s.icm_stalled_io);
+            diagnostic("ICM_AGE", s.icm_max_age_us/1000.f);
+            diagnostic("ICM_GAP", s.icm_max_gap_us/1000.f);
+            diagnostic("ICM_LATE", (float)s.icm_late_gaps);
+            diagnostic("ICM_BNO", s.icm_bno_max_us/1000.f);
+            diagnostic("ICM_BARO", s.icm_baro_max_us/1000.f);
+            diagnostic("ICM_TASK", s.icm_task_max_us/1000.f);
+        }
 #ifdef SROT_ICM_CONTROL
         sendNamed(now, "ICM_CTRL", s.imu_ok ? 1 : 0);
         sendNamed(now, "ICM_REF", s.icm_reference_ok ? 1 : 0);
@@ -1522,7 +1537,7 @@ void update(uint32_t now) {
         diagnostic("PD_PIT", s.rate_feedback_scale.y);
         diagnostic("PD_YAW", s.rate_feedback_scale.z);
 #endif
-        if (s.icm_fresh) {
+        if (detail && s.icm_fresh) {
             diagnostic("ICM_GX", s.icm_gyro.x);
             diagnostic("ICM_GY", s.icm_gyro.y);
             diagnostic("ICM_GZ", s.icm_gyro.z);
