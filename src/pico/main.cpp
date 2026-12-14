@@ -318,11 +318,15 @@ static void selectDshotPad(uint8_t pin, bool active, bool bidir) {
         // function change clears overrides, so lock OE off again afterwards.
         gpio_init(pin);
         gpio_set_oeover(pin, GPIO_OVERRIDE_LOW);
+        // RP2350-E9 on A2: an enabled input can source more current than
+        // the pull-down sinks. gpio_init above re-enables the input buffer.
+        gpio_set_input_enabled(pin, false);
         gpio_put(pin, true);  // high latch like the isolated probe, never driven
         gpio_pull_down(pin);
     } else {
         // Reconnect a parked pad when its existing driver becomes active again.
         pio_gpio_init(pin < DSHOT_PIN[4] ? pio0 : pio1, pin);
+        gpio_set_input_enabled(pin, true);
         gpio_set_pulls(pin, bidir, false);
         gpio_set_oeover(pin, GPIO_OVERRIDE_NORMAL);
     }
@@ -387,6 +391,8 @@ static bool claimEscPins() {
     pio_set_sm_mask_enabled(pio1, 0x0f, false);
     for (uint8_t pin : DSHOT_PIN) {
         gpio_init(pin);
+        // Only GP6..12 are service channels. Keep unused GP13 clear of E9.
+        if (pin == DSHOT_PIN[7]) gpio_set_input_enabled(pin, false);
         gpio_set_outover(pin, GPIO_OVERRIDE_NORMAL);
         gpio_set_inover(pin, GPIO_OVERRIDE_NORMAL);
         gpio_set_oeover(pin, GPIO_OVERRIDE_NORMAL);

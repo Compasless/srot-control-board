@@ -14,7 +14,12 @@ static void mutex_exit(int*) {}
 static void pio_set_sm_mask_enabled(int p, int mask, bool on) {
     assert(mask==15 && !on); disabled |= 1u<<p;
 }
-static void gpio_init(uint8_t pin) { assert(disabled==3); released |= 1u<<pin; }
+static uint32_t inputs;
+static void gpio_init(uint8_t pin) { assert(disabled==3); released |= 1u<<pin; inputs |= 1u<<pin; }
+static void gpio_set_input_enabled(int pin,bool enabled) {
+    if (enabled) inputs |= 1u<<pin;
+    else inputs &= ~(1u<<pin);
+}
 static void gpio_set_outover(int,int) {}
 static void gpio_set_inover(int,int) {}
 static void gpio_set_oeover(int,int) {}
@@ -36,6 +41,7 @@ static void checkAdmission() {
     assert(!claimEscPins() && !servicing && !disabled);
     s_sh.active_mask = 0x7f;
     assert(!claimEscPins() && servicing && released==0x3fc0); // stale during handoff
+    assert(inputs==0x1fc0 && "GP13 input must stay disabled during handoff");
     servicing = false;
     renewal = true;
     s_last_cmd_ms = millis();
