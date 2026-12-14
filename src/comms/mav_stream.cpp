@@ -83,9 +83,12 @@ struct Snap {
     uint8_t esc_fault = 0;              // bit i = thruster i faulted
     uint8_t esc_starting = 0;
     float   esc_warning = NAN;         // fresh TL_ST_WARNING mask, NaN when unknown
+    uint16_t rpm_magnitude[NUM_THRUSTERS] = {};
+    uint8_t rpm_valid = 0;
     float   rpm_direction = NAN, rpm_reversing = NAN;
     uint8_t esc_present = 0;            // bit i = thruster i sending telemetry (connected)
     tl_esc_stats_t esc_stats{};
+    tl_edt_t edt{};
     uint32_t esc_stats_stamp_ms = 0;
     bool    thr_link_ok = false;        // Pico link alive
     // AUTO movement (SROT_MOVE progress/telemetry)
@@ -220,8 +223,14 @@ static void snapshot(Snap& s) {
                 millis() - thr.pico_tlm_stamp_ms < PICO_LINK_TIMEOUT_MS) {
                 uint8_t warnings = 0;
                 uint8_t tracked = 0, known = 0, reversing = 0;
+                const uint32_t receipt_now = millis();
                 for (int i = 0; i < NUM_THRUSTERS; ++i)
                 {
+                    if ((thr.esc_present & (1u << i)) && thr.rpm_magnitude_ms[i] &&
+                        receipt_now - thr.rpm_magnitude_ms[i] < 50) {
+                        s.rpm_magnitude[i] = thr.rpm_magnitude[i];
+                        s.rpm_valid |= 1u << i;
+                    }
                     if (thr.esc_status[i] & TL_ST_WARNING) warnings |= 1u << i;
                     if (thr.esc_status[i] & TL_ST_DIR_TRACKED) tracked |= 1u << i;
                     if ((thr.esc_status[i] & TL_ST_DIR_KNOWN) && thr.rpm_stamp_ms[i] &&
@@ -231,6 +240,7 @@ static void snapshot(Snap& s) {
                 s.esc_warning = warnings;
                 if (thr.esc_stats_stamp_ms) {
                     s.esc_stats = thr.esc_stats;
+                    s.edt = thr.edt;
                     s.esc_stats_stamp_ms = thr.esc_stats_stamp_ms;
                 }
                 const uint8_t active = mixer::activeOutputMask();
@@ -366,7 +376,7 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
     uint8_t  temp[4] = {0};
     uint16_t volt_cv[4] = {0}, curr_ca[4] = {0}, totc[4] = {0}, erpm[4] = {0}, cnt[4] = {0};
     for (int i = 0; i < 4; ++i) {
-        erpm[i] = (uint16_t)abs((int)s.rpm[i]);
+        erpm[i] = s.rpm_magnitude[i];
         cnt[i]  = (uint16_t)((s.esc_present >> i) & 1);
     }
     mavlink_message_t e1;
@@ -375,7 +385,7 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
     mav::tx(e1);
 
     for (int i = 0; i < 4; ++i) {
-        erpm[i] = (4 + i < NUM_THRUSTERS) ? (uint16_t)abs((int)s.rpm[4 + i]) : 0;
+        erpm[i] = (4 + i < NUM_THRUSTERS) ? s.rpm_magnitude[4 + i] : 0;
         cnt[i]  = (4 + i < NUM_THRUSTERS)
                   ? (uint16_t)((s.esc_present >> (4 + i)) & 1) : 0;
     }
@@ -383,6 +393,11 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
     mavlink_msg_esc_telemetry_5_to_8_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &e2,
         temp, volt_cv, curr_ca, totc, erpm, cnt);
     mav::tx(e2);
+    // Same burst, after both unsigned banks. count[] retains presence semantics.
+    mavlink_message_t valid;
+    mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &valid, t,
+        "RPM_VALID", (float)(s.rpm_valid & active & s.esc_present));
+    mav::tx(valid);
 }
 
 // --- individual senders ------------------------------------------------------
@@ -1381,6 +1396,12 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
     if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||
         MAVLINK_SERIAL.availableForWrite() < 512 + bytes) return;
     char name[11];
+#if defined(SROT_ICM_TORPEDO7_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
+    // Only publish the detailed lock profile once per six windows. Never
+    // delay task rates, publication gaps or fields following the lock table.
+    if (field == nav_timing::Window::baseFields + 6 && (end / 5000u) % 6u != 0)
+        field = nav_timing::Window::sectionStart;
+#endif
     const float value = closed->field(field++, name);
     sendNamed(end, name, value);
 }
@@ -1403,7 +1424,25 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
     }
     constexpr int tx_reserve = 512;
     constexpr int frame_bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
-    if (field >= 4 * TL_NUM_THRUSTERS || MAVLINK_SERIAL.availableForWrite() < tx_reserve + frame_bytes) return;
+    if (field >= 7 * TL_NUM_THRUSTERS || MAVLINK_SERIAL.availableForWrite() < tx_reserve + frame_bytes) return;
+    if (field >= 4 * TL_NUM_THRUSTERS) {
+        if (s.edt.schema != TL_EDT_SCHEMA || s.edt.uptime_ms != s.esc_stats.uptime_ms) return;
+        // Skip unsupported fields. Zero temperature/status is meaningful.
+        const uint8_t masks[] = {s.edt.voltage_valid, s.edt.temperature_valid, s.edt.status_valid};
+        static const char* const names[] = {"ESC_V", "ESC_TEMP", "ESC_STAT"};
+        while (field < 7 * TL_NUM_THRUSTERS) {
+            const uint8_t index = field++ - 4 * TL_NUM_THRUSTERS;
+            const uint8_t pin = index / 3, kind = index % 3;
+            if (!(masks[kind] & s.esc_present & (1u << pin))) continue;
+            const float values[] = {0.25f * s.edt.voltage_qv[pin], float(s.edt.temperature_c[pin]),
+                                    float(s.edt.status[pin])};
+            char name[11];
+            snprintf(name, sizeof(name), "%s%u", names[kind], unsigned(pin + 1));
+            sendNamed(stamp, name, values[kind]);
+            return;
+        }
+        return;
+    }
     const uint8_t pin = field / 4;
     const auto& counts = s.esc_stats.counts[pin];
     const uint16_t values[] = {counts.erpm, counts.edt, counts.crc_error, counts.none};
@@ -1499,20 +1538,29 @@ void update(uint32_t now) {
         diagnostic("ICM_MISS", (float)s.icm_missed);
         diagnostic("ICM_N", (float)s.icm_received);
         diagnostic("ICM_IO", (float)s.icm_io_errors);
-        diagnostic("ICM_EDGE", (float)s.icm_gpio_edges);
-        diagnostic("ICM_SKIP", (float)s.icm_late_starts);
-        diagnostic("ICM_DEFER", (float)s.icm_admission_deferrals);
-        diagnostic("ICM_OVR", (float)s.icm_superseded_reads);
-        diagnostic("ICM_REINIT", (float)s.icm_restarts);
-        diagnostic("ICM_ST_RDY", (float)s.icm_stalled_ready);
-        diagnostic("ICM_ST_0", (float)s.icm_stalled_idle);
-        diagnostic("ICM_ST_IO", (float)s.icm_stalled_io);
-        diagnostic("ICM_AGE", s.icm_max_age_us/1000.f);
-        diagnostic("ICM_GAP", s.icm_max_gap_us/1000.f);
-        diagnostic("ICM_LATE", (float)s.icm_late_gaps);
-        diagnostic("ICM_BNO", s.icm_bno_max_us/1000.f);
-        diagnostic("ICM_BARO", s.icm_baro_max_us/1000.f);
-        diagnostic("ICM_TASK", s.icm_task_max_us/1000.f);
+#if defined(SROT_ICM_TORPEDO7_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
+        static uint32_t lastDetail = 0;
+        const bool detail = !lastDetail || now - lastDetail >= 2000u;
+        if (detail) lastDetail = now;
+#else
+        constexpr bool detail = true;
+#endif
+        if (detail) {
+            diagnostic("ICM_EDGE", (float)s.icm_gpio_edges);
+            diagnostic("ICM_SKIP", (float)s.icm_late_starts);
+            diagnostic("ICM_DEFER", (float)s.icm_admission_deferrals);
+            diagnostic("ICM_OVR", (float)s.icm_superseded_reads);
+            diagnostic("ICM_REINIT", (float)s.icm_restarts);
+            diagnostic("ICM_ST_RDY", (float)s.icm_stalled_ready);
+            diagnostic("ICM_ST_0", (float)s.icm_stalled_idle);
+            diagnostic("ICM_ST_IO", (float)s.icm_stalled_io);
+            diagnostic("ICM_AGE", s.icm_max_age_us/1000.f);
+            diagnostic("ICM_GAP", s.icm_max_gap_us/1000.f);
+            diagnostic("ICM_LATE", (float)s.icm_late_gaps);
+            diagnostic("ICM_BNO", s.icm_bno_max_us/1000.f);
+            diagnostic("ICM_BARO", s.icm_baro_max_us/1000.f);
+            diagnostic("ICM_TASK", s.icm_task_max_us/1000.f);
+        }
 #ifdef SROT_ICM_CONTROL
         sendNamed(now, "ICM_CTRL", s.imu_ok ? 1 : 0);
         sendNamed(now, "ICM_REF", s.icm_reference_ok ? 1 : 0);
@@ -1522,7 +1570,7 @@ void update(uint32_t now) {
         diagnostic("PD_PIT", s.rate_feedback_scale.y);
         diagnostic("PD_YAW", s.rate_feedback_scale.z);
 #endif
-        if (s.icm_fresh) {
+        if (detail && s.icm_fresh) {
             diagnostic("ICM_GX", s.icm_gyro.x);
             diagnostic("ICM_GY", s.icm_gyro.y);
             diagnostic("ICM_GZ", s.icm_gyro.z);

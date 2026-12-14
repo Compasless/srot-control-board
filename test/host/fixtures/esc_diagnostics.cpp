@@ -21,6 +21,7 @@ struct Snap {
     float esc_warning = NAN;
     float demand[NUM_THRUSTERS]{};
     tl_esc_stats_t esc_stats{};
+    tl_edt_t edt{};
     uint32_t esc_stats_stamp_ms = 0;
 };
 
@@ -78,9 +79,22 @@ static void checkRates() {
     assert(rates.size() == 32);
     sendEscReplyRate(s, 500);
     assert(rates.size() == 33 && rates.back().time_boot_ms == 3000);
+    for (int i=1; i<32; ++i) sendEscReplyRate(s, 500);
+    s.edt.schema = TL_EDT_SCHEMA;
+    s.edt.temperature_valid = 0x81;
+    s.edt.temperature_c[0] = 35;
+    s.edt.voltage_valid = 2;
+    s.edt.voltage_qv[1] = 61;
+    s.edt.status_valid = 1;
+    s.esc_present = 0x7f;
+    for (int i=0; i<24; ++i) sendEscReplyRate(s, 500);
+    assert(rates.size()==67);
+    assert(std::string(rates[64].name)=="ESC_TEMP1" && rates[64].value==35);
+    assert(std::string(rates[65].name)=="ESC_STAT1" && rates[65].value==0);
+    assert(std::string(rates[66].name)=="ESC_V2" && rates[66].value==15.25f);
     host_millis += TL_ESC_STALE_MS;
     sendEscReplyRate(s, 500);
-    assert(rates.size() == 33);
+    assert(rates.size() == 67);
     puts("ESC diagnostic rates: 32 MAVLink fields, timing, stale data, TX reserve and legacy Pico PASS");
 }
 

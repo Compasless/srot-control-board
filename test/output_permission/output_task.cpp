@@ -139,7 +139,9 @@ bool buildIdentity(tl_identity_t& identity, uint32_t& stamp) {
     return valid;
 }
 bool rpmEvidence(tl_rpm_evidence_t&, uint64_t&, uint16_t&) { return false; }
-void escStats(tl_esc_stats_t& frame, uint32_t& stamp) {
+void escStats(tl_esc_stats_t& frame, tl_edt_t& edt, uint32_t& stamp) {
+    edt.schema = TL_EDT_SCHEMA;
+    edt.status_valid = 0x7f;
     // Even a fresh statistics frame cannot establish normal link authority.
     frame.window_ms = 1000;
     frame.counts[0].erpm = 2000;

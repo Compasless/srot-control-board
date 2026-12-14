@@ -2,6 +2,15 @@
 
 See the [companion communications reference](COMPANION_COMMS.md).
 
+For the Torpedo 7 ICM propulsion build use 115200 baud on the direct companion
+serial port or on the router's SROT UART endpoint. The separate LoRa
+bridge and standard ESP32 profile remain at 115200.
+
+Optional Pico EDT observations are USB NAMED_VALUE_FLOAT fields `ESC_V1`,
+`ESC_TEMP1` and `ESC_STAT1` through output 8. Preserve missing data and
+expire by observation window as specified in
+[ESC reply diagnostics](COMPANION_COMMS.md#esc-reply-diagnostics).
+
 Hengla reports behaviour revision 20. Signed ARC support begins at revision 16,
 which remains the minimum for Mongla PR #619's `move_arc` entry point.
 The firmware mirror and source pin advance with this integration.
@@ -299,3 +308,16 @@ output stop cannot initiate recovery through the kill latch. Genuine Pico loss
 or reboot with power permission retains the selected SURFACE recovery policy.
 The December 9 direct capture reproduced CUT immediately after a neutral-only
 MANUAL run while Pico communication and build identity remained fresh.
+
+### Per-output RPM validity (mongla_ws #720 D)
+
+On direct MAVLink, each unsigned ESC_TELEMETRY_1_TO_4 / ESC_TELEMETRY_5_TO_8
+pair is followed by NAMED_VALUE_FLOAT `RPM_VALID` (bit 0 = M1 through bit 7 = M8).
+The mask uses board time in milliseconds. Match the same source and the preceding
+two MAVLink sequence numbers modulo 256. Discard unmatched slots. A set bit
+requires an active, present output and an eRPM receipt younger than 50 ms at
+the ESP32 snapshot. Only a set bit qualifies a zero as measured. A missing bit
+means unavailable, including during a state lock miss. The bank's count field
+still indicates presence, which can come from extended telemetry alone.
+Signed ESC_STATUS retains its separate direction requirement. No Pico protocol,
+control, parameter, arming or failsafe change is required.

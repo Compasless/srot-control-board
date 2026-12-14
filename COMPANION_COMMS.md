@@ -29,11 +29,19 @@ The companion does not duplicate the attitude/depth loops or the primitive's bra
 | Autopilot compid| **1** = `MAV_COMP_ID_AUTOPILOT1` (`MAV_COMPONENT_ID`)        |
 | GCS failsafe    | No GCS `HEARTBEAT` for **5 s** (`GCS_FAILSAFE_MS = 5000`) → failsafe (surface) |
 
-The optional `esp32-usb-1m` build sets the firmware's UART0 and its PlatformIO
-monitor to 1,000,000 baud. For that build, set Mongla's `SROT_USB_BAUD` to
-`1000000` or select `1000000` in Bondor for a direct USB connection. Leave
+The Torpedo 7 propulsion build takes SROT_USB_BAUD_VALUE from its PlatformIO
+monitor_speed. Set the SROT UART endpoint in mavlink-router to 115200.
+For direct connections, set Mongla's SROT_USB_BAUD or Bondor to 115200.
+The isolated USB log and esp32-usb-1m profiles still use 1000000. Leave
 Bondor at 115200 when using its separate USB-to-LoRa bridge. The Pico UART and
 LoRa profile already have their own settings.
+
+On the Torpedo 7 propulsion profile, the detailed lock table is sent in
+one five-second window per 30 seconds. ICM edge, skip, deferral, overrun,
+restart, stall, maximum timing and raw axis diagnostics are limited to
+one set per two seconds. Control readiness, reference, missed samples,
+I/O errors, command acknowledgements, kill and pressure retain their cadence.
+The isolated USB capture profile retains the detailed diagnostics.
 
 Qualify the faster profile while disarmed on the actual USB adapter and
 companion, using one port owner at a time. The September 10 bench measurement
@@ -861,6 +869,21 @@ All four measure driver poll outcomes per second, including while disarmed.
 | `ESC_CRCN` | Replies the DShot decoder rejected, including checksum and invalid period errors |
 | `ESC_NONEN` | Polls with no packet available |
 
+With protocol 3 flag `0x40`, the paired Pico also sends an optional 36-byte
+`AA 5B` schema 1 CRC16 frame after the matching counter window. Its uptime
+must match that window exactly. Each field has a validity bitmap. Only the
+last value actually received in that window on a present, active pin is sent.
+
+| Name | Unit |
+| --- | --- |
+| `ESC_VN` | Volts in 0.25 V increments, only on ESCs that report supply voltage |
+| `ESC_TEMPN` | ESC temperature in degrees Celsius |
+| `ESC_STATN` | Raw EDT status byte, including zero for the enable acknowledgement |
+
+Missing fields are unavailable. The [Bluejay 0.21.0 scheduler](https://github.com/bird-sanctuary/bluejay/blob/v0.21.0/src/Modules/Scheduler.asm)
+has temperature and status frames but no supply voltage frame. Never infer
+ESC voltage from a pack reading or a different ESC.
+
 For example, a high `ESC_NONE1` with zero `ESC_ERPM1` and `ESC_EDT1` means
 GP6 got no usable answers. A high `ESC_CRC1` points to decode errors. Neither
 identifies a defective part by itself. All eight pins are sampled, including
@@ -877,7 +900,7 @@ unidirectional DShot and the RMT backend provide no reply rates.
 Group readings by their common ESP32 receipt `time_boot_ms`. Only compare
 complete groups from the same window. Show missing or stale fields as
 `--` and expire a cached group after 2.5 seconds. USB sends at most one
-field per MAVLink task pass (32 messages, at most 960 bytes per second at
+field per MAVLink task pass (32 counters and up to 24 optional readings, at most 1680 bytes per second at
 the default rate). Busy TX buffers and parameter downloads can omit fields.
 Disabling the named stream suppresses these values. The LoRa link is unchanged.
 
@@ -1535,3 +1558,16 @@ to AUTO and companion-owned pilot control. Arm/disarm transitions clear the old
 pilot owner and stick demand. GCS-loss, physical kill and other safety checks
 remain active. A latched SURFACE requires disarm before mode changes. See
 [JETSON_COMMS.md](JETSON_COMMS.md#companion-optional-control-in-revision-19).
+
+### Per-output RPM validity (mongla_ws #720 D)
+
+On direct MAVLink, each unsigned ESC_TELEMETRY_1_TO_4 / ESC_TELEMETRY_5_TO_8
+pair is followed by NAMED_VALUE_FLOAT `RPM_VALID` (bit 0 = M1 through bit 7 = M8).
+The mask uses board time in milliseconds. Match the same source and the preceding
+two MAVLink sequence numbers modulo 256. Discard unmatched slots. A set bit
+requires an active, present output and an eRPM receipt younger than 50 ms at
+the ESP32 snapshot. Only a set bit qualifies a zero as measured. A missing bit
+means unavailable, including during a state lock miss. The bank's count field
+still indicates presence, which can come from extended telemetry alone.
+Signed ESC_STATUS retains its separate direction requirement. No Pico protocol,
+control, parameter, arming or failsafe change is required.

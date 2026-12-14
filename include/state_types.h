@@ -290,7 +290,11 @@ struct ThrusterState {
     // Per-thruster RPM feedback from the Pico co-processor (THRUSTER_PICO backend);
     // 0 with the RMT backend. Signed (reverse = negative). status/fault per esc.
     int16_t  rpm[NUM_THRUSTERS] = {0};
-    uint32_t rpm_stamp_ms[NUM_THRUSTERS] = {0}; // Last decoded eRPM, zero until measured.
+    uint32_t rpm_stamp_ms[NUM_THRUSTERS] = {0}; // Signed sample only, requires direction.
+    // Unsigned telemetry also works while direction is unknown. EDT is presence only.
+    uint16_t rpm_magnitude[NUM_THRUSTERS] = {0};
+    uint32_t rpm_magnitude_ms[NUM_THRUSTERS] = {0};
+    uint32_t rpm_reset_seq = 0;
     uint8_t  esc_status[NUM_THRUSTERS] = {0};
     uint8_t  esc_fault = 0;         // bit i = thruster i faulted (present but stalled)
     uint8_t  esc_present = 0;       // bit i = thruster i sending telemetry (connected)
@@ -303,6 +307,7 @@ struct ThrusterState {
     uint64_t rpm_evidence_stamp_us = 0;
     uint16_t rpm_evidence_epoch = 0;
     tl_esc_stats_t esc_stats{};
+    tl_edt_t edt{};
     uint32_t esc_stats_stamp_ms = 0; // receipt of the latest complete reply window
     // Control producer evidence. Written with throttle/norm/armed under this
     // mutex; consumers must not refresh it on reads or telemetry reception.

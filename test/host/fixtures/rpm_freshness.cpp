@@ -80,8 +80,63 @@ static uint8_t learning_mask(uint32_t nowt) {
     return present;
 }
 
-static void checkEscReplies() {
+enum class BidirDshotTelemetryType { VOLTAGE, TEMPERATURE, STATUS, ERPM };
+static void checkEdtOutput() {
     using namespace pico_sender;
+    struct Esc {
+        int commands=0;
+        void sendRaw11Bit(int v) { assert(v==13); ++commands; }
+        void sendThrottle(int v) { assert(v==0); }
+    };
+    constexpr uint32_t PRESENT_TIMEOUT_MS=500, BEACON_CMD=2;
+    auto rawToThrottle=[](int v) { return v; };
+    for (int scenario=0; scenario<6; ++scenario) {
+        EdtEnable edt_enable[8]{};
+        Esc drivers[8]{}, *s_esc[8]{};
+        int dr[8]{}, s_prev_dir[8]{}, rpm[8]{}, status[8]{};
+        uint32_t s_last_tlm_ms[8]{};
+        const uint8_t active_mask=0x7f;
+        uint8_t flags=scenario==1 ? 0 : TL_FLAG_EDT;
+        if (scenario==2) flags|=TL_FLAG_ARMED;
+        bool link_ok=scenario!=3, estop=scenario==4, beeping=scenario==5;
+        s_edt_window={};
+        for (unsigned tick=0; tick<2200; ++tick) {
+            const uint32_t now=10+tick/2;
+            int rv[8]{};
+            for (int i=0; i<8; ++i) {
+                s_esc[i]=&drivers[i];
+                s_last_tlm_ms[i]=now;
+                const auto packet=BidirDshotTelemetryType::TEMPERATURE;
+                const uint32_t tval=28+i;
+#include "edt_observe.inc"
+#include "edt_send.inc"
+            }
+        }
+        for (int i=0; i<8; ++i) assert(drivers[i].commands==(!scenario && i<7 ? 6 : 0));
+        assert(s_edt_window.temperature_valid==((link_ok && flags) ? 0x7f : 0));
+        assert(!s_edt_window.voltage_valid && !s_edt_window.status_valid);
+        (void)s_prev_dir; (void)rpm; (void)status;
+    }
+}
+
+static void checkEscReplies() {
+    checkEdtOutput();
+    using namespace pico_sender;
+    EdtEnable enable;
+    for (unsigned i=1; i<1500; ++i) assert(!enable.next(i, false, true));
+    assert(!enable.next(1500, true, true));
+    assert(!enable.next(2499, true, true));
+    assert(enable.next(2500, true, true));
+    assert(!enable.next(2501, true, false)); // interruption aborts the partial burst
+    assert(!enable.next(2502, true, true));
+    for (int i=0; i<6; ++i) assert(enable.next(3502+i/2, true, true));
+    assert(!enable.next(3505, true, true));
+    assert(!enable.next(3506, true, false));
+    assert(!enable.next(6500, true, true));
+    assert(!enable.next(6600, false, true));
+    assert(!enable.next(6700, true, true));
+    assert(enable.next(7700, true, true));
+
     host_millis = 10000;
     Serial1.bytes.clear();
     for (int i=0; i<8; ++i) s_tc_erpm[i] = 65500;
@@ -95,7 +150,12 @@ static void checkEscReplies() {
         s_tc_crc[i] += i;
         s_tc_none[i] += 2000-i*111;
     }
+    s_edt_window.status_valid = 2; // zero is a valid enable acknowledgement
+    s_edt_window.temperature_valid = 2;
+    s_edt_window.temperature_c[1] = 31;
     captureEscStats(10010, true);
+    assert(!s_edt_window.temperature_valid);
+    auto edt = s_sh.edt;
     auto pending = s_sh.esc_stats;
     assert(pending.window_ms==1000 && pending.counts[0].none==2000);
     assert(pending.counts[7].erpm==700 && pending.counts[7].edt==70);
@@ -109,6 +169,11 @@ static void checkEscReplies() {
     pending=s_sh.esc_stats;
     sendEscStats(10010+TL_ESC_SEND_MS, pending);
     assert(!pending.window_ms && Serial1.bytes.size()==sizeof(tl_esc_stats_t));
+    auto stale = edt;
+    sendEdt(10060, stale);
+    assert(!stale.temperature_valid && Serial1.bytes.size()==sizeof(tl_esc_stats_t));
+    sendEdt(10012, edt);
+    assert(!edt.temperature_valid && Serial1.bytes.size()==sizeof(tl_esc_stats_t)+sizeof(tl_edt_t));
     captureEscStats(10012, false);
     captureEscStats(15000, true);
     assert(!s_sh.esc_stats.window_ms);
@@ -129,6 +194,19 @@ static void checkEscReplies() {
     const auto accepted=thr.esc_stats_stamp_ms;
     assert(accepted==10000 && thr.esc_stats.counts[0].none==2000);
     assert(thr.esc_stats.counts[1].erpm==100 && thr.esc_stats.counts[1].crc_error==1);
+    assert(thr.edt.temperature_valid==2 && thr.edt.temperature_c[1]==31);
+    assert(thr.edt.status_valid==2 && !thr.edt.status[1] && !thr.edt.voltage_valid);
+    auto inject=[&](tl_edt_t packet, bool corrupt) {
+        packet.crc = tl_edt_crc(&packet) ^ (corrupt ? 1 : 0);
+        auto b = reinterpret_cast<const uint8_t*>(&packet);
+        thruster_link::s_uart.bytes.insert(thruster_link::s_uart.bytes.end(),b,b+sizeof(packet));
+        assert(!poll());
+        publish(false,rpm,status,fault);
+    };
+    auto duplicate=thr.edt;
+    duplicate.temperature_c[1]=99;
+    inject(duplicate,false);
+    assert(thr.edt.temperature_c[1]==31);
     const auto original=thr.esc_stats;
     auto push=[&](tl_esc_stats_t packet, bool corrupt=false) {
         packet.crc=tl_esc_stats_crc(&packet) ^ (corrupt ? 1 : 0);
@@ -158,7 +236,15 @@ static void checkEscReplies() {
     assert(!thr.esc_stats_stamp_ms && !thruster_link::linkOk());
     receive(tlm); assert(poll());
     push(original);
-    assert(thr.esc_stats_stamp_ms==host_millis);
+    assert(thr.esc_stats_stamp_ms==host_millis && !thr.edt.schema);
+    duplicate.uptime_ms=thr.esc_stats.uptime_ms-1;
+    inject(duplicate,false);
+    assert(!thr.edt.schema);
+    ++duplicate.uptime_ms;
+    inject(duplicate,true);
+    assert(!thr.edt.schema);
+    inject(duplicate,false);
+    assert(thr.edt.temperature_c[1]==99);
     tlm.uptime_ms=5; receive(tlm); assert(poll());
     publish(true,rpm,status,fault);
     assert(!thr.esc_stats_stamp_ms && !thr.esc_present);
@@ -185,12 +271,35 @@ int main() {
     publish(true,rpm,st,fault);
     assert(g_state.thrusters.rpm_stamp_ms[0]==100 && g_state.thrusters.rpm_stamp_ms[1]==100);
     assert(g_state.thrusters.rpm_stamp_ms[2]==0);
+    assert(g_state.thrusters.rpm_magnitude_ms[0]==100);
+    assert(g_state.thrusters.rpm_magnitude[0]==1000);
     host_millis=120;
     receive(held);
     assert(thruster_link::poll(rpm,st,fault));
     assert(!(st[0]&TL_ST_RPM_VALID) && !(st[1]&TL_ST_RPM_VALID));
     publish(true,rpm,st,fault);
     assert(g_state.thrusters.rpm_stamp_ms[0]==100 && g_state.thrusters.rpm_stamp_ms[1]==100);
+    // EDT can keep presence alive, but cannot turn an absent sample into zero.
+    auto placeholder = held;
+    placeholder.rpm[0] = 0;
+    receive(placeholder);
+    assert(thruster_link::poll(rpm,st,fault));
+    publish(true,rpm,st,fault);
+    assert(g_state.thrusters.rpm_magnitude[0]==1000 && g_state.thrusters.rpm_magnitude_ms[0]==100);
+    placeholder.status[0] = TL_ST_PRESENT | TL_ST_RPM_VALID;
+    receive(placeholder);
+    assert(thruster_link::poll(rpm,st,fault));
+    publish(true,rpm,st,fault);
+    assert(g_state.thrusters.rpm_magnitude[0]==0 && g_state.thrusters.rpm_magnitude_ms[0]==120);
+    assert(!g_state.thrusters.rpm_stamp_ms[0]); // direction unknown
+    placeholder.status[0] = 0;
+    receive(first); receive(placeholder);
+    assert(thruster_link::poll(rpm,st,fault) && !(st[0]&TL_ST_RPM_VALID));
+    publish(true,rpm,st,fault);
+    assert(!g_state.thrusters.rpm_magnitude_ms[0]);
+    placeholder.status[0] = TL_ST_PRESENT;
+    receive(first); receive(placeholder);
+    assert(thruster_link::poll(rpm,st,fault) && !(st[0]&TL_ST_RPM_VALID));
     receive(first,true);
     assert(!thruster_link::poll(rpm,st,fault) && thruster_link::s_crc_errs==1);
     assert(!thruster_link::poll(rpm,st,fault));

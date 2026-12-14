@@ -107,7 +107,7 @@ for name, modules in cases.items():
         if name == 'nav_timing':
             source = (root/'src/comms/mav_stream.cpp').read_text()
             start = source.index('static void sendNavTiming(')
-            (Path(d)/'nav_timing.inc').write_text(source[start:source.index('#endif', start)])
+            (Path(d)/'nav_timing.inc').write_text(source[start:source.index('\n}\n#endif', start)+2])
             assert 'sendNavTiming(now, iv_nvf);' in source[source.index('void update(',start):]
         if name == 'icm_driver':
             source = (root/'src/drivers/icm42605.cpp').read_text()
@@ -239,7 +239,9 @@ for name, modules in cases.items():
             invalidate=source[source.index('static tl_esc_stats_t s_esc_stats'):source.index('void begin()')]
             (Path(d)/'rpm_poll.inc').write_text(invalidate+source[start:source.index('// "SILENT"',start)])
             start=source.index('void resyncRx(')
-            (Path(d)/'rpm_resync.inc').write_text(source[start:source.index('uint32_t flapCount()',start)])
+            reset=source.index('uint32_t picoResetSequence()')
+            (Path(d)/'rpm_resync.inc').write_text(source[start:source.index('uint32_t flapCount()',start)]
+                                                   +source[reset:source.index('}',reset)+1])
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static void sendBuildIdentity(')
             (Path(d)/'pico_identity_send.inc').write_text(source[start:source.index('static void sendRpmEvidence(',start)])
@@ -247,6 +249,10 @@ for name, modules in cases.items():
             (Path(d)/'pico_evidence_send.inc').write_text(source[start:source.index('void loop1()',start)])
             start=source.index('struct Shared {')
             (Path(d)/'pico_shared.inc').write_text(source[start:source.index('static tl_cfg_t s_pending_cfg',start)])
+            start=source.index('            const uint8_t bit = 1u << i;',source.index('const auto packet = s_esc'))
+            (Path(d)/'edt_observe.inc').write_text(source[start:source.index('            switch (packet)',start)])
+            start=source.index('            const bool answering = s_last_tlm_ms')
+            (Path(d)/'edt_send.inc').write_text(source[start:source.index('            bool present = answering;',start)])
             source=(root/'src/comms/mav_stream.cpp').read_text()
             start=source.index('static void sendPicoBuildIdentity(')
             (Path(d)/'pico_identity_publish.inc').write_text(source[start:source.index('static void configBanner(',start)])
@@ -383,6 +389,8 @@ for name, modules in cases.items():
             (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
         if name == 'pico_usb':
             source=(root/'src/pico/main.cpp').read_text()
+            start=source.index('static std::atomic<bool> servicing')
+            (Path(d)/'pico_service.inc').write_text(source[start:source.index('static void serviceUsb()',start)])
             start=source.index('    static uint32_t dbg_ms = 0;')
             (Path(d)/'pico_usb.inc').write_text(source[start:source.index('    rp2040.wdt_reset();',start)])
         if name == 'velocity_receiver':

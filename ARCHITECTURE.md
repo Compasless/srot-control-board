@@ -184,9 +184,12 @@ The current Torpedo 7 hull's measured rotation is built into
 per direction and had a worst residual of 2.82 degrees. The angles apply to
 this mounting. Repeat the fit and the motion checks after moving the sensor.
 The propulsion commissioning profile requires active frame 4 at arming,
-keeps USB at 115200 baud, and records ICM rate and ESC evidence to SD when
+uses 115200 baud USB, and records ICM rate and ESC evidence to SD when
 available. It sends open-loop DShot demand. The first runs under load provide
 the motor-harmonic evidence for selecting RPM notch sources.
+Both Torpedo 7 profiles use DIO flash at 80 MHz and compile with -O2.
+Install the matching bootloader at 0x1000 when upgrading the flash clock
+and the application at 0x10000. Preserve the partition table and NVS.
 Both profiles subtract the measured chip-axis acceleration offset before
 rotating specific force into the hull frame. This corrects ICM tilt checks,
 fused distance, and the inertial contribution to depth damping.
@@ -430,6 +433,13 @@ window after regular telemetry over UART2. Older firmware on either processor
 continues using the same command and telemetry layouts without these diagnostics.
 The ESP32 reports the rates over USB MAVLink and the companion router, outside
 the control path. They never refresh the Pico link or qualify an ESC for arming.
+The additional protocol 3 flag `TL_FLAG_EDT` requests extended telemetry.
+After one second of disarmed stop with replies, the bidirectional Pico driver
+sends six volatile command 13 frames per active channel with the telemetry bit.
+Arming, an e-stop or a beacon interrupts a partial burst. An absent ESC or
+loss of the request resets qualification. Passthrough owns the pins exclusively.
+No settings-save command is sent. Optional observations expire with the reply
+window and cannot change thrust, link health or arming.
 See [ESC reply diagnostics](COMPANION_COMMS.md#esc-reply-diagnostics).
 
 ### Safety & housekeeping
@@ -518,3 +528,20 @@ RPM feedback serve those tasks directly.
 
 See [Hengla vs ArduSub](docs/VS_ARDUSUB.md) for the design rationale and current
 implementation boundaries, including the horizontal position-hold integration work.
+
+### Pico 2 USB ESC maintenance
+
+The Pico uses the commit pinned in platformio.ini from Compasless/srot-esc-flasher.
+During USB maintenance the library feeds the 250 ms Pico watchdog on elapsed
+20 ms intervals during long waits and bulk transfers. USB reply waits are
+bounded and apply only during maintenance.
+A valid MSP_SET_PASSTHROUGH on USB requires the seven-output mask and fresh
+disarmed ESP32 commands without a beacon request. The transition stops both
+PIO blocks and takes precedence over all DShot output. The UART core withdraws
+telemetry and emits an unavailable identity. The existing pre-arm gates report
+`Pico firmware update needed` or `thruster link down`, even with ARMING_CHECK=0.
+Entry waits 550 ms for old telemetry to expire before acknowledging. A lost
+admission, InterfaceExit or hardware reset restarts the Pico. Commands queued
+during maintenance cannot resume. Only GP6 through GP12 are routed to 4-way.
+M8 stays idle. Use props-off bench conditions and disconnect ESC supply before
+changing any connections. A CDC disconnect alone does not restore DShot.

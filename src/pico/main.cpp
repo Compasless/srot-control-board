@@ -24,6 +24,10 @@
 
 #include <Arduino.h>
 #include <PIO_DShot.h>
+#include <atomic>
+#include <serial_comm.h>
+#include <Global.h>
+#include "hardware/watchdog.h"
 #include "hardware/pio.h"
 #include "pico/mutex.h"
 #include "pico/time.h"
@@ -33,7 +37,7 @@
 
 // ---- board config (edit to match your wiring / motors) ----------------------
 // ESC1..8 signal → Pico GP6..GP13 (4 on PIO0, 4 on PIO1).
-static const uint8_t  DSHOT_PIN[TL_NUM_THRUSTERS] = { 6, 7, 8, 9,  10, 11, 12, 13 };
+static constexpr uint8_t  DSHOT_PIN[TL_NUM_THRUSTERS] = { 6, 7, 8, 9,  10, 11, 12, 13 };
 static const uint32_t DSHOT_SPEED_KBAUD = 300;   // DShot300 — margin for sub wiring
 static const uint32_t LINK_BAUD         = 1000000;   // MUST match ESP32 PICO_LINK_BAUD (1 Mbaud)
 static const int      PIN_ESTOP         = 15;    // input from ESP32: HIGH = hard stop
@@ -135,9 +139,27 @@ struct Shared {
     int16_t rpm[TL_NUM_THRUSTERS];      // signed mechanical RPM back to ESP32
     uint8_t status[TL_NUM_THRUSTERS];
     uint8_t fault_mask;
+    tl_edt_t edt;
     tl_esc_stats_t esc_stats;           // window_ms is zero until a full window is ready
 };
 static Shared s_sh = {};
+static tl_edt_t s_edt_window{};
+
+// One consecutive six-frame burst per connected, stopped ESC. Wait for
+// replies so a late ESC power-up does not miss the entire burst.
+struct EdtEnable {
+    uint32_t since_ms = 0;
+    uint8_t sent = 0;
+    bool next(uint32_t now, bool present, bool allowed) {
+        if (!present) { *this = {}; return false; }
+        if (sent == 6) return false;
+        if (!allowed) { *this = {}; return false; }
+        if (!since_ms) since_ms = now;
+        if (now - since_ms < 1000) return false;
+        ++sent;
+        return true;
+    }
+};
 
 // Core 0, inside the existing publication lock. Discard partial windows on
 // mode or link changes. Core 1 handles framing and writes outside the lock.
@@ -147,6 +169,7 @@ static void captureEscStats(uint32_t now, bool enabled) {
     static bool started = false;
     if (!enabled) {
         started = false;
+        s_edt_window = {};
         s_sh.esc_stats.window_ms = 0;
         return;
     }
@@ -156,6 +179,9 @@ static void captureEscStats(uint32_t now, bool enabled) {
         s_sh.esc_stats.counts[i] = escDelta(i, previous[i]);
     s_sh.esc_stats.window_ms = started && elapsed <= TL_ESC_MAX_WINDOW_MS ? elapsed : 0;
     s_sh.esc_stats.uptime_ms = now;
+    s_sh.edt = s_edt_window;
+    s_sh.edt.uptime_ms = now;
+    s_edt_window = {};
     start_ms = now;
     started = true;
 }
@@ -297,6 +323,60 @@ static void initDrivers(bool bidir) {
     s_bidir = bidir;
 }
 
+// Only core 0 can latch maintenance. Reboot is the only way back to DShot.
+static std::atomic<bool> servicing{false};
+static bool usbQuiet = false;
+static uint32_t lastMspMs = 0;
+
+static bool canService() {
+    mutex_enter_blocking(&s_mtx);
+    const uint8_t flags = s_sh.flags;
+    const uint8_t mask = s_sh.active_mask;
+    const uint32_t stamp = s_last_cmd_ms;
+    mutex_exit(&s_mtx);
+    return stamp && millis() - stamp < LINK_TIMEOUT_MS && mask == 0x7f &&
+           !(flags & (TL_FLAG_ARMED | TL_FLAG_BEEP));
+}
+
+static bool claimEscPins() {
+    static_assert(NUM_ESC == 7, "Only the seven vehicle ESCs are exposed");
+    for (unsigned i=0; i<NUM_ESC; ++i) if (ESC_PIN[i] != DSHOT_PIN[i]) return false;
+    if (!canService()) return false;
+    servicing.store(true);
+    // Both DShot backends own these PIO blocks. Stop every state machine
+    // before switching any pad to SIO. GP13 never becomes a service channel.
+    pio_set_sm_mask_enabled(pio0, 0x0f, false);
+    pio_set_sm_mask_enabled(pio1, 0x0f, false);
+    for (uint8_t pin : DSHOT_PIN) {
+        gpio_init(pin);
+        gpio_set_outover(pin, GPIO_OVERRIDE_NORMAL);
+        gpio_set_inover(pin, GPIO_OVERRIDE_NORMAL);
+        gpio_set_oeover(pin, GPIO_OVERRIDE_NORMAL);
+        gpio_pull_down(pin);
+    }
+    // Withhold the host ACK until the old ESP32 telemetry lease has expired.
+    // A concurrent arm request or loss of commands must never grant access.
+    const uint32_t start = millis();
+    while (millis() - start < 550) {
+        rp2040.wdt_reset();
+        if (!canService()) return false;
+        delay(1);
+    }
+    return true;
+}
+
+static void serviceUsb() {
+    rp2040.wdt_reset();
+    process_serial();
+    if (!Enable4Way) {
+        // InterfaceExit was acknowledged, or admission lost the disarm race.
+        // Do not replay any UART commands received during the session.
+        delay(40);
+        watchdog_reboot(0, 0, 1);
+        while (true) tight_loop_contents();
+    }
+}
+
 // ================= core0: DShot output + eRPM telemetry ======================
 void setup() {
     Serial.begin(115200);                          // USB debug
@@ -309,6 +389,7 @@ void setup() {
 }
 
 void loop() {
+    if (servicing.load()) { serviceUsb(); return; }
     // Run the output + telemetry + control loop at a FIXED cadence. This used to free-run,
     // which (a) gave the ESC no time to answer before we read telemetry and (b) left
     // g_rpm_ki ("integral step per cycle") without a defined meaning. The period doubles as
@@ -342,6 +423,16 @@ void loop() {
     bool estop    = (digitalRead(PIN_ESTOP) == HIGH) || (flags & TL_FLAG_ESTOP);
     bool armed    = (flags & TL_FLAG_ARMED) && link_ok && !estop;
     bool rpm_mode = (flags & TL_FLAG_MODE_RPM);
+    if (Serial.available()) {
+        if (!link_ok || (flags & (TL_FLAG_ARMED | TL_FLAG_BEEP))) {
+            for (int budget = 64; budget && Serial.available(); --budget) Serial.read();
+        } else if (process_serial(claimEscPins)) {
+            lastMspMs = millis();
+            usbQuiet = true;
+            if (servicing.load()) return;
+        }
+    }
+    if (usbQuiet && millis() - lastMspMs > 10000) usbQuiet = false;
     // Latch a beacon-beep request (rising edge, disarmed only) into a short window.
     bool beep_flag = (flags & TL_FLAG_BEEP);
     if (beep_flag && !s_beep_prev && !armed) s_beep_end_ms = now + 140;
@@ -417,6 +508,7 @@ void loop() {
     }
 
     // ---- output + telemetry, per mode ----
+    static EdtEnable edt_enable[TL_NUM_THRUSTERS];
     if (s_bidir) {
         for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
             status[i] = 0;
@@ -429,7 +521,22 @@ void loop() {
             // frame type proves the ESC is alive (Bluejay interleaves Extended DShot
             // Telemetry frames), but only ERPM updates the measured speed.
             uint32_t tval = 0;
-            switch (s_esc[i]->getTelemetryPacket(&tval)) {
+            const auto packet = s_esc[i]->getTelemetryPacket(&tval);
+            const uint8_t bit = 1u << i;
+            const bool request_edt = link_ok && (flags & TL_FLAG_EDT) && (active_mask & bit);
+            if (request_edt) {
+                if (packet == BidirDshotTelemetryType::VOLTAGE) {
+                    s_edt_window.voltage_qv[i] = tval;
+                    s_edt_window.voltage_valid |= bit;
+                } else if (packet == BidirDshotTelemetryType::TEMPERATURE) {
+                    s_edt_window.temperature_c[i] = tval;
+                    s_edt_window.temperature_valid |= bit;
+                } else if (packet == BidirDshotTelemetryType::STATUS) {
+                    s_edt_window.status[i] = tval;
+                    s_edt_window.status_valid |= bit;
+                }
+            }
+            switch (packet) {
             case BidirDshotTelemetryType::ERPM: {
                 s_raw_magnitude[i] = (uint16_t)min(tval / THR_POLE_PAIRS, (uint32_t)32000);
                 ++s_raw_sequence[i];
@@ -462,6 +569,9 @@ void loop() {
             rpm[i] = s_rpm_known[i] ? (int16_t)s_filt_rpm[i] : (int16_t)fabsf(s_filt_rpm[i]);
 
             // ---- 2. SEND this cycle's frame ---------------------------------------
+            const bool answering = s_last_tlm_ms[i] && now - s_last_tlm_ms[i] < PRESENT_TIMEOUT_MS;
+            const bool enable = edt_enable[i].next(now, request_edt && answering,
+                !(flags & (TL_FLAG_ARMED | TL_FLAG_BEEP)) && !estop && !beeping && rv[i] == 0);
             if (!(active_mask & (1u << i))) {
                 s_esc[i]->sendThrottle(0);
                 s_prev_dir[i] = 0;
@@ -474,10 +584,16 @@ void loop() {
                 s_prev_dir[i] = 1;
                 continue;
             }
-            s_esc[i]->sendThrottle(rawToThrottle(rv[i]));
+            if (enable) {
+                // sendRaw11Bit appends the telemetry request bit. Volatile only.
+                s_esc[i]->sendRaw11Bit(13);
+                rv[i] = 13; // report the actual wire command on the debug console
+            } else {
+                s_esc[i]->sendThrottle(rawToThrottle(rv[i]));
+            }
             s_prev_dir[i] = dr[i];
 
-            bool present = (s_last_tlm_ms[i] != 0) && (now - s_last_tlm_ms[i] < PRESENT_TIMEOUT_MS);
+            bool present = answering;
             if (present) status[i] |= TL_ST_PRESENT;
             else {
                 // s_filt_rpm only moves when an eRPM frame arrives, so a silent ESC would
@@ -511,6 +627,7 @@ void loop() {
             }
         }
     } else {
+        for (auto& channel : edt_enable) channel = {};
         // Normal DShot: 4 channels per PIO, NO telemetry (present stays clear → "not
         // detected" is expected here; the motor still runs). raw12 = data<<1 | telem-bit.
         for (int g = 0; g < 2; g++) {
@@ -584,7 +701,7 @@ void loop() {
         if (dbg_size && dbg_size < sizeof(dbg_line)) dbg_line[dbg_size++] = '\n';
     }
     // SerialUSB::write waits up to a second if its FIFO fills. One writer sends only room available.
-    if (dbg_sent < dbg_size) {
+    if (!usbQuiet && dbg_sent < dbg_size) {
         const int room = Serial.availableForWrite();
         if (room > 0) {
             const size_t count = min(dbg_size - dbg_sent, static_cast<size_t>(room));
@@ -702,6 +819,17 @@ static void sendEscStats(uint32_t now, tl_esc_stats_t& pending) {
         pending.window_ms = 0;
 }
 
+static void sendEdt(uint32_t now, tl_edt_t& frame) {
+    if (!(frame.voltage_valid | frame.temperature_valid | frame.status_valid)) return;
+    if (now - frame.uptime_ms >= TL_ESC_SEND_MS) { frame = {}; return; }
+    if (Serial1.availableForWrite() <= 0) return;
+    frame.magic0 = TL_MAGIC_TLM_0;
+    frame.magic1 = TL_MAGIC_EDT_1;
+    frame.schema = TL_EDT_SCHEMA;
+    frame.crc = tl_edt_crc(&frame);
+    if (Serial1.write((const uint8_t*)&frame, sizeof(frame)) == sizeof(frame)) frame = {};
+}
+
 void loop1() {
     static const uint16_t BUFCAP = sizeof(tl_cmd_t) > sizeof(tl_cfg_t) ? sizeof(tl_cmd_t)
                                                                        : sizeof(tl_cfg_t);
@@ -711,6 +839,7 @@ void loop1() {
     static bool     is_cfg = false;  // cmd (0x55) vs cfg (0x57) frame
     static uint32_t last_tlm_ms = 0;
     static tl_esc_stats_t pending_stats{};
+    static tl_edt_t pending_edt{};
 
     updateStatusLed();
 
@@ -735,14 +864,30 @@ void loop1() {
                     s_sh.flags = c.flags;
                     s_sh.active_mask = c.active_mask;
                     s_sh.seq   = c.seq;
-                    mutex_exit(&s_mtx);
                     s_last_cmd_ms = millis();
+                    mutex_exit(&s_mtx);
                 } else {
                     tl_cfg_t cfg; memcpy(&cfg, buf, sizeof(cfg));
                     acceptConfig(cfg);
                 }
             }
         }
+    }
+
+    if (servicing.load()) {
+        // Protocol zero with an empty build ID invalidates the cached identity.
+        // Withhold all normal telemetry as a second, independent arming gate.
+        const uint32_t now = millis();
+        if (now - last_tlm_ms >= 40 && Serial1.availableForWrite() > 0) {
+            tl_identity_t offline{};
+            offline.magic0 = TL_MAGIC_TLM_0;
+            offline.magic1 = TL_MAGIC_ID_1;
+            offline.uptime_ms = now;
+            offline.crc = tl_identity_crc(&offline);
+            Serial1.write((const uint8_t*)&offline, sizeof(offline));
+            last_tlm_ms = now;
+        }
+        return;
     }
 
     // --- Stream telemetry on a timer (~200 Hz), DECOUPLED from commands ---
@@ -762,10 +907,12 @@ void loop1() {
         t.fault_mask = s_sh.fault_mask;
         if (s_sh.esc_stats.window_ms) {
             pending_stats = s_sh.esc_stats;
+            pending_edt = s_sh.edt;
             s_sh.esc_stats.window_ms = 0;
         }
         id_requested = s_sh.flags & TL_FLAG_ID_REQUEST;
         if (!(s_sh.flags & TL_FLAG_ESC_STATS)) pending_stats.window_ms = 0;
+        if (!(s_sh.flags & TL_FLAG_EDT)) pending_edt = {};
         mutex_exit(&s_mtx);
         t.uptime_ms  = now;                            // Pico uptime (reset detector)
         t.crc = tl_tlm_crc(&t);
@@ -774,4 +921,6 @@ void loop1() {
     sendBuildIdentity(now, id_requested);
     sendRpmEvidence(now);
     if (pending_stats.window_ms) sendEscStats(millis(), pending_stats);
+    else if (pending_edt.voltage_valid | pending_edt.temperature_valid | pending_edt.status_valid)
+        sendEdt(millis(), pending_edt);
 }

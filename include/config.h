@@ -61,7 +61,12 @@
 #define IMU_STALE_MS 500u
 #define MAVLINK_BAUD            115200      // Standard USB MAVLink profile.
 #define MAVLINK_BAUD_FAST       1000000     // Optional direct-USB bench profile.
-#ifdef SROT_USB_1MBAUD
+#if defined(SROT_USB_BAUD_VALUE) && !defined(SROT_ICM_USB_LOG)
+#if SROT_USB_BAUD_VALUE != 115200 && SROT_USB_BAUD_VALUE != 460800 && SROT_USB_BAUD_VALUE != 1000000
+#error "Unsupported direct USB baud"
+#endif
+#define MAVLINK_USB_BAUD        SROT_USB_BAUD_VALUE
+#elif defined(SROT_USB_1MBAUD)
 #define MAVLINK_USB_BAUD        MAVLINK_BAUD_FAST
 #else
 #define MAVLINK_USB_BAUD        MAVLINK_BAUD
