@@ -509,6 +509,7 @@ void loop() {
         dr[i] = dir;
     }
 
+    // ---- output + telemetry, per mode ----
     // Temporary bench comparison. M8 alone, only while inactive on the
     // seven-output mask. The override disconnects the driver, leaving a weak
     // pull-down. The PIO receiver still runs. Restore before mapping checks.
@@ -530,7 +531,6 @@ void loop() {
     highCount += gpio_get(13);
     oeCount += (io_bank0_hw->io[13].status & IO_BANK0_GPIO0_STATUS_OETOPAD_BITS) != 0;
 
-    // ---- output + telemetry, per mode ----
     static EdtEnable edt_enable[TL_NUM_THRUSTERS];
     if (s_bidir) {
         for (int i = 0; i < TL_NUM_THRUSTERS; i++) {
