@@ -66,6 +66,10 @@ static uint8_t storage(float action) {
 
 int main() {
     g_state.initMutexes();
+    for (float mask : {0.f, -1.f, 16.f, 1.5f, NAN, INFINITY})
+        assert(!params::paramValueValid("ATUNE_AXES", mask));
+    for (int mask = 1; mask <= 15; ++mask)
+        assert(params::paramValueValid("ATUNE_AXES", mask));
     const char* hull_reference = hull_pressure_gauge::PARAM_NAME;
     assert(params::paramValueValid(hull_reference, 0.0f));
     assert(params::paramValueValid(hull_reference, 101.02f));
@@ -167,6 +171,9 @@ int main() {
     assert(g_params.depth_p == 2.0f && Preferences::data.at("DEPTH_P") == 2.0f);
     assert(g_params.depth_i == 0.1f && Preferences::data.at("DEPTH_I") == 0.1f);
     assert(g_params.depth_d == 1.0f && Preferences::data.at("DEPTH_D") == 1.0f);
+    assert(g_params.atune_axes == 15 && Preferences::data.at("ATUNE_AXES") == 15);
+    assert(params::set("ATUNE_AXES", 9) && Preferences::data.at("ATUNE_AXES") == 9);
+    assert(!params::set("ATUNE_AXES", 1.5f) && g_params.atune_axes == 9);
     const unsigned writes_before_invalid = Preferences::writes;
     assert(!params::set("A", NAN) && !params::set("A", INFINITY));
     params::s_table[0].name = "RPM_KP";

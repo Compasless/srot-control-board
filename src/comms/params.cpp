@@ -348,6 +348,7 @@ static const Desc SCALARS[] = {
     { "ATC_RAT_YAW_PDMX", "atc_yaw_pdmx", &g_params.rat_yaw_pdmx, DEF_ICM_RATE_PDMX },
 #endif
     { hull_pressure_gauge::PARAM_NAME, "HULL_REF_KPA", &g_params.hull_ref_kpa, 0.0f },
+    { "ATUNE_AXES", "ATUNE_AXES", &g_params.atune_axes, 15.0f },
 };
 static const uint16_t N_SCALARS = sizeof(SCALARS) / sizeof(SCALARS[0]);
 
@@ -443,6 +444,8 @@ static bool s_mag_yaw_ref_migrated = false;
 static bool s_pm1_pins_migrated = false;
 
 static bool paramValueValid(const char* name, float value) {
+    if (!strcmp(name, "ATUNE_AXES"))
+        return value >= 1 && value <= 15 && value == (int)value;
     if (!strcmp(name, hull_pressure_gauge::PARAM_NAME))
         return value == 0.0f || hull_pressure_gauge::validReference(value);
 #ifdef SROT_ICM_CONTROL

@@ -6,6 +6,16 @@ This inventory covers the installed **ESP32 esp32-icm-mongla** at [c7e4c0d](http
 
 **Bench finding.** Active frame 4 requires M1 through M7 (mask 0x7f). An earlier disarmed capture showed presence and valid RPM masks of 0x7e. M1 had no valid reply, M2 through M7 reported zero RPM, and M8 was inactive. With ARMING_CHECK and DSHOT_BIDIR both 1, that mask predicts `expected ESC absent` if earlier checks pass. A later disarmed sample on the same Pico reported 0x7f for both masks. These are time-dependent observations. Check both masks live before interpreting a zero RPM.
 
+### Changes since the recorded firmware
+
+The board inventory below describes the original image. Builds exposing
+`ATUNE_AXES` retain successful phases after a rejected measurement and
+skip a failed rate's angle. Excessive amplitude ends the run. Loss of
+depth that was available at entry rolls back gains and disarms, as do
+safety aborts. See [current results](../COMPANION_COMMS.md#autotune-results)
+and `control/autotune.cpp:343-431`. No live value for this new parameter
+was measured on the recorded image.
+
 ## Arm requests
 
 The first failed check wins. Correct the cause while disarmed, then make a new request. A healthy Bar30 is required for depth-dependent operations. It is not a global arm condition.

@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include <math.h>
+#include "config.h"
 #include "control/autotune.h"
 #include "control/attitude_control.h"
 #include "control/depth_control.h"   // hold depth through the rate/angle phases
@@ -38,8 +39,8 @@ static const float H_DEPTH  = 0.02f;   // 2 cm
 // at all: for the rate loops the P and D limits could never be reached, and the I limit,
 // when it did bind, bound at 111x the default.
 //
-// These limits apply to gains derived by autotune. The bench-selected depth D
-// default exceeds the depth autotune ceiling. A clipped tune is reported by applyGains.
+// Depth D must admit the bench default. Smaller measured gains remain valid.
+static_assert(DEF_DEPTH_D <= 1.0f, "review depth D tuning envelope with reset gains");
 struct GainLimit { float kp, ki, kd; };
 static const GainLimit LIMITS[] = {
     { 1.0f, 0.6f, 0.04f },   // rate roll   (def 0.135 / 0.090 / 0.0036)
@@ -48,7 +49,7 @@ static const GainLimit LIMITS[] = {
     { 12.0f, 0.0f, 0.0f },   // angle roll  (def 4.5, P-only)
     { 12.0f, 0.0f, 0.0f },   // angle pitch (def 4.5, P-only)
     { 12.0f, 0.0f, 0.0f },   // angle yaw   (def 4.5, P-only)
-    { 10.0f, 2.0f, 0.5f },   // depth       (autotune limits are independent of reset gains)
+    { 10.0f, 2.0f, 1.0f },   // depth
 };
 
 // 20 s, not 8. Median statistics need samples, and 8 s with MIN_PERIODS plus two discarded
@@ -131,6 +132,27 @@ static const char* s_failure = nullptr;
 static int      s_phase = -1;
 static bool     s_need_init = false;
 static uint32_t s_phase_start = 0;
+// The plan is frozen at entry. A rejected rate invalidates its dependent angle.
+static bool     s_selected[N_PHASES];
+static int      s_planned, s_completed, s_passed;
+
+static void skipUnselected() {
+    while (s_phase < P_DONE && !s_selected[s_phase]) ++s_phase;
+}
+
+static void complete() {
+    s_phase = P_DONE;
+    s_need_init = false;
+    s_restore_pending = false;
+    const bool partial = s_passed != s_planned;
+    if (!s_passed) s_failure = "Disarmed: no autotune gains accepted";
+    else if (partial) s_failure = "Disarmed: partial autotune, check gains";
+    char b[50];
+    snprintf(b, sizeof(b), "Autotune accepted %d/%d phases", s_passed, s_planned);
+    mav_stream::queueStatusText(partial ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO, b);
+    if (s_passed) params::requestSaveAll();  // Core-0 persists after disarm
+}
+
 
 // Limit-cycle measurement.
 static int      s_sign = 0;            // Schmitt-trigger sign of the signal
@@ -175,14 +197,30 @@ void start(bool depth_ok) {
                 s_original_gains[phase][term] = *GAIN_FIELDS[phase][term];
     s_restore_pending = true;
     s_failure = nullptr;
+    const float requested = g_params.atune_axes;
+    const int mask = requested >= 1 && requested <= 15 && requested == (int)requested
+                   ? (int)requested : 0;
+    s_planned = s_completed = s_passed = 0;
+    for (int i = 0; i < N_PHASES; ++i) {
+        s_selected[i] = i == P_DEPTH ? (depth_ok && (mask & 8)) : (mask & (1 << (i % 3)));
+        if (s_selected[i]) ++s_planned;
+    }
     s_phase = P_RATE_ROLL;
+    skipUnselected();
     s_need_init = true;
     s_depth_ok = depth_ok;
-    s_hold_captured = false;   // re-capture the hold depth on the next update()
-    if (!depth_ok) {
+    s_hold_captured = false;
+    if (!s_planned) {
+        s_need_init = false;
+        s_restore_pending = false;
+        s_failure = mask ? "Disarmed: autotune needs fresh depth"
+                         : "Disarmed: invalid ATUNE_AXES";
+        return;
+    }
+    if (!depth_ok && (mask & 8)) {
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
                                     "Autotune: no depth sensor - skipping depth phase");
-    } else {
+    } else if (depth_ok && (mask & 7)) {
         mav_stream::queueStatusText(MAV_SEVERITY_INFO,
                                     "Autotune: holding depth during attitude phases");
     }
@@ -203,39 +241,34 @@ static void initPhase(float roll, float pitch, float yaw, float depth, uint32_t 
     attitude::reset();
 }
 
-static void applyGains(int phase, float Ku, float Tu) {
-    float Kp = 0.33f * Ku;
-    float Ki = (Tu > 0) ? Kp / (0.5f * Tu) : 0.0f;
-    float Kd = Kp * (Tu / 3.0f);
-    // Clamp against THIS loop family's envelope, not one global set — see LIMITS.
+// The family ceiling and the envelope around the run-start snapshot
+// both apply. A disabled term stays disabled, including yaw D.
+static bool applyGains(int phase, float Ku, float Tu) {
+    const float kp = 0.33f * Ku;
+    float values[3] = {kp, kp / (0.5f * Tu), kp * (Tu / 3.0f)};
     const GainLimit& L = LIMITS[phase];
-    // A limit of 0 means "this family does not use this term", not "clip it and warn".
-    // The angle loops are P-only (LIMITS ki = kd = 0) while Ziegler-Nichols always computes a
-    // non-zero Ki, so `Ki > L.ki` was ALWAYS true and every angle phase reported CLAMP by
-    // construction -- which is why RollAng/PitchAng/YawAng all showed it with I=0 D=0 on
-    // 2026-08-07. A warning that fires every time carries no information and buries the
-    // clamps that matter.
-    bool clipped = (L.kp > 0 && Kp > L.kp)
-                || (L.ki > 0 && Ki > L.ki)
-                || (L.kd > 0 && Kd > L.kd);
-    Kp = constrain(Kp, 0.0f, L.kp);
-    Ki = constrain(Ki, 0.0f, L.ki);
-    Kd = constrain(Kd, 0.0f, L.kd);
-    // ONE line per phase, inside the 50-char STATUSTEXT budget. A clamp is folded in as a
-    // suffix rather than a second message: the cross-core queue is only 4 deep, and two
-    // messages per phase risks a genuinely important WARNING being dropped behind an INFO.
-    // "CLAMP" matters because it means the tune wanted a gain the envelope refused — the
-    // number that landed is a limit, not a result.
-    {
-        char b[64];
-        snprintf(b, sizeof(b), "%s Tu=%.2f P=%.3f I=%.3f D=%.4f%s",
-                 PHASE_TAG[phase], (double)Tu,
-                 (double)Kp, (double)Ki, (double)Kd, clipped ? " CLAMP" : "");
-        mav_stream::queueStatusText(clipped ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO, b);
+    const float ceilings[3] = {L.kp, L.ki, L.kd};
+    bool clipped = false;
+    for (int term = 0; term < 3; ++term) {
+        if (!GAIN_FIELDS[phase][term]) { values[term] = 0; continue; }
+        const float initial = s_original_gains[phase][term];
+        const float lower = 0.25f * initial;
+        const float upper = fminf(4.0f * initial, ceilings[term]);
+        if (!isfinite(initial) || initial < 0 || lower > upper || !isfinite(values[term]))
+            return false;  // refuse the whole phase before changing any term
+        const float bounded = constrain(values[term], lower, upper);
+        if (bounded != values[term]) clipped = true;
+        values[term] = bounded;
     }
-    const float values[] = { Kp, Ki, Kd };
     for (int term = 0; term < 3; ++term)
         if (GAIN_FIELDS[phase][term]) *GAIN_FIELDS[phase][term] = values[term];
+
+    char b[50];
+    snprintf(b, sizeof(b), "%s%s P=%.4g I=%.4g D=%.4g",
+             PHASE_TAG[phase], clipped ? " CLAMP" : "",
+             (double)values[0], (double)values[1], (double)values[2]);
+    mav_stream::queueStatusText(clipped ? MAV_SEVERITY_WARNING : MAV_SEVERITY_INFO, b);
+    return true;
 }
 
 // Track amplitude + Schmitt-trigger half-cycles of the phase signal (hysteresis `hyst`
@@ -297,12 +330,15 @@ static float medianHalfMs() {
                           : 0.5f * ((float)v[s_half_n / 2 - 1] + (float)v[s_half_n / 2]);
 }
 
+static float amplitudeLimit() {
+    return s_phase <= P_RATE_YAW ? AMP_MAX_RATE :
+           s_phase <= P_ANG_YAW ? AMP_MAX_ANG : AMP_MAX_DEPTH;
+}
+
 static bool measurementIsValid(float hyst, const char** why) {
     if (s_period_n < MIN_PERIODS) { *why = "no limit cycle"; return false; }
     if (s_amp < hyst * AMP_MARGIN) { *why = "amplitude too small"; return false; }
-    const float amp_max = (s_phase <= P_RATE_YAW) ? AMP_MAX_RATE
-                        : (s_phase <= P_ANG_YAW)  ? AMP_MAX_ANG : AMP_MAX_DEPTH;
-    if (s_amp > amp_max) { *why = "amplitude too large"; return false; }
+    if (s_amp > amplitudeLimit()) { *why = "amplitude too large"; return false; }
 
     s_med_half_ms = medianHalfMs();
     if (s_med_half_ms <= 0.0f) { *why = "no usable period"; return false; }
@@ -336,8 +372,10 @@ static void finishPhase() {
         snprintf(ok, sizeof(ok), "%s n%d a%.2f T%.2f ok%d%%", PHASE_TAG[s_phase],
                  s_half_n, (double)s_amp, (double)Tu, (int)(s_ok_frac * 100.0f + 0.5f));
         mav_stream::queueStatusText(MAV_SEVERITY_INFO, ok);
-        applyGains(s_phase, Ku, Tu);
-    } else {
+        if (applyGains(s_phase, Ku, Tu)) ++s_passed;
+        else why = "invalid gain envelope";
+    }
+    if (why) {
         // Keep the existing gains and SAY SO. A silently-skipped phase used to be
         // indistinguishable from a successful one: the only message autotune ever emitted
         // was "finished". motor_tune already reports both its results and its failures.
@@ -355,39 +393,36 @@ static void finishPhase() {
                  (int)(s_ok_frac * 100.0f + 0.5f));
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING, d);
 
-        abort();
-        s_failure = "Disarmed: autotune measurement failed";
-        return;
+        // Do not start another phase after a measured excessive excursion.
+        // Other quality failures leave independent axes eligible.
+        if (s_amp > amplitudeLimit()) {
+            complete();
+            return;
+        }
+        if (s_phase <= P_RATE_YAW) {
+            s_selected[s_phase + P_ANG_ROLL] = false;
+            ++s_completed; // dependent angle skipped
+            snprintf(b, sizeof(b), "%s skipped: rate failed", PHASE_TAG[s_phase + P_ANG_ROLL]);
+            mav_stream::queueStatusText(MAV_SEVERITY_WARNING, b);
+        }
     }
-    s_phase++;
+    ++s_completed;
+    ++s_phase;
+    skipUnselected();
     s_need_init = true;
-    if (s_phase >= N_PHASES) {
-        s_phase = P_DONE;
-        s_restore_pending = false;
-        char b[64];
-        snprintf(b, sizeof(b), "Autotune complete, all %d phases tuned", N_PHASES);
-        mav_stream::queueStatusText(MAV_SEVERITY_INFO, b);
-        params::requestSaveAll();   // Core-0 writes flash
-    }
+    if (s_phase == P_DONE) complete();
 }
 
 bool update(float roll, float pitch, float yaw,
             float gx, float gy, float gz, float depth,
-            float dt, uint32_t now,
+            bool depthFresh, float dt, uint32_t now,
             float& out_roll, float& out_pitch, float& out_yaw, float& out_thr) {
     out_roll = out_pitch = out_yaw = out_thr = 0;
     if (s_phase < 0 || s_phase >= P_DONE) return false;
 
-    // Skip the depth phase outright with no depth sensor: its relay switches on the sign
-    // of (depth - reference), so a constant 0 never crosses and it would command a fixed
-    // +A_HEAVE for the entire phase timeout, open-loop, with the runaway guard blind too.
-    if (s_phase == P_DEPTH && !s_depth_ok) {
-        s_phase = P_DONE;
-        s_restore_pending = false;
-        char b[64];
-        snprintf(b, sizeof(b), "Autotune done, %d tuned, depth skipped", N_PHASES - 1);
-        mav_stream::queueStatusText(MAV_SEVERITY_INFO, b);
-        params::requestSaveAll();
+    if (s_depth_ok && (!depthFresh || !isfinite(depth))) {
+        abort();
+        s_failure = "Disarmed: autotune depth lost, gains restored";
         return false;
     }
 
@@ -433,16 +468,14 @@ bool update(float roll, float pitch, float yaw,
             float sig = (axis == 2) ? wrapPi(ang - s_ref) : (ang - s_ref);
             const bool finished = measure(sig, now, H_ANG);
             float rate_cmd = (s_sign > 0) ? -A_RATE : A_RATE;
-            float gyro[3] = { gx, gy, gz };
             // Active axis follows the relay rate command; passive axes damp to 0.
             out_roll  = attitude::rateAxis(0, (axis == 0) ? rate_cmd : 0, gx, dt);
             out_pitch = attitude::rateAxis(1, (axis == 1) ? rate_cmd : 0, gy, dt);
             out_yaw   = attitude::rateAxis(2, (axis == 2) ? rate_cmd : 0, gz, dt);
-            (void)gyro;
             if (finished) finishPhase();
             break;
         }
-        // ---- Depth loop: relay heave by depth-error sign, hold attitude level ----
+        // ---- Depth loop: relay heave by depth-error sign, damp angular rates ----
         case P_DEPTH: {
             float sig = depth - s_ref;
             const bool finished = measure(sig, now, H_DEPTH);
@@ -464,6 +497,13 @@ bool update(float roll, float pitch, float yaw,
             return false;
     }
 
+    // The caller can miss its disarm lock for one pass. Never publish
+    // the final relay command while the disarm is pending.
+    if (s_phase == P_DONE) {
+        out_roll = out_pitch = out_yaw = out_thr = 0;
+        return false;
+    }
+
     // Hold the captured depth through every phase EXCEPT the depth phase, which must be free
     // to excite heave -- holding it there would fight the very relay being measured.
     //
@@ -480,7 +520,7 @@ bool update(float roll, float pitch, float yaw,
 float progress() {
     if (s_phase < 0) return 0.0f;
     if (s_phase >= P_DONE) return 1.0f;
-    return (float)s_phase / (float)N_PHASES;
+    return s_planned ? (float)s_completed / (float)s_planned : 0.0f;
 }
 
 // Live measurement, for the AT_* telemetry. periodTu()/consensusPct() are only meaningful
