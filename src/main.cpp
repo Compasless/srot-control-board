@@ -149,6 +149,10 @@ void setup() {
     // A slave may still hold a line low after a warm reset.
     if (!i2cBusRecover(PIN_I2C0_SDA, PIN_I2C0_SCL))
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "I2C0 lines held low at startup");
+    char lines[40];
+    snprintf(lines, sizeof(lines), "I2C0 pre-Wire SDA=%d SCL=%d",
+             digitalRead(PIN_I2C0_SDA), digitalRead(PIN_I2C0_SCL));
+    mav_stream::queueStatusText(MAV_SEVERITY_INFO, lines);
     if (!i2cBusRecover(PIN_I2C1_SDA, PIN_I2C1_SCL))
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "I2C1 lines held low at startup");
     Wire.begin(PIN_I2C0_SDA, PIN_I2C0_SCL, I2C0_FREQ);

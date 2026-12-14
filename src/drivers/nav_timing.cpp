@@ -26,6 +26,12 @@ extern "C" void srot_nav_complete(uint8_t address, uint32_t elapsed, int error, 
     if (d == Baro && result == Deferred) bar30::noteDeferredTransfer();
 }
 
+void baroClear() {
+    portENTER_CRITICAL(&mux);
+    ++windows[active].bus[Baro].clears;
+    portEXIT_CRITICAL(&mux);
+}
+
 void observe(uint32_t us, uint32_t cycles, uint32_t mhz, Activity a, Activity b) {
     portENTER_CRITICAL(&mux);
     windows[active].observe(us, cycles, mhz, a, b);
