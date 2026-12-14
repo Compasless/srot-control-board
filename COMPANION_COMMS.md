@@ -1586,3 +1586,30 @@ clear, reset and PROM validation path without changing the calibration or
 NVS. Wait for the Bar30 ready STATUSTEXT, BARO_HEALT=0, BARO_INIT=0 and
 fresh SCALED_PRESSURE2 before treating depth as available. Existing
 companions need no change. All pressure units and depth signs are unchanged.
+
+## Opt-in control trace for Bondor PID recordings
+
+ICM control builds advertise named value `CTRL_CAP=1`. On a direct link send
+`MAV_CMD_SET_MESSAGE_INTERVAL` with p1=350, p2=100000 microseconds and
+p3=21315. Renew every 2 seconds. The shared stream expires after 5 seconds,
+or stops with p2=-1 or 0. Other intervals are denied for this array.
+The ordinary p3=0 RPM evidence subscription is independent.
+
+`DEBUG_FLOAT_ARRAY` name `CTRL_TRACE`, array ID 21315, carries a control
+snapshot timestamped in ESP32 boot microseconds. At most 10 snapshots/s
+are sent after normal traffic with UART headroom. Use the timestamp to
+deduplicate recorder rows. NaN denotes unavailable data.
+
+| Float slots | Meaning |
+| --- | --- |
+| 0-7 | M1-8 requested DShot codes at publication before downstream inhibition. Inactive slots are zero. |
+| 8-10 | Shaped body-rate targets before PID target filtering, rad/s, X/Y/Z |
+| 11 | Depth target, m positive down, in closed-loop depth modes |
+| 12-13 | Active output bitmask, schema version 1 |
+| 14-16 | Controller gyro rates, rad/s, X/Y/Z |
+| 17-19 | Roll, pitch, yaw in radians |
+| 20 | Measured depth in m positive down |
+
+ESC RPM remains an asynchronous measurement with its own validity.
+Do not infer actuator motion from a command or use the disarmed depth
+preview as a setpoint. This stream changes no persistent settings.

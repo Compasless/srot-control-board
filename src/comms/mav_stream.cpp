@@ -18,6 +18,9 @@
 #include "drivers/bar30.h"           // jitterP2P() — why depth withdrew
 #include "comms/ui_log.h"
 #include "config.h"
+#ifdef SROT_ICM_CONTROL
+#include "control_trace.h"
+#endif
 #include "move_token.h"
 #include "state_types.h"
 #include <esp_ota_ops.h>
@@ -32,6 +35,10 @@ extern volatile uint32_t g_stack_hw[6];
 
 #ifndef MAV_CMD_SROT_MOVE
 #define MAV_CMD_SROT_MOVE 31000   // custom high-level move (see COMPANION_COMMS.md)
+#endif
+
+#ifdef SROT_ICM_CONTROL
+control_trace::Slot control_trace::slot;
 #endif
 
 namespace mav_stream {
@@ -1453,6 +1460,30 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms) {
     ++field;
 }
 
+#ifdef SROT_ICM_CONTROL
+static void sendControlTrace(uint32_t now) {
+    if (MAVLINK_SERIAL.availableForWrite() < 512 + MAVLINK_MAX_PACKET_LEN) return;
+    float data[58]{};
+    uint64_t stamp;
+    {
+        StateLock lk(g_state.mtx_thrusters, 0);
+        auto& slot = control_trace::slot;
+        if (!lk.ok() || !slot.due(now)) return;
+        if (!slot.ready(esp_timer_get_time())) {
+            slot.requested = true;
+            return;
+        }
+        stamp = slot.stamp;
+        memcpy(data, slot.data, sizeof(slot.data));
+        slot.sent(now); // drop rather than queue/retry under TX contention
+    }
+    mavlink_message_t m;
+    mavlink_msg_debug_float_array_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
+        stamp, "CTRL_TRACE", control_trace::ID, data);
+    mav::tx(m);
+}
+#endif
+
 void update(uint32_t now) {
     configBanner(now);
     static uint32_t t_hb = 0, t_sys = 0, t_att = 0, t_imu = 0,
@@ -1614,6 +1645,9 @@ void update(uint32_t now) {
         // FRAME_REVERSE. In AUTO the board ramps its own demand, which the companion
         // otherwise never sees, so models that learn hull speed from demand went silent
         // for exactly the verbs a mission uses most.
+#ifdef SROT_ICM_CONTROL
+        diagnostic("CTRL_CAP", 1.0f);
+#endif
         diagnostic("DEM_FWD", controlDemandFwd());
         diagnostic("DEM_LAT", controlDemandLat());
         diagnostic("CURR", s.curr);
@@ -1811,6 +1845,9 @@ void update(uint32_t now) {
     sendEscReplyRate(s, iv_nvf);
 #ifdef SROT_ICM42605
     sendNavTiming(now, iv_nvf);
+#endif
+#ifdef SROT_ICM_CONTROL
+    sendControlTrace(now);
 #endif
 }
 

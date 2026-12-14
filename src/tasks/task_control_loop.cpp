@@ -7,6 +7,9 @@
 #include "control/flight_iram.h"
 #include "tasks.h"
 #include "config.h"
+#ifdef SROT_ICM_CONTROL
+#include "control_trace.h"
+#endif
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
 #include "flight_schedule.h"
@@ -1627,6 +1630,23 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 g_state.thrusters.output_valid = in.direction_snapshot_valid;
 #ifdef SROT_ICM_CONTROL
                 outputPublished = g_state.thrusters.output_valid;
+                if (control_trace::slot.requested && outputPublished) {
+                    rotation::Vector target{};
+                    const bool gyro = in.imu_ok &&
+                        micros() - in.control_gyro_stamp_us < ICM_GYRO_FRESHNESS_US;
+                    const bool tracking = armed && !kill_inhibit && !in.pico_recovery_pending &&
+                        !test_active && !at_active && !mt_active;
+                    const bool rates = tracking && gyro && attitude::trackingTarget(target);
+                    const bool depthLoop = tracking && in.depth_ok &&
+                        (in.mode == FlightMode::DEPTH_HOLD || in.mode == FlightMode::SURFACE ||
+                         (in.mode == FlightMode::AUTO && movement::type() != movement::Type::STYLE));
+                    control_trace::slot.capture(esp_timer_get_time(), dshot, mixer::activeOutputMask(),
+                        rates ? target.x : NAN, rates ? target.y : NAN, rates ? target.z : NAN,
+                        depthLoop ? depth::target() : NAN,
+                        gyro ? in.gx : NAN, gyro ? in.gy : NAN, gyro ? in.gz : NAN,
+                        in.imu_ok ? in.roll : NAN, in.imu_ok ? in.pitch : NAN,
+                        in.imu_ok ? in.yaw : NAN, in.depth_ok ? in.depth : NAN);
+                }
                 previousRateControl = armed && in.imu_ok && !test_active && !at_active && !mt_active &&
                     !kill_inhibit && !in.pico_recovery_pending && in.direction_snapshot_valid &&
                     usesSharedFlightRates(in.mode) &&

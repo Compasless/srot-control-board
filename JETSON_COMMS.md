@@ -330,3 +330,5 @@ means unavailable, including during a state lock miss. The bank's count field
 still indicates presence, which can come from extended telemetry alone.
 Signed ESC_STATUS retains its separate direction requirement. No Pico protocol,
 control, parameter, arming or failsafe change is required.
+
+See [opt-in control trace for Bondor recordings](COMPANION_COMMS.md#opt-in-control-trace-for-bondor-pid-recordings) for the independent DEBUG_FLOAT_ARRAY subscription.

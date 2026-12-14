@@ -19,6 +19,9 @@
 #include "drivers/hull_pressure_gauge.h"
 #include "drivers/bar30_bus.h"
 #include "config.h"
+#ifdef SROT_ICM_CONTROL
+#include "control_trace.h"
+#endif
 #include "control/mixer.h"
 #include "state_types.h"
 #include "move_token.h"
@@ -890,6 +893,14 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         }
 
         case MAV_CMD_SET_MESSAGE_INTERVAL:
+#ifdef SROT_ICM_CONTROL
+            if (p[0] == MAVLINK_MSG_ID_DEBUG_FLOAT_ARRAY && p[2] == control_trace::ID) {
+                StateLock lk(g_state.mtx_thrusters, 0);
+                if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
+                return control_trace::slot.subscribe(millis(), p[1])
+                    ? MAV_RESULT_ACCEPTED : MAV_RESULT_DENIED;
+            }
+#endif
             // p1 = msgid, p2 = interval µs (>0 set, 0 default, <0 disable). The companion's
             // whole loop rate ceiling was this command's absence.
             return mav_stream::setMessageInterval((uint32_t)p[0], (int32_t)p[1])

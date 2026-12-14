@@ -34,10 +34,8 @@ void setMeasurement(rotation::Quaternion attitude, uint32_t gyroStampUs,
                     const icm_control_sample::RateSample* earlier = nullptr, unsigned count = 0);
 // Drop derivative and slew history across a sensor or filter restart.
 void resetRateMeasurement();
-#ifdef SROT_ICM_VIBRATION_LOG
 // The rate command computed for the current control tick, before the PID target filter.
 bool trackingTarget(rotation::Vector& target);
-#endif
 // Preserve the rate PIDs and shaped commands during an armed mode handoff.
 void handoff();
 float headingRate(rotation::Vector bodyRates);
