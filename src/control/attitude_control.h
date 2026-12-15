@@ -41,6 +41,10 @@ const control_trace::Controllers& controlTrace();
 // Preserve the rate PIDs and shaped commands during an armed mode handoff.
 void handoff();
 float headingRate(rotation::Vector bodyRates);
+// The yaw rate that closes a heading error on the braking curve ATC_ACC_Y_MAX allows,
+// the same law heading hold uses. A linear err * ATC_ANG_YAW_P asks to brake faster
+// than the shaped rate can follow, and the hull carries past the target.
+float headingClosingRate(float error, float rateLimit);
 
 // A signed turn about a world axis captured from the selected body axis.
 // Yaw uses local down so a yaw turn can also level the vehicle.
