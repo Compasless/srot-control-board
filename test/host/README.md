@@ -30,6 +30,7 @@ and may not compile against an older API.
 | arming / arming_rmt | Actual firmware pre-arm admission. Fresh Hall power cut refuses with invalid voltage, source expiry and unknown states are distinguished, and mutex, bench and mode checks remain exercised. |
 | stunt | Actual spin controller across all axes and both rate signs. Oscillation and wrong-way motion cannot complete a turn, reversals undo progress, and abort/restart clears accumulated rotation. |
 | rate_feedforward | Actual PID and STABILIZE/ACRO entry points. Feedforward saturation, unwind, allocation starvation, zero-FF compatibility and invalid-input state preservation. |
+| depth_filter | Actual depth controller. DEPTH_FLTE removes a single 4 cm pressure-sample step while a real depth change still drives heave; DEPTH_SLEW bounds every tick; both off by default and neither moves the steady output. |
 | depth_carry | Actual depth controller on a heavy hull. An armed DEPTH_HOLD to AUTO switch keeps the integrator and the held target; the old reset sinks the hull, the kept controller does not. The decision table refuses disarmed, depth-invalid and other modes. |
 | pid_limits | Actual PID and rate/depth entry points. Integral ceilings in output units across Ki values, gain changes, tightened/zero limits, effort transfers and zero-Ki clearing. |
 | trim | Actual attitude/depth/feedforward modules: nonunit/zero Ki, signed transfers, clamps and current/next-cycle effort conservation. |

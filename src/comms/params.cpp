@@ -186,6 +186,8 @@ static const Desc SCALARS[] = {
     { "DEPTH_P",        "DEPTH_P",        &g_params.depth_p,        DEF_DEPTH_P },
     { "DEPTH_I",        "DEPTH_I",        &g_params.depth_i,        DEF_DEPTH_I },
     { "DEPTH_D",        "DEPTH_D",        &g_params.depth_d,        DEF_DEPTH_D },
+    { "DEPTH_FLTE",     "DEPTH_FLTE",     &g_params.depth_flte,     DEF_DEPTH_FLTE },
+    { "DEPTH_SLEW",     "DEPTH_SLEW",     &g_params.depth_slew,     DEF_DEPTH_SLEW },
     // Live-tunable so a jitter trip at the water can be raised over UDP instead of needing
     // a USB flash mid-session. 0 falls back to the compiled default.
     { "BARO_JIT_MAX",   "BARO_JIT_MAX",   &g_params.baro_jit_max,   15.0f },

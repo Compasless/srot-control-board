@@ -43,6 +43,14 @@ bool updatedThisTick() { return s_updated; }
 // strictly worse than an absent one: absence fails their guard closed, staleness passes it
 // for the wrong reason. 0 = never run.
 static uint32_t s_last_run_ms = 0;
+// DEPTH_FLTE state: the depth the P and I terms act on. A single 20 Hz pressure sample
+// can step several centimetres, and unfiltered P turns that step straight into a heave
+// kick that the roll pair (which also carries heave) passes on as a jerk.
+static float s_filt_depth = 0;
+static bool  s_filt_ready = false;
+// DEPTH_SLEW state: the last output, so the next one moves at most DEPTH_SLEW per second.
+static float s_prev_out = 0;
+static bool  s_out_ready = false;
 
 void reset(float current_depth) {
     s_target = current_depth;
@@ -56,6 +64,8 @@ void reset(float current_depth) {
     // A reset controller has no valid error/output until it runs again. Clearing this stops
     // the pre-reset values from being reported as if they described the new state.
     s_last_run_ms = 0;
+    s_filt_ready = false;
+    s_out_ready = false;
 }
 
 void setTarget(float depth_m) { s_target = depth_m; }
@@ -168,8 +178,35 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
     // Positive downward motion needs upward damping. Include it in the PID
     // torque sum before conditional integration and the output clamp.
     const float damping = s_pressure_timing ? g_params.depth_d*pressureRate(meas_depth, now_ms) : 0.0f;
-    const float out = s_pid.update(-s_target, -meas_depth, dt, damping);
-    s_last_err  = (-s_target) - (-meas_depth);   // == meas_depth - s_target
+    // DEPTH_FLTE: first-order low-pass on measured depth for P and I. The damping term
+    // keeps its own timestamped pressure-rate filter above.
+    float depth = meas_depth;
+    const float fc = g_params.depth_flte;
+    if (fc > 0.0f && isfinite(meas_depth) && dt > 0.0f) {
+        if (!s_filt_ready) {
+            s_filt_depth = meas_depth;
+            s_filt_ready = true;
+        } else {
+            const float rc = 1.0f / (6.2831853f * fc);
+            s_filt_depth += dt / (rc + dt) * (meas_depth - s_filt_depth);
+        }
+        depth = s_filt_depth;
+    } else {
+        s_filt_depth = meas_depth;
+        s_filt_ready = isfinite(meas_depth);
+    }
+    float out = s_pid.update(-s_target, -depth, dt, damping);
+    // DEPTH_SLEW: the heave demand ramps instead of stepping. At 2/s full heave is
+    // reached in 0.5 s, which keeps the SURFACE failsafe prompt.
+    const float slew = g_params.depth_slew;
+    if (slew > 0.0f && s_out_ready && dt > 0.0f && isfinite(out)) {
+        const float step = slew * dt;
+        if (out > s_prev_out + step) out = s_prev_out + step;
+        if (out < s_prev_out - step) out = s_prev_out - step;
+    }
+    s_prev_out = out;
+    s_out_ready = isfinite(out);
+    s_last_err  = (-s_target) - (-depth);   // == depth - s_target, as the loop saw it
     s_last_out  = out;
 #ifdef SROT_ICM_CONTROL
     s_updated = true;
