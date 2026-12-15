@@ -61,6 +61,9 @@ struct Params {
     float rat_yaw_fltd, rat_yaw_fltt;
     // Depth-hold PID
     float depth_p, depth_i, depth_d;
+    // DEPTH_FLTE (Hz) low-pass on the measured depth the P and I terms see; 0 = raw.
+    // DEPTH_SLEW (heave per second) limit on how fast the depth output may change; 0 = off.
+    float depth_flte, depth_slew;
     // BARO_JIT_MAX -- peak-to-peak mbar above which the baro is declared unhealthy.
     float baro_jit_max;
     float hull_ref_kpa;   // Stored ambient absolute pressure for the OLED gauge.
