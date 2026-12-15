@@ -242,6 +242,31 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
     return out;
 }
 
+SROT_FLIGHT_IRAM float surface(float meas_depth, float dt) {
+    if (isfinite(meas_depth) && meas_depth < FS_SURFACE_DEPTH_M) {
+        // Floating. Hold no integrator against a target the hull is already above.
+        s_pid.reset();
+        s_target = fmaxf(0.0f, meas_depth);
+        s_prev_out = 0;
+        s_out_ready = true;
+        s_last_err = 0;
+        s_last_out = 0;
+        s_last_run_ms = millis();
+#ifdef SROT_ICM_CONTROL
+        s_updated = true;
+#endif
+        return 0.0f;
+    }
+    // Entered from a mode that ran no depth loop: start the ascent where the hull is,
+    // not from a stale target. And never hold a target below a hull that is rising
+    // faster than the ramp on its own buoyancy: that would push it back down.
+    if (!outputFresh() || !isfinite(s_target)) reset(meas_depth);
+    if (isfinite(meas_depth)) s_target = fminf(s_target, meas_depth);
+    s_target = fmaxf(0.0f, s_target - SURFACE_ASCENT_M_S * dt);
+    float target;
+    return update(0, meas_depth, dt, target);
+}
+
 // --- OBSERVABILITY: prove the sign without arming ----------------------------
 //
 // AUDIT R1 has stood since the beginning: this loop has NEVER run closed, because the Bar30

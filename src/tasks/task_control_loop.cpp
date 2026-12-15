@@ -356,9 +356,7 @@ static void computeDemands(const LoopIn& in, float dt,
                                 in.roll, in.pitch, in.yaw, gx, gy, gz, dt,
                                 roll, pitch, yaw);
             if (in.depth_ok) {
-                depth::setTarget(0.0f);
-                float tgt;
-                thr = depth::update(0, in.depth, dt, tgt);
+                thr = depth::surface(in.depth, dt);
             } else {
                 // No depth sensor: the PID would see target 0 - measured 0 = no error and
                 // command NO vertical thrust, i.e. a leak/battery/GCS failsafe would leave

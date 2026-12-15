@@ -37,6 +37,12 @@ float estimatedDepth();
 // writes the current target depth to target_out.
 float update(float stick_throttle, float meas_depth, float dt, float& target_out);
 
+// SURFACE, one step. The target rises toward 0 at SURFACE_ASCENT_M_S instead of
+// stepping there, so the heave demand stays clear of saturation and the attitude keeps
+// its thrust; shallower than FS_SURFACE_DEPTH_M the hull is floating, and no thrust
+// pushes it up (it would only draw air into the vertical tunnels and drain the pack).
+float surface(float meas_depth, float dt);
+
 // Directly set the held depth target (used by PATTERN headroom moves).
 void setTarget(float depth_m);
 float target();

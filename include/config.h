@@ -779,6 +779,10 @@
 // Only applies with a working depth sensor; the blind open-loop ascent keeps pushing.
 #define FS_SURFACE_DEPTH_M      0.25f       // m — "at the surface" (positive-down)
 #define FS_SURFACE_HOLD_MS      5000
+// SURFACE raises its depth target at this rate rather than stepping it to 0. A step
+// saturated the vertical pair in water (2026-12-14): 3-4.5 cm/s up, nose up to 31 deg.
+// Disarmed, the same hull rose ~10 cm/s; this is faster than either.
+#define SURFACE_ASCENT_M_S      0.25f
                                             // (5 s tolerates a few missed beats over lossy LoRa;
                                             //  USB/UDP heartbeat at 1 Hz reliably, so still safe)
 
