@@ -23,6 +23,7 @@ root = args.source.resolve()
 cases = {
     'icm_control': ['control/attitude_control.cpp'],
     'depth_rate_aid': ['control/depth_control.cpp'],
+    'depth_carry': ['control/depth_control.cpp'],
     'icm_turns': ['control/attitude_control.cpp', 'control/depth_control.cpp',
                   'control/stunt.cpp', 'control/pattern.cpp', 'control/movement.cpp'],
     'icm_output_isolated': [],
