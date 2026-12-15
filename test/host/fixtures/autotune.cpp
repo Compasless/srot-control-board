@@ -77,7 +77,7 @@ int main() {
     g_params.depth_d = 1;
     autotune::start(true);
     autotune::applyGains(autotune::P_DEPTH, 10.0f, 2.0f);
-    assert(g_params.depth_d == DEF_DEPTH_D);
+    assert(g_params.depth_d == 1.0f);  // the depth D ceiling, which admits the default
     autotune::abort();
     g_params.atune_axes = 15;
     const Params original = g_params;

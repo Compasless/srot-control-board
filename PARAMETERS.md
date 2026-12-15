@@ -113,16 +113,18 @@ Outer angle loop: `error × ATC_ANG_*_P → desired rate`. Inner rate loop:
 
 | Param | Unit | Default | What it does |
 |---|---|---|---|
-| `ATC_ANG_RLL_P` **[R]** | 1/s | 4.5 | Roll angle→rate P. Higher = stiffer level-hold. |
-| `ATC_ANG_PIT_P` **[R]** | 1/s | 4.5 | Pitch angle→rate P. |
-| `ATC_ANG_YAW_P` **[R]** | 1/s | 4.5 | Yaw **heading-hold** P (used when yaw stick centred). |
-| `ATC_RAT_RLL_P/I/D` **[R]** | — | 0.135 / 0.090 / 0.0036 | Roll rate PID (torque ∈ ±1). |
+| `ATC_ANG_RLL_P` **[R]** | 1/s | 4.0 | Roll angle→rate P. Higher = stiffer level-hold. |
+| `ATC_ANG_PIT_P` **[R]** | 1/s | 4.0 | Pitch angle→rate P. |
+| `ATC_ANG_YAW_P` **[R]** | 1/s | 6.0 | Yaw **heading-hold** P (used when yaw stick centred). |
+| `ATC_RAT_RLL_P/I/D` **[R]** | — | 0.035 / 0.015 / 0.0006 | Roll rate PID (torque ∈ ±1). As flown untethered 2026-12-15 on the seven-thruster hull; 0.135 / 0.090 / 0.0036 was the eight-thruster commissioning tune. |
 | `ATC_RAT_RLL_IMAX` **[R]** | normalized torque | 0.444 | Integral output ceiling. Zero disables integral output. |
 | `ATC_RAT_RLL_FF` **[R]** | — | 0.0 | Roll rate feedforward — crisper small commands. |
-| `ATC_RAT_PIT_P/I/D` **[R]** | — | 0.135 / 0.090 / 0.0036 | Pitch rate PID. |
+| `ATC_RAT_PIT_P/I/D` **[R]** | — | 0.045 / 0.018 / 0.0015 | Pitch rate PID, as flown 2026-12-15. |
 | `ATC_RAT_PIT_IMAX` / `_FF` **[R]** | normalized torque / — | 0.444 / 0.0 | Pitch integral output ceiling / feedforward. |
-| `ATC_RAT_YAW_P/I/D` **[R]** | — | 0.180 / 0.018 / 0.0 | Yaw rate PID (usually higher P, lower I than roll/pitch). |
+| `ATC_RAT_YAW_P/I/D` **[R]** | — | 0.180 / 0.050 / 0.001 | Yaw rate PID (usually higher P, lower I than roll/pitch). |
 | `ATC_RAT_YAW_IMAX` / `_FF` **[R]** | normalized torque / — | 0.222 / 0.0 | Yaw integral output ceiling / feedforward. |
+| `ATC_ACC_R_MAX` / `_P_MAX` / `_Y_MAX` **[R]** | deg/s² | 70 / 70 / 90 | Largest angular acceleration an angle command asks for. Flown 2026-12-15; the old single default was 172. |
+| `ATC_RAT_RLL_PDMX` / `_PIT_` / `_YAW_` **[R]** | normalized torque | 1.0 / 1.0 / 0.3 | Bound on the rate loop's P+D output; yaw 0.3 as flown. |
 
 The integral accumulator stores normalized output effort. Positive Ki changes
 preserve that effort and change its accumulation rate. Setting Ki to zero clears
@@ -181,7 +183,7 @@ pack than a flat one.** All three mechanisms that would fix that ship **off**:
 
 | Mechanism | Param | Default | Note |
 |---|---|---|---|
-| Battery feedforward | `MOT_BAT_V_MAX` | **0** = off | set to the pack's full-charge voltage; needs the 2nd board's ESP-NOW broadcast (`ESPNOW_EN=1`). Reported as `BAT_COMP`; held through a lost source while armed |
+| Battery feedforward | `MOT_BAT_V_MAX` | **16.8** (4S full); 0 = off | set to the pack's full-charge voltage; needs the 2nd board's ESP-NOW broadcast (`ESPNOW_EN=1`). Reported as `BAT_COMP`; held through a lost source while armed |
 | Slow per-thruster RPM trim | `THR_TRIM_EN` | **0** = off | the recommended route; not water-validated |
 | Pico closed-loop RPM | `RPM_LOOP` | **0** = off | ⚠ **not recommended** — oscillates in the stabilisation path, see the `RPM_LOOP` row above |
 
@@ -191,10 +193,10 @@ tuned, treat "duration × speed" as repeatable only at a **constant** state of c
 | Param | Default | What it does |
 |---|---|---|
 | `MOVE_CRUISE_MAX` | 0.80 | Max normalized cruise speed (clamps the command's speed). |
-| `MOVE_ACCEL` | 2.5 | Translation speed ramp (/s) — smooth start, no lurch. |
+| `MOVE_ACCEL` | 1.25 | Translation speed ramp (/s) — smooth start, no lurch. |
 | `MOVE_BRAKE_GAIN` | 0.55 | Reverse-thrust fraction during the on-board brake. |
 | `MOVE_BRAKE_K` | 0.60 | Brake duration = K·cruise-speed (s) → stops with no drift. |
-| `MOVE_DEPTH_RATE` | 0.20 | Smooth dive/ascend rate (m/s) — no splash. |
+| `MOVE_DEPTH_RATE` | 0.10 | Smooth dive/ascend rate (m/s). 0.2 overshot a 0.2 m target by 12 cm in water; 0.1 by 3.7 cm (2026-12-15). |
 | `MOVE_YAW_RATE` | 45 | Default turn rate (deg/s) when the command's rate = 0. |
 
 ### Depth hold (real depth loop)
@@ -205,20 +207,20 @@ firmware updates. To roll back, set `DEPTH_P=0.5`, `DEPTH_I=0.1` and `DEPTH_D=0.
 
 | Param | Default | What it does |
 |---|---|---|
-| `DEPTH_P` **[R]** | 2.0 | Depth-error P (drives vertical thrust). |
-| `DEPTH_I` **[R]** | 0.1 | Depth integral gain. The integral can supply up to 1 m·s × the gain, capped at full normalized heave. |
-| `DEPTH_D` **[R]** | 1.0 | Gain on filtered downward rate from fresh Bar30 samples. |
-| `DEPTH_FLTE` | 0 | Low-pass cutoff (Hz) on the measured depth the P and I terms act on. 0 uses the raw reading. Try 2 Hz: it removes single-sample pressure steps while adding ~80 ms of lag. |
+| `DEPTH_P` **[R]** | 1.2 | Depth-error P (drives vertical thrust). |
+| `DEPTH_I` **[R]** | 0.3 | Depth integral gain. The integral can supply up to 1 m·s × the gain, capped at full normalized heave. |
+| `DEPTH_D` **[R]** | 0.2 | Gain on the downward rate (the estimator's, or filtered Bar30). 1.0 times the noisy pressure rate reversed the verticals 5-6 times a second in water; 0.2 was flown 2026-12-15. |
+| `DEPTH_FLTE` | 2 | Low-pass cutoff (Hz) on the measured depth the P and I terms act on. 0 uses the raw reading. 2 Hz, as flown 2026-12-15, removes single-sample pressure steps while adding ~80 ms of lag. |
 | `DEPTH_EST_W` | 3.0 | Crossover (rad/s) of the depth estimator that fuses the Bar30 with the ICM's earth-down acceleration (ICM-control builds). When it is ready (both sensors continuous, 1 s after a start) the damping term uses its velocity and the P and I terms its depth, in place of the differentiated pressure and `DEPTH_FLTE`. 0 restores the pressure-only path. Higher follows the pressure more closely and lets more of its noise through; 3 was best on the 2026-12-15 pool trace. Published as `DEPTH_VEL` (positive down) while in use. |
-| `DEPTH_SLEW` | 0 | Largest change of the depth output per second (normalized heave/s). 0 is off. Try 2: a sudden correction becomes a 0.5 s ramp, and SURFACE still reaches full heave in 0.5 s. |
-| `BARO_JIT_MAX` | 15.0 | Maximum pressure step or residual peak-to-peak change, in mbar. The health gate allows a bounded steady pressure trend. |
+| `DEPTH_SLEW` | 2 | Largest change of the depth output per second (normalized heave/s). 0 is off. 2, as flown 2026-12-15: a sudden correction becomes a 0.5 s ramp, and SURFACE still reaches full heave in 0.5 s. |
+| `BARO_JIT_MAX` | 25.0 | Maximum pressure step or residual peak-to-peak change, in mbar. The health gate allows a bounded steady pressure trend. |
 | `HULL_REF_KPA` | 0 | Ambient absolute pressure for the OLED hull gauge. While disarmed, send `-1` with the hull vented to save the current BME280 reading, enter a measured reference of 30–110 kPa, or enter `0` to clear the reference. |
 
 ### Thrust shaping & pilot feel (precision low-speed control)
 | Param | Unit | Default | What it does |
 |---|---|---|---|
 | `MOT_THST_EXPO` **[R]** | 0..1 | 0.65 | Thrust-curve linearizer (0 = linear, 1 = fully quadratic). Makes small commands give small predictable thrust. |
-| `MOT_SPIN_MIN` **[R]** | 0..1 | 0.10 | Minimum active output — the smallest command crosses the prop deadband. Raise until a tiny nudge just moves the sub. |
+| `MOT_SPIN_MIN` **[R]** | 0..1 | 0.03 | Minimum active output — the smallest command crosses the prop deadband. Raise until a tiny nudge just moves the sub. |
 | `MOT_SPIN_ARM` **[R]** | 0..1 | 0.0 | Armed idle. **0 = thrusters stopped at neutral** (fixed: previously crept forward). >0 = light forward idle. |
 | `PILOT_YAW_RATE` **[R]** | deg/s | 45 | Max yaw rate at full stick. **Lower (e.g. 10) for fine yaw.** Centre-stick then holds heading. |
 | `PILOT_EXPO` **[R]** | 0..1 | 0.30 | Stick expo (fine resolution near centre) for yaw + forward/lateral. |
@@ -262,7 +264,7 @@ success *and* refusal — is announced over `STATUSTEXT`.
 | `PM2_SRC` **[R]** | 2 | Battery-2 source (same codes). → BATTERY_STATUS id 1. |
 | `PM1_VMULT` **[R]** | **11.28** | **Divider RATIO** — battery volts per volt at the pin. **Units changed** (was 0.009088 volts-per-ADC-count): the reading now comes from `analogReadMilliVolts()`, which applies the chip's factory ADC calibration and removes the 11 dB attenuation non-linearity that no single multiplier could compensate — the reason the reported pack voltage was wrong. **Whatever you set is applied** (only ≤ 0 falls back to the default); a value below 0.5 gets a `STATUSTEXT` warning, at boot *and* when you set it, but it is still used. **Calibrate:** `PM1_VMULT_new = PM1_VMULT_now × (multimeter ÷ reported)`, ideally checked at two different pack voltages so a scale error is distinguishable from an offset. |
 | `PM2_VMULT` **[R]** | **1.0** | **Trim on the ESP-NOW thruster-pack voltage** — 1.0 = report exactly what the 2nd board sends. **Now live** (it was previously read by no code at all, so changing it had no effect) and **units changed** from the old 0.009088 volts-per-count. A stored value below 0.05 is migrated to 1.0 once at boot and announced over `STATUSTEXT` — a real write, so the param list shows the value actually in force. **Calibrate:** `PM2_VMULT_new = PM2_VMULT_now × (multimeter ÷ reported)`. Applied at the ESP-NOW ingest point, so the OLED, Battery 2, the `FS_BAT_*` failsafe, the mixer's voltage linearisation and the LoRa `aux_mv` field all use the same trimmed number. |
-| `LEAK_EN` **[R]** | 0 | Enable leak-sensor read + leak failsafe (real; not the compat `FS_LEAK_ENABLE`/`LEAK1_*`). |
+| `LEAK_EN` **[R]** | 1 | Enable leak-sensor read + leak failsafe (real; not the compat `FS_LEAK_ENABLE`/`LEAK1_*`). |
 
 ### Failsafe & arming (real ones)
 | Param | Default | What it does |
@@ -272,7 +274,7 @@ success *and* refusal — is announced over `STATUSTEXT`.
 | `FS_BAT_VOLTAGE` **[R]** | 13.2 | **THRUSTER**-pack low-battery threshold (V) — see the note below. For a 4S LiPo use **13.6** (3.4 V/cell). |
 | `ARMING_CHECK` **[R]** | 1 | 1 enforces sensor, leak, low-pack and fresh Hall power-cut pre-arm checks. 0 skips these bench checks. Mode admission always refuses STUNT / PATTERN / AUTOTUNE / MOTOR_TUNE / MOTOR_DETECT and pending autotune. Arm in a flight mode, then select a manoeuvre. |
 | `ATUNE` **[R]** | 0 | Momentary trigger: set 1 → relay auto-tune of all PID loops (auto-resets to 0; NVS save deferred to the comms core). |
-| `ESPNOW_EN` **[R]** | 0 | Start the WiFi/ESP-NOW 2nd-board link (thruster-kill + thruster-pack voltage). Live within ~50 ms; **setting it back to 0 does not stop the radio** — that needs a reboot. |
+| `ESPNOW_EN` **[R]** | 1 | Start the WiFi/ESP-NOW 2nd-board link (thruster-kill + thruster-pack voltage). Live within ~50 ms; **setting it back to 0 does not stop the radio** — that needs a reboot. |
 
 > **The battery failsafe watches the THRUSTER pack, not the electronics pack**, and it is
 > **inert until the ESP-NOW link from the 2nd board delivers a voltage** (`thr_volts` is 0

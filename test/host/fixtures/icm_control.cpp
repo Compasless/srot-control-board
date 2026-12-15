@@ -123,10 +123,12 @@ static void verifyFeedbackLimits() {
 
 static void verifyEnabledFeedbackInAcro() {
     g_params = Params{};
-    g_params.rat_rll_p = DEF_RAT_RLL_P;
-    g_params.rat_rll_i = DEF_RAT_RLL_I;
+    // Gains high enough for the 40 Hz vibration to reach the P+D bound: this
+    // exercises the limiter, not the default tune (the flown roll P is 0.035).
+    g_params.rat_rll_p = .135f;
+    g_params.rat_rll_i = .09f;
     g_params.rat_rll_imax = .444f;
-    g_params.rat_rll_d = DEF_RAT_RLL_D;
+    g_params.rat_rll_d = .0036f;
     g_params.rat_rll_fltt = g_params.rat_rll_fltd = 30.f;
     g_params.rat_rll_smax = DEF_ICM_RATE_SMAX;
     g_params.rat_rll_pdmx = DEF_ICM_RATE_PDMX;

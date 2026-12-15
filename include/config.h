@@ -537,24 +537,34 @@
 // operator's own Pixhawk running ArduSub 4.5.3 flew THIS hull smoothly at 6.0.
 // Shipping the Copter value on a sub is a straight transcription error and it left
 // the attitude loop a third weaker than the configuration known to work here.
-#define DEF_ANG_RLL_P           6.0f
-#define DEF_ANG_PIT_P           6.0f
+#define DEF_ANG_RLL_P           4.0f        // flown 2026-12-15 (was 6)
+#define DEF_ANG_PIT_P           4.0f        // flown 2026-12-15 (was 6)
 #define DEF_ANG_YAW_P           6.0f
 // ICM attitude command acceleration, degrees per second squared.
 #define DEF_ATC_ACC_MAX         171.88734f  // 3 rad/s² from the commissioning controller
+// Flown 2026-12-15: gentler angle-command shaping, yaw a little quicker than roll/pitch.
+#define DEF_ATC_ACC_R_MAX       70.0f
+#define DEF_ATC_ACC_P_MAX       70.0f
+#define DEF_ATC_ACC_Y_MAX       90.0f
 #define ATC_ACC_MIN             10.0f
 #define ATC_ACC_MAX             720.0f
-#define DEF_RAT_RLL_P           0.135f
-#define DEF_RAT_RLL_I           0.090f
-#define DEF_RAT_RLL_D           0.0036f
-#define DEF_RAT_PIT_P           0.135f
-#define DEF_RAT_PIT_I           0.090f
-#define DEF_RAT_PIT_D           0.0036f
+// Mongla, frame 4, as flown untethered on 2026-12-15 (srot-integration.md, Second water,
+// and the mongla_ws bringup_check water set). The earlier defaults were the commissioning
+// values of the old eight-thruster hull; on this hull roll P 0.135 is four times what held.
+// Roll/pitch from the live A/B at 0.2 m (roll 4.3 -> 2.2 deg rms, pitch 5.6 -> 3.7);
+// yaw I 0.05 held heading through untethered legs (0.0-0.4 deg drift over 5-7 s).
+#define DEF_RAT_RLL_P           0.035f
+#define DEF_RAT_RLL_I           0.015f
+#define DEF_RAT_RLL_D           0.0006f
+#define DEF_RAT_PIT_P           0.045f
+#define DEF_RAT_PIT_I           0.018f
+#define DEF_RAT_PIT_D           0.0015f
 #define DEF_RAT_YAW_P           0.180f
-#define DEF_RAT_YAW_I           0.018f
-#define DEF_RAT_YAW_D           0.0f
+#define DEF_RAT_YAW_I           0.050f
+#define DEF_RAT_YAW_D           0.001f
 #define DEF_ICM_RATE_SMAX       4.0f        // normalized torque/s
 #define DEF_ICM_RATE_PDMX       1.0f        // normalized torque
+#define DEF_ICM_RATE_YAW_PDMX   0.3f        // flown 2026-12-15: yaw P+D bounded to 0.3
 
 // Rate feedforward (per axis) — 0 by default; raise for crisper small commands.
 #define DEF_RAT_RLL_FF          0.0f
@@ -572,7 +582,7 @@
 // commands too small to break stiction: the water test logged repeated
 // "Thruster N STALLED: dshot=146 rpm=0". This is the floor for a NON-ZERO command only --
 // DEF_MOT_SPIN_ARM stays 0, so nothing turns on arm or at neutral stick.
-#define DEF_MOT_SPIN_MIN        0.15f       // min active output (crosses prop deadband)
+#define DEF_MOT_SPIN_MIN        0.03f       // min active output; 0.15 kicked every idle motor (flown 0.03)
 #define DEF_MOT_SPIN_ARM        0.0f        // armed idle (0 = props stopped at neutral)
 
 // Slow RPM-based thrust normalisation (control/thrust_trim). This is how "20 % for 5 s
@@ -592,7 +602,7 @@
 // Set MOT_BAT_V_MAX to the pack's full-charge voltage (4S LiPo = 16.8) and V_MIN to the
 // lowest you will fly it at; 0 disables the compensation entirely.
 #define DEF_MOT_BAT_V_MIN       13.2f       // V — clamp floor (also stops the gain blowing up)
-#define DEF_MOT_BAT_V_MAX       0.0f        // V — 0 = compensation OFF until you set the pack
+#define DEF_MOT_BAT_V_MAX       16.8f       // V, full 4S pack as flown; 0 = compensation OFF
 
 // One-shot magnetic yaw reference (control/yaw_ref). Attitude stays on the mag-FREE
 // 6-axis GAME rotation vector; the magnetometer is read ONCE at boot (disarmed, still) to
@@ -708,10 +718,10 @@
 
 // AUTO-mode movement (Jetson-offloaded, RPM-braked)
 #define DEF_MOVE_CRUISE_MAX     0.80f       // cap on commanded translation speed
-#define DEF_MOVE_ACCEL          2.5f        // speed ramp /s (0→full in ~0.4 s)
+#define DEF_MOVE_ACCEL          1.25f       // speed ramp /s (0→full in 0.8 s), flown 2026-12-15
 #define DEF_MOVE_BRAKE_GAIN     0.55f       // reverse-thrust fraction while braking
 #define DEF_MOVE_BRAKE_K        0.60f       // brake seconds per unit cruise speed
-#define DEF_MOVE_DEPTH_RATE     0.20f       // m/s smooth dive-target ramp (no splash)
+#define DEF_MOVE_DEPTH_RATE     0.10f       // m/s dive-target ramp: 0.2 overshot 12 cm, 0.1 3.7 cm (2026-12-15)
 #define DEF_MOVE_YAW_RATE       45.0f       // default turn rate (deg/s)
 
 // Depth hold maps metre error to normalized heave. D damps the filtered
@@ -720,14 +730,15 @@
 // worst overshoot of 0.04-0.21 m across ramp/step and lag cases, down
 // from 0.38-0.66 m. Confirm in water before treating this as a wet tune.
 // Rollback to the earlier water-test gains of P=0.5, I=0.1 and D=0.01.
-#define DEF_DEPTH_P             2.0f
-#define DEF_DEPTH_I             0.1f
-#define DEF_DEPTH_D             1.0f
-// Both off by default: a board flashed with this keeps the depth loop it had.
+// Flown 2026-12-15 untethered, holding 0.19-0.22 m (sd 0.8-1.3 cm): D 1.0 x the noisy
+// pressure rate reversed the verticals 5-6 times a second; I 0.3 carries the hull's trim.
+#define DEF_DEPTH_P             1.2f
+#define DEF_DEPTH_I             0.3f
+#define DEF_DEPTH_D             0.2f
 // Pool 2026-12-15: single 20 Hz pressure samples stepped ~4 cm before each
-// roll/pitch jerk, and DEPTH_OUT followed every step (corr 0.99).
-#define DEF_DEPTH_FLTE          0.0f
-#define DEF_DEPTH_SLEW          0.0f
+// roll/pitch jerk, and DEPTH_OUT followed every step (corr 0.99). Both 2, as flown.
+#define DEF_DEPTH_FLTE          2.0f
+#define DEF_DEPTH_SLEW          2.0f
 // Pressure + ICM depth estimator crossover (rad/s), 0 = the differentiated pressure.
 // 3: replayed on the 2026-12-15 pool trace, damping noise 0.0111 -> 0.0042 and rate
 // tracking 0.056 -> 0.034 m/s with no added lag (src/control/depth_estimator.h).
