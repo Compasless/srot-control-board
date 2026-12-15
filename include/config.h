@@ -761,6 +761,11 @@
 // readings — far too long for a transient, still early enough that a genuinely flat pack
 // surfaces with reserve. Leak and GCS-loss are NOT debounced: neither is analogue.
 #define FS_BAT_HOLD_MS          3000
+// Depth floor. The default is the deepest target any move may command
+// (SROT_MOVE_MAX_DEPTH_M), so out of the box only a runaway trips it; set it to the
+// venue's depth less a margin. One second of debounce rides out a pressure glitch.
+#define DEF_FS_DEPTH_MAX        SROT_MOVE_MAX_DEPTH_M
+#define FS_DEPTH_HOLD_MS        1000
 
 // Failsafe
 #define GCS_FAILSAFE_MS         5000        // no GCS HEARTBEAT for this long → failsafe

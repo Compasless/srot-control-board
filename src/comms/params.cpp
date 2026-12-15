@@ -271,6 +271,7 @@ static const Desc SCALARS[] = {
     { "FS_GCS_ENABLE",  "FS_GCS_ENABLE",  &g_params.fs_gcs_enable,  1.0f  },
     { "FS_BAT_ENABLE",  "FS_BAT_ENABLE",  &g_params.fs_bat_enable,  1.0f  },
     { "FS_BAT_VOLTAGE", "FS_BAT_VOLTAGE", &g_params.fs_bat_voltage, 13.2f },
+    { "FS_DEPTH_MAX",   "FS_DEPTH_MAX",   &g_params.fs_depth_max,   DEF_FS_DEPTH_MAX },
     { "PILOT_SPEED",    "PILOT_SPEED",    &g_params.pilot_speed,    DEF_PILOT_SPEED },
     { "PILOT_YAW_RATE", "PILOT_YAW_RATE", &g_params.pilot_yaw_rate, DEF_PILOT_YAW_RATE },
     { "PILOT_EXPO",     "PILOT_EXPO",     &g_params.pilot_expo,     DEF_PILOT_EXPO },

@@ -114,6 +114,9 @@ struct Params {
     // different battery and this used to be compared against it, which meant the failsafe
     // guarded the wrong one. Source is the 2nd board over ESP-NOW; inert without it.
     float fs_bat_voltage;
+    // FS_DEPTH_MAX (m, positive down). Deeper than this for FS_DEPTH_HOLD_MS while armed
+    // surfaces the vehicle, whatever the mode or mission asked for. 0 = off.
+    float fs_depth_max;
     float pilot_speed;      // PILOT_SPEED (0..1 forward/lateral scale for fine moves)
     float pilot_yaw_rate;   // PILOT_YAW_RATE (deg/s yaw at full stick — low = precise)
     float pilot_expo;       // PILOT_EXPO (0..1 stick expo for fine centre resolution)
