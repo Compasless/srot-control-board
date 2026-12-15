@@ -144,7 +144,7 @@ static const Desc SCALARS[] = {
     { "PM2_SRC",        "PM2_SRC",        &g_params.pm2_src,        2.0f },
     { "PM1_VMULT",      "PM1_VMULT",      &g_params.pm1_vmult,      DEF_PM1_VMULT },
     { "PM2_VMULT",      "PM2_VMULT",      &g_params.pm2_vmult,      DEF_PM2_VMULT },
-    { "LEAK_EN",        "LEAK_EN",        &g_params.leak_en,        0.0f },
+    { "LEAK_EN",        "LEAK_EN",        &g_params.leak_en,        1.0f },
     // 1 = every axis demand is negated before mixing. Fixes a frame whose axes are all
     // backwards WITHOUT breaking the mixer patterns the way a non-uniform motor flip does.
     { "FRAME_REVERSE",  "FRAME_REVERSE",  &g_params.frame_reverse,  DEF_FRAME_REVERSE },
@@ -191,7 +191,7 @@ static const Desc SCALARS[] = {
     { "DEPTH_EST_W",    "DEPTH_EST_W",    &g_params.depth_est_w,    DEF_DEPTH_EST_W },
     // Live-tunable so a jitter trip at the water can be raised over UDP instead of needing
     // a USB flash mid-session. 0 falls back to the compiled default.
-    { "BARO_JIT_MAX",   "BARO_JIT_MAX",   &g_params.baro_jit_max,   15.0f },
+    { "BARO_JIT_MAX",   "BARO_JIT_MAX",   &g_params.baro_jit_max,   25.0f },
     // Model-based control (Phase 2a) — see ALGORITHMS.md §5.
     { "ATC_DRAG_RLL",   "ATC_DRAG_RLL",   &g_params.atc_drag_rll,   DEF_ATC_DRAG_RLL },
     { "ATC_DRAG_PIT",   "ATC_DRAG_PIT",   &g_params.atc_drag_pit,   DEF_ATC_DRAG_PIT },
@@ -276,7 +276,7 @@ static const Desc SCALARS[] = {
     { "PILOT_EXPO",     "PILOT_EXPO",     &g_params.pilot_expo,     DEF_PILOT_EXPO },
     { "ARMING_CHECK",   "ARMING_CHECK",   &g_params.arming_check,   1.0f  },
     { "ATUNE",          "ATUNE",          &g_params.atune,          0.0f  },
-    { "ESPNOW_EN",      "ESPNOW_EN",      &g_params.espnow_en,      0.0f  },
+    { "ESPNOW_EN",      "ESPNOW_EN",      &g_params.espnow_en,      1.0f  },
     { "MOT_PWM_TYPE",   "MOT_PWM_TYPE",   &g_params.mot_pwm_type,   4.0f /*DShot150*/ },
     { "MOT_PWM_MIN",    "MOT_PWM_MIN",    &g_params.mot_pwm_min,    1100.0f },
     { "MOT_PWM_MAX",    "MOT_PWM_MAX",    &g_params.mot_pwm_max,    1900.0f },
@@ -339,16 +339,16 @@ static const Desc SCALARS[] = {
     { "CAL_MDIR7",   "", nullptr, 1.0f, CALP_MDIR1 + 6 },
     { "CAL_MDIR8",   "", nullptr, 1.0f, CALP_MDIR1 + 7 },
 #ifdef SROT_ICM_CONTROL
-    { "ATC_ACC_R_MAX", "ATC_ACC_R_MAX", &g_params.atc_acc_roll,  DEF_ATC_ACC_MAX },
-    { "ATC_ACC_P_MAX", "ATC_ACC_P_MAX", &g_params.atc_acc_pitch, DEF_ATC_ACC_MAX },
-    { "ATC_ACC_Y_MAX", "ATC_ACC_Y_MAX", &g_params.atc_acc_yaw,   DEF_ATC_ACC_MAX },
+    { "ATC_ACC_R_MAX", "ATC_ACC_R_MAX", &g_params.atc_acc_roll,  DEF_ATC_ACC_R_MAX },
+    { "ATC_ACC_P_MAX", "ATC_ACC_P_MAX", &g_params.atc_acc_pitch, DEF_ATC_ACC_P_MAX },
+    { "ATC_ACC_Y_MAX", "ATC_ACC_Y_MAX", &g_params.atc_acc_yaw,   DEF_ATC_ACC_Y_MAX },
     { "CTRL_TRACE",   "CTRL_TRACE", &g_params.ctrl_trace, 0.0f },
     { "ATC_RAT_RLL_SMAX", "atc_rll_smax", &g_params.rat_rll_smax, DEF_ICM_RATE_SMAX },
     { "ATC_RAT_PIT_SMAX", "atc_pit_smax", &g_params.rat_pit_smax, DEF_ICM_RATE_SMAX },
     { "ATC_RAT_YAW_SMAX", "atc_yaw_smax", &g_params.rat_yaw_smax, DEF_ICM_RATE_SMAX },
     { "ATC_RAT_RLL_PDMX", "atc_rll_pdmx", &g_params.rat_rll_pdmx, DEF_ICM_RATE_PDMX },
     { "ATC_RAT_PIT_PDMX", "atc_pit_pdmx", &g_params.rat_pit_pdmx, DEF_ICM_RATE_PDMX },
-    { "ATC_RAT_YAW_PDMX", "atc_yaw_pdmx", &g_params.rat_yaw_pdmx, DEF_ICM_RATE_PDMX },
+    { "ATC_RAT_YAW_PDMX", "atc_yaw_pdmx", &g_params.rat_yaw_pdmx, DEF_ICM_RATE_YAW_PDMX },
 #endif
     { hull_pressure_gauge::PARAM_NAME, "HULL_REF_KPA", &g_params.hull_ref_kpa, 0.0f },
     { "ATUNE_AXES", "ATUNE_AXES", &g_params.atune_axes, 15.0f },

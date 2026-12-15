@@ -57,7 +57,7 @@ int main() {
     // Both reach the same steady output: neither changes where the loop settles.
     assert(fabsf(both.final_out - off.final_out) < 0.01f);
     assert(fabsf(slewOnly.final_out - off.final_out) < 0.01f);
-    // Defaults are off.
-    assert(DEF_DEPTH_FLTE == 0.0f && DEF_DEPTH_SLEW == 0.0f);
+    // Defaults are what flew on 2026-12-15.
+    assert(DEF_DEPTH_FLTE == 2.0f && DEF_DEPTH_SLEW == 2.0f);
     std::puts("depth_filter ok");
 }

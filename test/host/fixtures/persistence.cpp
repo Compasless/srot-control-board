@@ -168,9 +168,9 @@ int main() {
     assert(storage(2) == MAV_RESULT_ACCEPTED);
     assert(!params::writesPending() && Preferences::data["A"] == 1);
     // The production reset must update RAM and the next boot's stored gains.
-    assert(g_params.depth_p == 2.0f && Preferences::data.at("DEPTH_P") == 2.0f);
-    assert(g_params.depth_i == 0.1f && Preferences::data.at("DEPTH_I") == 0.1f);
-    assert(g_params.depth_d == 1.0f && Preferences::data.at("DEPTH_D") == 1.0f);
+    assert(g_params.depth_p == DEF_DEPTH_P && Preferences::data.at("DEPTH_P") == DEF_DEPTH_P);
+    assert(g_params.depth_i == DEF_DEPTH_I && Preferences::data.at("DEPTH_I") == DEF_DEPTH_I);
+    assert(g_params.depth_d == DEF_DEPTH_D && Preferences::data.at("DEPTH_D") == DEF_DEPTH_D);
     assert(g_params.atune_axes == 15 && Preferences::data.at("ATUNE_AXES") == 15);
     assert(params::set("ATUNE_AXES", 9) && Preferences::data.at("ATUNE_AXES") == 9);
     assert(!params::set("ATUNE_AXES", 1.5f) && g_params.atune_axes == 9);
@@ -190,18 +190,18 @@ int main() {
 #ifdef SROT_ICM_CONTROL
     assert(g_params.ctrl_trace == 0 && !params::set("CTRL_TRACE", .5f));
     assert(params::set("CTRL_TRACE", 1) && Preferences::data.at("CTRL_TRACE") == 1);
-    assert(g_params.atc_acc_roll == DEF_ATC_ACC_MAX);
+    assert(g_params.atc_acc_roll == DEF_ATC_ACC_R_MAX);
     assert(!params::set("ATC_ACC_R_MAX", 0) && !params::set("ATC_ACC_P_MAX", 721));
     assert(!params::set("ATC_ACC_Y_MAX", NAN));
     assert(params::set("ATC_ACC_R_MAX", 45, &saved, &deferred) && saved && !deferred);
     assert(g_params.atc_acc_roll == 45 && Preferences::data["ATC_ACC_R_MAX"] == 45);
-    assert(g_params.atc_acc_yaw == DEF_ATC_ACC_MAX);
+    assert(g_params.atc_acc_yaw == DEF_ATC_ACC_Y_MAX);
     assert(params::storedValue("ATC_ACC_P_MAX", NAN, DEF_ATC_ACC_MAX) == DEF_ATC_ACC_MAX);
     assert(params::storedValue("ATC_ACC_Y_MAX", 90, DEF_ATC_ACC_MAX) == 90);
     assert(g_params.rat_rll_smax == DEF_ICM_RATE_SMAX && g_params.rat_pit_smax == DEF_ICM_RATE_SMAX &&
            g_params.rat_yaw_smax == DEF_ICM_RATE_SMAX);
     assert(g_params.rat_rll_pdmx == DEF_ICM_RATE_PDMX && g_params.rat_pit_pdmx == DEF_ICM_RATE_PDMX &&
-           g_params.rat_yaw_pdmx == DEF_ICM_RATE_PDMX);
+           g_params.rat_yaw_pdmx == DEF_ICM_RATE_YAW_PDMX);
     assert(!params::set("ATC_RAT_RLL_SMAX",-1) && !params::set("ATC_RAT_PIT_SMAX",201));
     assert(!params::set("ATC_RAT_YAW_PDMX",1.1f) && !params::set("ATC_RAT_RLL_PDMX",NAN));
     assert(params::set("ATC_RAT_YAW_SMAX",12.5f,&saved,&deferred) && saved && !deferred);

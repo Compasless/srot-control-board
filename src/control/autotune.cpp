@@ -43,12 +43,12 @@ static const float H_DEPTH  = 0.02f;   // 2 cm
 static_assert(DEF_DEPTH_D <= 1.0f, "review depth D tuning envelope with reset gains");
 struct GainLimit { float kp, ki, kd; };
 static const GainLimit LIMITS[] = {
-    { 1.0f, 0.6f, 0.04f },   // rate roll   (def 0.135 / 0.090 / 0.0036)
-    { 1.0f, 0.6f, 0.04f },   // rate pitch  (def 0.135 / 0.090 / 0.0036)
-    { 1.2f, 0.6f, 0.04f },   // rate yaw    (def 0.180 / 0.018 / 0)
-    { 12.0f, 0.0f, 0.0f },   // angle roll  (def 4.5, P-only)
-    { 12.0f, 0.0f, 0.0f },   // angle pitch (def 4.5, P-only)
-    { 12.0f, 0.0f, 0.0f },   // angle yaw   (def 4.5, P-only)
+    { 1.0f, 0.6f, 0.04f },   // rate roll   (def 0.035 / 0.015 / 0.0006)
+    { 1.0f, 0.6f, 0.04f },   // rate pitch  (def 0.045 / 0.018 / 0.0015)
+    { 1.2f, 0.6f, 0.04f },   // rate yaw    (def 0.180 / 0.050 / 0.001)
+    { 12.0f, 0.0f, 0.0f },   // angle roll  (def 4, P-only)
+    { 12.0f, 0.0f, 0.0f },   // angle pitch (def 4, P-only)
+    { 12.0f, 0.0f, 0.0f },   // angle yaw   (def 6, P-only)
     { 10.0f, 2.0f, 1.0f },   // depth
 };
 
