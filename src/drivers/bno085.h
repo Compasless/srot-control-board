@@ -66,6 +66,10 @@ uint32_t resetCount();
 // at 0 on healthy hardware — steady growth is a hardware fault, not a firmware one.
 uint32_t enableFailCount();
 uint32_t reinitCount();
+// Starvation heals: report re-enables issued because no attitude arrived for 250 ms.
+uint32_t healCount();
+// Longest interval between two attitude samples within one sensor session, in ms.
+uint32_t maxAttitudeGapMs();
 
 // --- BNO085 Dynamic Calibration Data (its OWN flash, not our NVS) -------------
 //

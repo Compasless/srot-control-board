@@ -32,10 +32,8 @@ protected:
         _HAL.open = recordOpen;
         transportWrite_ = _HAL.write;
         _HAL.write = writePacket;
-#ifdef SROT_ICM42605
         transportRead_ = _HAL.read;
         _HAL.read = readPacket;
-#endif
         const bool ready = Adafruit_BNO08x::_init(sensorId);
         _HAL.open = transportOpen_;
         if (!ready) close();
@@ -48,8 +46,14 @@ private:
         return transportOpen_(hal);
     }
 
-#ifdef SROT_ICM42605
+public:
+    // Bytes the last SHTP read returned (0: nothing pending). poll() drains until a
+    // read comes back empty instead of trusting H_INTN between packets.
+    static int lastRead;
+
+private:
     static int readPacket(sh2_Hal_t* hal, uint8_t* data, unsigned len, uint32_t* stamp) {
+#ifdef SROT_ICM42605
         // A 128-byte SHTP chunk takes nearly 3 ms at 400 kHz before bus or
         // scheduler delays. Only the sensor task uses Wire's timeout, and
         // the ICM submits its own transactions with a separate deadline.
@@ -59,11 +63,14 @@ private:
         if (extend) Wire.setTimeOut(bnoReadTimeoutMs);
         const int received = transportRead_(hal, data, len, stamp);
         if (extend) Wire.setTimeOut(previous);
+#else
+        const int received = transportRead_(hal, data, len, stamp);
+#endif
+        lastRead = received;
         return received;
     }
 
     static int (*transportRead_)(sh2_Hal_t*, uint8_t*, unsigned, uint32_t*);
-#endif
 
     static int writePacket(sh2_Hal_t* hal, uint8_t* data, unsigned len) {
         const int written = transportWrite_(hal, data, len);
@@ -86,9 +93,8 @@ private:
 int (*BnoSession::transportOpen_)(sh2_Hal_t*) = nullptr;
 int (*BnoSession::transportWrite_)(sh2_Hal_t*, uint8_t*, unsigned) = nullptr;
 bool BnoSession::sessionOpen_ = false;
-#ifdef SROT_ICM42605
 int (*BnoSession::transportRead_)(sh2_Hal_t*, uint8_t*, unsigned, uint32_t*) = nullptr;
-#endif
+int BnoSession::lastRead = 0;
 
 static BnoSession s_bno(PIN_BNO_RESET);
 static bool s_ok = false;
@@ -125,6 +131,9 @@ static const uint32_t REPORT_SLOW_US = 20000;   // 50 Hz  — gravity (cal only)
 // own polling on it: read only when the sensor asserts data-ready. -1 = poll blind.
 static int s_int_pin = PIN_BNO_INT;
 static uint32_t s_last_event_ms = 0;   // last time getSensorEvent() returned data
+// Packets read per tick at most. Steady state is ~2 (800 reports/s over 500 ticks);
+// the headroom empties a backlog after a slow tick without holding the task long.
+static const int DRAIN_MAX_PACKETS = 8;
 
 static uint32_t s_enable_fail = 0;     // enableReport() rejections (diagnostic)
 
@@ -153,6 +162,8 @@ static bool     s_calcfg_became_ok = false;   // announce the late success once
 static const uint32_t DCD_MIN_GAP_MS = 60000;
 static uint32_t s_reinit_count = 0;    // full begin_I2C() recoveries
 static uint32_t s_last_heal_ms = 0;    // rate-limit the self-heal attempts
+static uint32_t s_heal_count = 0;      // starvation re-enables
+static uint32_t s_max_att_gap_ms = 0;  // longest gap between two attitude samples
 
 // Re-issue the report set, checking every return. The BNO08x forgets its enabled
 // reports on reset, and enableReport() CAN be rejected (it needs ~90 ms after a reset
@@ -347,19 +358,27 @@ bool poll(Sample& out) {
                 restart(out);
                 return false;
             }
+            ++s_heal_count;
             enableReportsChecked();
         }
     }
 
-    // A single SHTP packet can carry several reports. Let SH-2 deliver
-    // each report before releasing the sample owned by this sensor task.
+    // Drain the hub's queue each tick. H_INTN gates only the FIRST read: the part
+    // releases it while a packet is being read and re-asserts it some microseconds
+    // later, so re-checking it before every packet stopped the loop after about one
+    // packet per tick. At 400 Hz rotation + 400 Hz gyro that read ~84% of what the
+    // hub produced, its queue grew, and it reset itself (cause 2, internal) every
+    // few seconds: srot-control-board#155. Read until a read comes back empty.
+    // A single SHTP packet can carry several reports; SH-2 delivers each one
+    // before the sample owned by this sensor task is released.
     s_poll_updated = false;
     s_poll_sample = &out;
-    for (int packet = 0; packet < 4; ++packet) {
-        if (s_int_pin >= 0 && digitalRead(s_int_pin) != LOW) {
-            if (packet != 0 || millis()-s_last_event_ms < 100) break;
+    if (s_int_pin < 0 || digitalRead(s_int_pin) == LOW || millis()-s_last_event_ms >= 100) {
+        for (int packet = 0; packet < DRAIN_MAX_PACKETS; ++packet) {
+            BnoSession::lastRead = 0;
+            sh2_service();
+            if (BnoSession::lastRead <= 0) break;
         }
-        sh2_service();
     }
     s_poll_sample = nullptr;
     return s_poll_updated;
@@ -381,8 +400,13 @@ static void handleReport(void*, sh2_SensorEvent_t* event) {
             // Accel accuracy is taken from the rotation-vector status now that
             // the raw ACCELEROMETER report is disabled.
             out.acc_accuracy = value.status & 0x03;
+            {
+                const uint32_t now_att = millis();
+                if (s_attitude_current && now_att - s_last_attitude_ms > s_max_att_gap_ms)
+                    s_max_att_gap_ms = now_att - s_last_attitude_ms;
+                s_last_attitude_ms = now_att;
+            }
             s_attitude_current = true;
-            s_last_attitude_ms = millis();
             out.attitude_stamp_ms = s_last_attitude_ms;
 #ifdef SROT_ICM_CONTROL
             // The I2C SH-2 HAL does not populate a host-clock IRQ timestamp.
@@ -460,5 +484,7 @@ bool attitudeValid() {
 uint32_t resetCount()      { return s_reset_count; }
 uint32_t enableFailCount() { return s_enable_fail; }
 uint32_t reinitCount()     { return s_reinit_count; }
+uint32_t healCount()       { return s_heal_count; }
+uint32_t maxAttitudeGapMs() { return s_max_att_gap_ms; }
 
 }  // namespace bno085

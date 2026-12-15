@@ -16,6 +16,7 @@
 #include "control/yaw_ref.h"         // state() — is the heading absolute or boot-relative?
 #include "control/autotune.h"        // live limit-cycle measurement (AT_*)
 #include "drivers/bar30.h"           // jitterP2P() — why depth withdrew
+#include "drivers/bno085.h"          // recovery counters — which path ends an IMU loss
 #include "comms/ui_log.h"
 #include "config.h"
 #include "move_token.h"
@@ -1456,6 +1457,14 @@ void update(uint32_t now) {
         }
 #endif
         sendPilotSource(s, now);
+        // Which BNO08x recovery path fires, so an IMU loss is diagnosable from the
+        // companion (#155): hub resets, starvation re-enables, SH-2 reopens, rejected
+        // report configs, and the longest attitude gap inside one session.
+        sendNamed(now, "BNO_RST", (float)bno085::resetCount());
+        sendNamed(now, "BNO_HEAL", (float)bno085::healCount());
+        sendNamed(now, "BNO_REI", (float)bno085::reinitCount());
+        sendNamed(now, "BNO_ENF", (float)bno085::enableFailCount());
+        sendNamed(now, "BNO_GAPMX", (float)bno085::maxAttitudeGapMs());
         sendNamed(now, "ESC_PRES", (float)s_esc_ever_seen);
         sendNamed(now, "ESC_WARN", s.esc_warning);
         sendNamed(now, "RPM_DIR", s.rpm_direction);
