@@ -1785,6 +1785,9 @@ void update(uint32_t now) {
             if (depth::outputFresh()) {
                 diagnostic("DEPTH_ERR", depth::lastError());
                 diagnostic("DEPTH_OUT", depth::lastOutput());
+#ifdef SROT_ICM_CONTROL
+                if (depth::estimatorInUse()) diagnostic("DEPTH_VEL", depth::estimatedVelocity());
+#endif
             }
         }
         // MIXER SIGN, previewed with NOTHING SPINNING.

@@ -728,6 +728,11 @@
 // roll/pitch jerk, and DEPTH_OUT followed every step (corr 0.99).
 #define DEF_DEPTH_FLTE          0.0f
 #define DEF_DEPTH_SLEW          0.0f
+// Pressure + ICM depth estimator crossover (rad/s), 0 = the differentiated pressure.
+// 3: replayed on the 2026-12-15 pool trace, damping noise 0.0111 -> 0.0042 and rate
+// tracking 0.056 -> 0.034 m/s with no added lag (src/control/depth_estimator.h).
+// Built only with SROT_ICM_CONTROL; elsewhere the parameter has no effect.
+#define DEF_DEPTH_EST_W         3.0f
 
 // Depth sensor (Bar30/MS5837) health. Standard samples arrive at ~20 Hz; if none arrives for
 // this long the depth reading is treated as INVALID, which blocks DEPTH_HOLD/AUTO and

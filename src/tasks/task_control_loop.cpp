@@ -664,6 +664,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
         const bool depthAidFresh = in.depth_ok && in.imu_ok && !imu.holdover;
         depth::setVerticalAcceleration(depthAidFresh ? imu.stamp_us : 0,
                                       depthAidFresh ? imu.attitude.rotate(imu.linear).z : 0.0f);
+        depth::observe(in.depth_ok ? in.depth : NAN);
 #endif
         if (++stk_cnt >= CONTROL_LOOP_HZ) { stk_cnt = 0; g_stack_hw[2] = uxTaskGetStackHighWaterMark(nullptr); }
 

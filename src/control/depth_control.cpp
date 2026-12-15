@@ -6,6 +6,7 @@
 #include "control/depth_control.h"
 #ifdef SROT_ICM_CONTROL
 #include "control/depth_rate_aid.h"
+#include "control/depth_estimator.h"
 #endif
 #include "control/pid.h"
 #include "comms/params.h"
@@ -26,6 +27,10 @@ static bool s_pressure_rate_ready = false;
 static RateAid s_rate_aid;
 static uint32_t s_accel_stamp_us = 0;
 static float s_down_accel = 0;
+// DEPTH_EST_W: depth and vertical velocity fused from pressure and the ICM. Runs on
+// every control tick, armed or not, so it is settled before a depth mode starts.
+static Estimator s_est;
+static bool s_est_used = false;
 #endif
 // Last error/output of the REAL controller, for telemetry. Lets the water test confirm the
 // armed loop matches what preview() showed on the bench.
@@ -92,7 +97,16 @@ void setPressureSampleStamp(uint32_t stamp_ms) {
 void setVerticalAcceleration(uint32_t stamp_us, float down_accel) {
     s_accel_stamp_us = stamp_us;
     s_down_accel = down_accel;
+    s_est.accel(stamp_us, down_accel);
 }
+
+void observe(float meas_depth) {
+    s_est.pressure(s_pressure_timing ? s_pressure_stamp_ms : 0, meas_depth, g_params.depth_est_w);
+}
+
+bool estimatorInUse() { return s_est_used; }
+float estimatedVelocity() { return s_est.velocity(); }
+float estimatedDepth() { return s_est.depth(); }
 #endif
 
 static float pressureRate(float depth_m, uint32_t now_ms) {
@@ -177,11 +191,24 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
     // trusting it, and note the SURFACE failsafe depends on it.
     // Positive downward motion needs upward damping. Include it in the PID
     // torque sum before conditional integration and the output clamp.
-    const float damping = s_pressure_timing ? g_params.depth_d*pressureRate(meas_depth, now_ms) : 0.0f;
+    float damping = s_pressure_timing ? g_params.depth_d*pressureRate(meas_depth, now_ms) : 0.0f;
     // DEPTH_FLTE: first-order low-pass on measured depth for P and I. The damping term
     // keeps its own timestamped pressure-rate filter above.
     float depth = meas_depth;
     const float fc = g_params.depth_flte;
+#ifdef SROT_ICM_CONTROL
+    // The fused estimate replaces both the differentiated pressure and the low-pass
+    // whenever it is ready; the pressure path above keeps running so a fallback
+    // (ICM stale, Bar30 gap, DEPTH_EST_W 0) needs no warm-up.
+    s_est_used = s_pressure_timing && g_params.depth_est_w > 0.0f &&
+                 s_est.ready(micros(), now_ms);
+    if (s_est_used) {
+        damping = g_params.depth_d*s_est.velocity();
+        depth = s_est.depth();
+        s_filt_depth = depth;   // a fallback continues from here, not from a stale filter
+        s_filt_ready = true;
+    } else
+#endif
     if (fc > 0.0f && isfinite(meas_depth) && dt > 0.0f) {
         if (!s_filt_ready) {
             s_filt_depth = meas_depth;

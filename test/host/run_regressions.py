@@ -24,6 +24,7 @@ cases = {
     'icm_control': ['control/attitude_control.cpp'],
     'depth_rate_aid': ['control/depth_control.cpp'],
     'depth_filter': ['control/depth_control.cpp'],
+    'depth_estimator': ['control/depth_control.cpp'],
     'depth_carry': ['control/depth_control.cpp'],
     'icm_turns': ['control/attitude_control.cpp', 'control/depth_control.cpp',
                   'control/stunt.cpp', 'control/pattern.cpp', 'control/movement.cpp'],
@@ -529,7 +530,7 @@ for name, modules in cases.items():
              '-I'+str(root/'include'), '-I'+str(root/'src'),
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
-        if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated', 'depth_rate_aid',
+        if name in ('icm_control', 'icm_turns', 'icm_worker', 'icm_output_isolated', 'depth_rate_aid', 'depth_estimator',
                     'arming_icm_control', 'arming_icm_mongla', 'arming_icm_isolated', 'persistence_icm',
                     'authority_icm', 'autotune_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',

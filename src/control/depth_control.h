@@ -24,6 +24,13 @@ void setPressureSampleStamp(uint32_t stamp_ms);
 // Positive-down, gravity-compensated acceleration from the same ICM sample
 // as the attitude. A zero stamp withdraws the inertial contribution.
 void setVerticalAcceleration(uint32_t stamp_us, float down_accel);
+// Feed the depth estimator the depth of this tick (after setPressureSampleStamp and
+// setVerticalAcceleration). Call every tick, armed or not.
+void observe(float meas_depth);
+// Whether the last update() used the fused estimate (DEPTH_EST_W), and its state.
+bool estimatorInUse();
+float estimatedVelocity();   // m/s, positive down
+float estimatedDepth();
 #endif
 
 // One step. stick_throttle −1..1 (up = ascend). Returns heave demand −1..1 and
