@@ -64,6 +64,8 @@ struct Params {
     // DEPTH_FLTE (Hz) low-pass on the measured depth the P and I terms see; 0 = raw.
     // DEPTH_SLEW (heave per second) limit on how fast the depth output may change; 0 = off.
     float depth_flte, depth_slew;
+    // DEPTH_EST_W (rad/s): crossover of the pressure + ICM depth estimator; 0 = off.
+    float depth_est_w;
     // BARO_JIT_MAX -- peak-to-peak mbar above which the baro is declared unhealthy.
     float baro_jit_max;
     float hull_ref_kpa;   // Stored ambient absolute pressure for the OLED gauge.

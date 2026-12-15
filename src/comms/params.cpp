@@ -188,6 +188,7 @@ static const Desc SCALARS[] = {
     { "DEPTH_D",        "DEPTH_D",        &g_params.depth_d,        DEF_DEPTH_D },
     { "DEPTH_FLTE",     "DEPTH_FLTE",     &g_params.depth_flte,     DEF_DEPTH_FLTE },
     { "DEPTH_SLEW",     "DEPTH_SLEW",     &g_params.depth_slew,     DEF_DEPTH_SLEW },
+    { "DEPTH_EST_W",    "DEPTH_EST_W",    &g_params.depth_est_w,    DEF_DEPTH_EST_W },
     // Live-tunable so a jitter trip at the water can be raised over UDP instead of needing
     // a USB flash mid-session. 0 falls back to the compiled default.
     { "BARO_JIT_MAX",   "BARO_JIT_MAX",   &g_params.baro_jit_max,   15.0f },
@@ -452,6 +453,9 @@ static bool paramValueValid(const char* name, float value) {
         return value == 0.0f || hull_pressure_gauge::validReference(value);
 #ifdef SROT_ICM_CONTROL
     if (!strcmp(name, "CTRL_TRACE")) return value == 0 || value == 1;
+    // Above 6 rad/s one 50 ms pressure correction would move the depth estimate by
+    // more than its own error (3 w dt > 0.9).
+    if (!strcmp(name, "DEPTH_EST_W")) return value >= 0.0f && value <= 6.0f;
     if (!strcmp(name, "ATC_ACC_R_MAX") || !strcmp(name, "ATC_ACC_P_MAX") ||
         !strcmp(name, "ATC_ACC_Y_MAX")) return value >= ATC_ACC_MIN && value <= ATC_ACC_MAX;
     if (!strcmp(name, "ATC_RAT_RLL_SMAX") || !strcmp(name, "ATC_RAT_PIT_SMAX") ||
