@@ -723,6 +723,11 @@
 #define DEF_DEPTH_P             2.0f
 #define DEF_DEPTH_I             0.1f
 #define DEF_DEPTH_D             1.0f
+// Both off by default: a board flashed with this keeps the depth loop it had.
+// Pool 2026-12-15: single 20 Hz pressure samples stepped ~4 cm before each
+// roll/pitch jerk, and DEPTH_OUT followed every step (corr 0.99).
+#define DEF_DEPTH_FLTE          0.0f
+#define DEF_DEPTH_SLEW          0.0f
 
 // Depth sensor (Bar30/MS5837) health. Standard samples arrive at ~20 Hz; if none arrives for
 // this long the depth reading is treated as INVALID, which blocks DEPTH_HOLD/AUTO and
