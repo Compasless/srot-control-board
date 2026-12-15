@@ -31,6 +31,7 @@
 #include "control/rpm_notch.h"
 #endif
 #include "control/depth_control.h"
+#include "control/depth_carry.h"
 #include "control/feedforward.h"
 #include "control/calibration.h"
 #include "control/stunt.h"
@@ -848,11 +849,13 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             (in.mode == FlightMode::STUNT || in.mode == FlightMode::PATTERN);
         if (in.mode != prev_mode || new_manoeuvre) {
             prev_manoeuvre_seq = in.manoeuvre_seq;
-            const bool auto_to_depth_hold = preserve_auto_hold_seq != 0 &&
-                preserve_auto_hold_seq == in.mv_seq && in.armed &&
-                prev_mode == FlightMode::AUTO && in.mode == FlightMode::DEPTH_HOLD;
+            const bool completed_move_handoff = preserve_auto_hold_seq != 0 &&
+                preserve_auto_hold_seq == in.mv_seq;
             preserve_auto_hold_seq = 0;
-            if (!auto_to_depth_hold) {
+            const bool keep_depth = depth_carry::keepsController(
+                prev_mode, in.mode, in.armed, in.depth_ok, completed_move_handoff);
+            const bool depth_hold_to_auto = keep_depth && in.mode == FlightMode::AUTO;
+            if (!keep_depth) {
                 depth::reset(in.depth);
 #ifdef SROT_ICM_CONTROL
                 const bool keepRates = previousRateControl && in.armed && in.imu_ok &&
@@ -874,7 +877,10 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 float hr = (in.pattern_headroom > 0) ? in.pattern_headroom : g_params.headroom_depth;
                 pattern::start(hr, in.depth, in.yaw);
             } else if (in.mode == FlightMode::AUTO) {
-                movement::enter(in.depth);   // latch depth setpoint, idle station-keep
+                // Latch the depth setpoint, idle station-keep. From DEPTH_HOLD that is the
+                // held target, not the depth of the moment (depth_carry.h).
+                movement::enter(depth_hold_to_auto && isfinite(depth::target())
+                                ? depth::target() : in.depth);
             } else if (in.mode == FlightMode::MOTOR_DETECT) {
                 // Actually START the detect routine. Selecting the mode used to do nothing
                 // at all — FlightMode::MOTOR_DETECT falls through to the STABILIZE branch
