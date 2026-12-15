@@ -104,6 +104,34 @@ int main() {
     latched = false; g_state.control.failsafe_surface = false;
     gcs_alive = true; companion_lost = false;
 
+    // The depth floor: past FS_DEPTH_MAX for FS_DEPTH_HOLD_MS surfaces, a shorter
+    // excursion or an unhealthy barometer does not, and 0 turns it off.
+    g_params.fs_depth_max = 1.0f;
+    in.mode = control.mode = FlightMode::DEPTH_HOLD;
+    in.depth = 1.2f;
+    step(in, latched);
+    host_millis += FS_DEPTH_HOLD_MS - 1;
+    step(in, latched);
+    assert(!latched && in.mode == FlightMode::DEPTH_HOLD);
+    in.depth = 0.9f; step(in, latched);                 // back above: the window restarts
+    in.depth = 1.2f; step(in, latched);
+    host_millis += FS_DEPTH_HOLD_MS - 1;
+    step(in, latched);
+    assert(!latched);
+    in.depth_ok = false; host_millis += 5000; step(in, latched);
+    assert(!latched);
+    in.depth_ok = true; step(in, latched);
+    host_millis += FS_DEPTH_HOLD_MS;
+    step(in, latched);
+    assert(latched && in.mode == FlightMode::SURFACE && g_state.control.failsafe_surface);
+    latched = false; g_state.control.failsafe_surface = false;
+    g_params.fs_depth_max = 0;
+    in.mode = control.mode = FlightMode::DEPTH_HOLD;
+    host_millis += 5000; step(in, latched);
+    assert(!latched);
+    in.depth = 0.1f;
+    in.mode = control.mode = FlightMode::SURFACE;
+
     in.leak = true;
     step(in, latched);
     assert(in.armed && latched && g_state.control.failsafe_surface);

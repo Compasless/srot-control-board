@@ -1210,6 +1210,19 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             } else {
                 s_bat_low_since = 0;
             }
+            // The depth floor. A finite reading only: an unhealthy barometer is reported by
+            // its own path, and a NaN must never read as "too deep" or "fine" here.
+            static uint32_t s_deep_since = 0;
+            if (in.armed && g_params.fs_depth_max > 0 && in.depth_ok &&
+                isfinite(in.depth) && in.depth > g_params.fs_depth_max) {
+                const uint32_t nd = millis();
+                if (s_deep_since == 0) s_deep_since = nd;
+                if (nd - s_deep_since >= FS_DEPTH_HOLD_MS) {
+                    fs = true; fs_why = "depth floor"; fs_is_bat = false;
+                }
+            } else {
+                s_deep_since = 0;
+            }
             if (g_params.fs_gcs_enable  > 0 && in.armed && !mav_commands::gcsLinkOk()) {
                 fs = true; fs_why = "GCS link lost"; fs_is_bat = false;
             }
