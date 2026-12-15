@@ -45,6 +45,9 @@ static constexpr uint32_t DEPTH_RATE_WINDOW_MS = 100;
 static constexpr uint32_t DEPTH_SETTLE_SAMPLE_AGE_MS = 100;
 static constexpr float TURN_ERROR_RAD = 0.03f;
 static constexpr float TURN_SETTLE_RATE_RAD_S = 0.0873f;  // 5 deg/s
+// Command-to-motion delay plus the yaw rate loop's lag, fitted from the 2026-12-15
+// trace (about 100 ms); test/host/fixtures/auto_turn.cpp holds it across plants.
+static constexpr float TURN_LEAD_S = 0.1f;
 static constexpr float DIVE_ERROR_M = 0.15f;
 static constexpr float DIVE_SETTLE_RATE_M_S = 0.08f;
 static bool     s_settling = false;
@@ -379,9 +382,18 @@ SROT_FLIGHT_IRAM Demand update(float roll, float pitch, float yaw, float gx, flo
                 d.yaw_lock_valid = true;
             } else if (yaw_valid) {
                 const float max_rate = s_yaw_rate * DEGREES_TO_RADIANS;
+#ifdef SROT_ICM_CONTROL
+                // Brake on the curve the shaped rate can follow (2026-12-15: each 90
+                // overshot ~3.7 degrees on err * gain; test/host/fixtures/auto_turn.cpp).
+                // Brake against where the hull will be one plant delay from now, not
+                // where it is: ~100 ms from command to motion was fitted in water.
+                const float lead = attitude::headingRate({gx, gy, gz}) * TURN_LEAD_S;
+                d.yaw_rate_rad_s = attitude::headingClosingRate(
+                    isfinite(lead) ? err - lead : err, max_rate);
+#else
                 const float gain = g_params.ang_yaw_p > 0.0f ? g_params.ang_yaw_p : DEF_ANG_YAW_P;
-                const float heading_rate = err * gain;
-                d.yaw_rate_rad_s = constrain(heading_rate, -max_rate, max_rate);
+                d.yaw_rate_rad_s = constrain(err * gain, -max_rate, max_rate);
+#endif
             }
 #ifdef SROT_ICM_CONTROL
             const float turnRate = attitude::headingRate({gx,gy,gz});

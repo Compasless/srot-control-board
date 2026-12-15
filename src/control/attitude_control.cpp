@@ -305,6 +305,12 @@ SROT_FLIGHT_IRAM void holdYaw(float yaw_rad) {
 #ifdef SROT_ICM_CONTROL
 void handoff() { brakeBeforeHeading(); }
 
+float headingClosingRate(float error, float rateLimit) {
+    if (!isfinite(error) || !(rateLimit > 0)) return 0;
+    const float gain = g_params.ang_yaw_p > 0.0f ? g_params.ang_yaw_p : DEF_ANG_YAW_P;
+    return closingRate(error, gain, rateLimit, accelerationRad(g_params.atc_acc_yaw));
+}
+
 float headingRate(rotation::Vector bodyRates) {
     return bodyRates.dot(s_attitude.inverse().rotate({0,0,1}));
 }
