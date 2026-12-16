@@ -3,6 +3,8 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <vector>
+#include <fstream>
 #include "drivers/nav_timing.h"
 #include "comms/named_batch.h"
 #include "Arduino.h"
@@ -32,6 +34,27 @@ namespace mongla {
 #include "nav_timing.inc"
 }
 #undef SROT_ICM_MONGLA_MOUNT
+
+// The same function with the control trace on: the window goes out packed.
+struct TraceParams { float ctrl_trace; };
+static TraceParams g_params{1};
+struct mavlink_message_t { uint16_t id; uint64_t stamp; char name[11]; float data[58]; };
+#define MAVLINK_MAX_PACKET_LEN 280
+#define MAV_SYSTEM_ID 1
+#define MAV_COMPONENT_ID 1
+static void mavlink_msg_debug_float_array_pack(int, int, mavlink_message_t* m, uint64_t stamp,
+                                               const char* name, uint16_t id, const float* data) {
+    m->id = id; m->stamp = stamp;
+    strncpy(m->name, name, 10); m->name[10] = 0;
+    memcpy(m->data, data, sizeof(m->data));
+}
+static std::vector<mavlink_message_t> packed;
+namespace mav { static void tx(const mavlink_message_t& m) { packed.push_back(m); } }
+#define SROT_ICM_CONTROL
+namespace traced {
+#include "nav_timing.inc"
+}
+#undef SROT_ICM_CONTROL
 
 int main() {
     using namespace nav_timing;
@@ -162,5 +185,48 @@ int main() {
         assert(emitted.count("CTL_N") && emitted.count("DSH_N") && emitted.count("NAV_WIN"));
         assert(emitted.count("PUB_GAPUS") && emitted.count("DSH_SKIP"));
         assert(emitted.count("L01_US") == full && emitted.count("L35_MISS") == full);
+    }
+
+    // Packed: every field of the window, in field() order, in packedParts messages.
+    {
+        snapshot = w;
+        sent = 0;
+        packed.clear();
+        host_serial_room = 1024;
+        for (unsigned i = 0; i < 10; ++i) traced::sendNavTiming(40000 + 10*i, 500);
+        assert(sent == 0 && packed.size() == Window::packedParts);
+        char name[11];
+        std::vector<std::string> names;
+        for (unsigned k = 0; k < packed.size(); ++k) {
+            const auto& m = packed[k];
+            assert(m.id == Window::packedId && !strcmp(m.name, "NAV_TIMING"));
+            assert(m.stamp == 40000ull * 1000u);
+            assert(m.data[0] == Window::packedSchema && m.data[1] == k);
+            for (unsigned j = 0; j < Window::packedFields; ++j) {
+                const unsigned i = k*Window::packedFields + j;
+                if (i >= Window::fieldCount) { assert(std::isnan(m.data[2+j])); continue; }
+                const float v = w.field(i, name);
+                assert((std::isnan(v) && std::isnan(m.data[2+j])) || v == m.data[2+j]);
+                names.push_back(name);
+                if (!strcmp(name, "BNO_MAXUS")) assert(m.data[2+j] == 837422);
+            }
+        }
+        // The host decodes by position, from the committed list.
+        std::string path = __FILE__;
+        path = path.substr(0, path.rfind("/test/host/")) + "/docs/NAV_TIMING_FIELDS.txt";
+        std::ifstream in(path);
+        std::vector<std::string> listed;
+        for (std::string line; std::getline(in, line);)
+            if (!line.empty() && line[0] != '#') listed.push_back(line);
+        if (listed != names) {
+            fprintf(stderr, "docs/NAV_TIMING_FIELDS.txt is not the packed order; it should read:\n");
+            for (const auto& n : names) fprintf(stderr, "%s\n", n.c_str());
+            assert(false);
+        }
+        // A full serial buffer sends nothing and loses nothing: the part waits.
+        packed.clear();
+        host_serial_room = 100;
+        traced::sendNavTiming(45000, 500);
+        assert(packed.empty());
     }
 }

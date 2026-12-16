@@ -1417,8 +1417,26 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
         field = 0;
     }
 #ifdef SROT_ICM_CONTROL
-    // Keep timing windows rotating but leave the wire for PID samples.
-    if (g_params.ctrl_trace == 1) { closed = nullptr; return; }
+    // With the trace on, the window goes out packed: three DEBUG_FLOAT_ARRAY messages
+    // (about 0.8 kB) instead of 163 named values (about 5 kB), which the trace leaves
+    // no room for. Before this, every water test ran with the trace on and the bus
+    // timeouts, loop overruns and link drops were never seen in water.
+    if (g_params.ctrl_trace == 1) {
+        using nav_timing::Window;
+        if (!closed || field >= Window::fieldCount || now-end >= 2500 ||
+            MAVLINK_SERIAL.availableForWrite() < 512 + MAVLINK_MAX_PACKET_LEN) return;
+        float data[58];
+        char unused[11];
+        data[0] = Window::packedSchema;
+        data[1] = field / Window::packedFields;
+        for (unsigned j = 0; j < Window::packedFields; ++j, ++field)
+            data[2+j] = field < Window::fieldCount ? closed->field(field, unused) : NAN;
+        mavlink_message_t m;
+        mavlink_msg_debug_float_array_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m,
+            uint64_t(end) * 1000u, "NAV_TIMING", Window::packedId, data);
+        mav::tx(m);
+        return;
+    }
 #endif
     constexpr int bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
     if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||

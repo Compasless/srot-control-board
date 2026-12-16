@@ -131,6 +131,14 @@ struct Window {
     static constexpr unsigned sectionStart = baseFields + 6 + 2*lockSites;
     static constexpr unsigned peerStart = sectionStart + 2 + 3*Sections;
     static constexpr unsigned fieldCount = peerStart + 13;
+    // With CTRL_TRACE on, a closed window goes out packed in DEBUG_FLOAT_ARRAY:
+    // data[0] schema, data[1] part, data[2..57] fields part*56 onwards, NaN past
+    // the end. Field order is field(i); docs/NAV_TIMING_FIELDS.txt lists it and the
+    // nav_timing fixture holds it there. Bump packedSchema when the order changes.
+    static constexpr uint16_t packedId = 21316;
+    static constexpr unsigned packedSchema = 1;
+    static constexpr unsigned packedFields = 56;
+    static constexpr unsigned packedParts = (fieldCount + packedFields - 1) / packedFields;
     uint32_t pressureN, pressureGapMs, pressureAgeMs;
     void pressure(uint32_t gapMs, uint32_t ageMs) {
         ++pressureN;
