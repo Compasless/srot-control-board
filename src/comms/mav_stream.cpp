@@ -1424,6 +1424,10 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
 static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms, bool edtOnly = false) {
     static uint32_t window_stamp = 0;
     static uint8_t field = 0;
+    // Where the per-ESC fields resume. Each window used to restart at M1, so on a busy
+    // link the later ESCs were never reached: 2026-12-15, M7's temperature went silent
+    // at 83 deg C while M1 kept reporting.
+    static uint8_t edt_offset = 0;
     const uint32_t stamp = s.esc_stats_stamp_ms;
     if (!named_interval_ms || !s.thr_link_ok || !stamp ||
         millis() - stamp >= TL_ESC_STALE_MS || !s.esc_stats.window_ms) return;
@@ -1431,6 +1435,8 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms, bool edt
         if (window_stamp && named_interval_ms > TL_ESC_WINDOW_MS &&
             stamp - window_stamp < named_interval_ms) return;
         window_stamp = stamp;
+        if (field > 4 * TL_NUM_THRUSTERS)
+            edt_offset = uint8_t((edt_offset + field - 4 * TL_NUM_THRUSTERS) % (3 * TL_NUM_THRUSTERS));
         field = 0;
     }
     if (edtOnly && field < 4 * TL_NUM_THRUSTERS) field = 4 * TL_NUM_THRUSTERS;
@@ -1443,7 +1449,8 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms, bool edt
         const uint8_t masks[] = {s.edt.voltage_valid, s.edt.temperature_valid, s.edt.status_valid};
         static const char* const names[] = {"ESC_V", "ESC_TEMP", "ESC_STAT"};
         while (field < 7 * TL_NUM_THRUSTERS) {
-            const uint8_t index = field++ - 4 * TL_NUM_THRUSTERS;
+            const uint8_t index = uint8_t((field++ - 4 * TL_NUM_THRUSTERS + edt_offset) %
+                                          (3 * TL_NUM_THRUSTERS));
             const uint8_t pin = index / 3, kind = index % 3;
             if (!(masks[kind] & s.esc_present & (1u << pin))) continue;
             const float values[] = {0.25f * s.edt.voltage_qv[pin], float(s.edt.temperature_c[pin]),

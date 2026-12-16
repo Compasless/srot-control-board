@@ -117,6 +117,9 @@ struct Params {
     // FS_DEPTH_MAX (m, positive down). Deeper than this for FS_DEPTH_HOLD_MS while armed
     // surfaces the vehicle, whatever the mode or mission asked for. 0 = off.
     float fs_depth_max;
+    // FS_ESC_TEMP (deg C). The hottest reporting ESC at or past this for
+    // FS_ESC_TEMP_HOLD_MS while armed surfaces the vehicle. 0 = off.
+    float fs_esc_temp;
     float pilot_speed;      // PILOT_SPEED (0..1 forward/lateral scale for fine moves)
     float pilot_yaw_rate;   // PILOT_YAW_RATE (deg/s yaw at full stick — low = precise)
     float pilot_expo;       // PILOT_EXPO (0..1 stick expo for fine centre resolution)

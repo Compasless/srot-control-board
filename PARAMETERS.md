@@ -273,6 +273,7 @@ success *and* refusal — is announced over `STATUSTEXT`.
 | `FS_BAT_ENABLE` **[R]** | 1 | Low-battery failsafe enable (PM1). |
 | `FS_BAT_VOLTAGE` **[R]** | 13.2 | **THRUSTER**-pack low-battery threshold (V) — see the note below. For a 4S LiPo use **13.6** (3.4 V/cell). |
 | `FS_DEPTH_MAX` | 10 | Depth floor (m, positive down). Deeper than this for 1 s while armed surfaces the vehicle in any mode. Default is `SROT_MOVE_MAX_DEPTH_M`, the deepest a move may command; set it to the venue depth less a margin. 0 = off. |
+| `FS_ESC_TEMP` | 100 | ESC overheat (deg C). The hottest reporting ESC at or past this for 5 s while armed surfaces the vehicle in any mode; a warning at 10 below. 2026-12-15 the port roll ESC reached 83 in 30 min armed. Our ESC firmware ships its own thermal cut disabled. 0 = off. |
 | `ARMING_CHECK` **[R]** | 1 | 1 enforces sensor, leak, low-pack and fresh Hall power-cut pre-arm checks. 0 skips these bench checks. Mode admission always refuses STUNT / PATTERN / AUTOTUNE / MOTOR_TUNE / MOTOR_DETECT and pending autotune. Arm in a flight mode, then select a manoeuvre. |
 | `ATUNE` **[R]** | 0 | Momentary trigger: set 1 → relay auto-tune of all PID loops (auto-resets to 0; NVS save deferred to the comms core). |
 | `ESPNOW_EN` **[R]** | 1 | Start the WiFi/ESP-NOW 2nd-board link (thruster-kill + thruster-pack voltage). Live within ~50 ms; **setting it back to 0 does not stop the radio** — that needs a reboot. |

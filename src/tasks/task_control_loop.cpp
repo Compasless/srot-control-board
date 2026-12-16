@@ -98,6 +98,9 @@ struct LoopIn {
     bool       leak;
     float      pm1;          // SBC / electronics battery (local ADC)
     float      thr_volts;    // THRUSTER battery (2nd board via ESP-NOW); 0 = none/stale
+    // Hottest ESC that is present, reports temperature and is fresh (deg C); NaN = none.
+    float      esc_temp_max = NAN;
+    uint8_t    esc_temp_motor = 0;   // 1-based motor of esc_temp_max, 0 = none
     // stunt / pattern / autotune
     uint32_t   manoeuvre_seq;
     StuntAxis  stunt_axis;
@@ -265,6 +268,23 @@ static void readInputs(LoopIn& in) {
             }
 #endif
             in.pico_recovery_seq = g_state.thrusters.pico_recovery_seq;
+            {
+                // The hottest ESC, read here rather than from the telemetry stream: the
+                // stream rotates through fields when the link has room, so a busy link
+                // can withhold the one ESC that matters (2026-12-15, M7 at 83 deg C).
+                const auto& thr = g_state.thrusters;
+                in.esc_temp_max = NAN;
+                in.esc_temp_motor = 0;
+                if (thr.esc_stats_stamp_ms && millis() - thr.esc_stats_stamp_ms < TL_ESC_STALE_MS &&
+                    thr.edt.schema == TL_EDT_SCHEMA) {
+                    const uint8_t ok = thr.edt.temperature_valid & thr.esc_present;
+                    for (int i = 0; i < TL_NUM_THRUSTERS && i < NUM_THRUSTERS; ++i) {
+                        if (!(ok & (1u << i))) continue;
+                        const float c = float(thr.edt.temperature_c[i]);
+                        if (!(c <= in.esc_temp_max)) { in.esc_temp_max = c; in.esc_temp_motor = i + 1; }
+                    }
+                }
+            }
             for (int i = 0; i < NUM_THRUSTERS; ++i) {
                 in.rpm[i] = g_state.thrusters.rpm[i];
                 in.rpm_stamp_ms[i] = g_state.thrusters.rpm_stamp_ms[i];
@@ -1220,6 +1240,32 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 }
             } else {
                 s_deep_since = 0;
+            }
+            // ESC temperature (ArduSub's FS_TEMP, on the part that heats). Warn once at
+            // FS_ESC_TEMP - 10; at the limit for FS_ESC_TEMP_HOLD_MS, surface. Our ESC
+            // firmware ships its own thermal cut disabled, so this is the only guard.
+            static uint32_t s_hot_since = 0;
+            static bool s_hot_warned = false;
+            if (in.armed && g_params.fs_esc_temp > 0 && isfinite(in.esc_temp_max)) {
+                if (!s_hot_warned && in.esc_temp_max >= g_params.fs_esc_temp - FS_ESC_TEMP_WARN_C) {
+                    s_hot_warned = true;
+                    char b[64];
+                    snprintf(b, sizeof(b), "ESC M%u at %.0f C (limit %.0f)",
+                             unsigned(in.esc_temp_motor), in.esc_temp_max, g_params.fs_esc_temp);
+                    mav_stream::queueStatusText(MAV_SEVERITY_WARNING, b);
+                }
+                if (in.esc_temp_max >= g_params.fs_esc_temp) {
+                    const uint32_t nh = millis();
+                    if (s_hot_since == 0) s_hot_since = nh;
+                    if (nh - s_hot_since >= FS_ESC_TEMP_HOLD_MS) {
+                        fs = true; fs_why = "ESC overheat"; fs_is_bat = false;
+                    }
+                } else {
+                    s_hot_since = 0;
+                }
+                if (in.esc_temp_max < g_params.fs_esc_temp - 2 * FS_ESC_TEMP_WARN_C) s_hot_warned = false;
+            } else {
+                s_hot_since = 0;
             }
             if (g_params.fs_gcs_enable  > 0 && in.armed && !mav_commands::gcsLinkOk()) {
                 fs = true; fs_why = "GCS link lost"; fs_is_bat = false;
