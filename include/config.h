@@ -776,6 +776,14 @@
 #define DEF_FS_ESC_TEMP         100.0f
 #define FS_ESC_TEMP_WARN_C      10.0f
 #define FS_ESC_TEMP_HOLD_MS     5000
+// What the limit does. 0 warns and keeps flying (the owner's choice, 2026-12-16: a hot ESC
+// must not end a run); 1 also surfaces. Past the limit the warning repeats every
+// FS_ESC_TEMP_REPEAT_MS, so it cannot scroll away.
+#define DEF_FS_ESC_TEMP_ACT     0.0f
+#define FS_ESC_TEMP_REPEAT_MS   30000
+// Each ESC's temperature crosses LoRa at most this often (mavlink_bridge.cpp); Bondor
+// keeps one 7 s, so every ESC stays shown on the radio alone.
+#define LORA_ESC_TEMP_MS        5000
 
 // Failsafe
 #define GCS_FAILSAFE_MS         5000        // no GCS HEARTBEAT for this long → failsafe

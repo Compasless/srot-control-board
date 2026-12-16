@@ -93,6 +93,23 @@ static void tapMaybe(const mavlink_message_t& msg, const uint8_t* buf, uint16_t 
                 frame_metadata = true;
             }
 
+            // ESC temperatures, so a station on LoRa alone sees them: the telemetry
+            // frame has no room (57 + 60 + 8 ms fill the 125 ms slot). One ESC per
+            // frame, each at most every LORA_ESC_TEMP_MS, in the bulk lane behind
+            // ACKs and status text: about 1.4 small frames a second for seven ESCs.
+            if (memcmp(named.name, "ESC_TEMP", 8) == 0 && named.name[8] >= '1' &&
+                named.name[8] <= '8' && named.name[9] == 0 && isfinite(named.value)) {
+                static uint32_t last_ms[8] = {};
+                static bool sent[8] = {};
+                const unsigned i = unsigned(named.name[8] - '1');
+                const uint32_t now = millis();
+                if (sent[i] && now - last_ms[i] < LORA_ESC_TEMP_MS) break;
+                sent[i] = true;
+                last_ms[i] = now;
+                capability = true;
+                frame_metadata = true;
+            }
+
 #ifdef SROT_DISTANCE_CONTROL
             static constexpr char distance_cap_name[10] = "DIST_CAP";
             capability |= memcmp(named.name, distance_cap_name, sizeof(named.name)) == 0;
