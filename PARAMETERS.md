@@ -122,7 +122,7 @@ Outer angle loop: `error × ATC_ANG_*_P → desired rate`. Inner rate loop:
 | `ATC_RAT_PIT_P/I/D` **[R]** | — | 0.045 / 0.018 / 0.0015 | Pitch rate PID, as flown 2026-12-15. |
 | `ATC_RAT_PIT_IMAX` / `_FF` **[R]** | normalized torque / — | 0.444 / 0.0 | Pitch integral output ceiling / feedforward. |
 | `ATC_RAT_YAW_P/I/D` **[R]** | — | 0.180 / 0.050 / 0.001 | Yaw rate PID (usually higher P, lower I than roll/pitch). |
-| `ATC_RAT_YAW_IMAX` / `_FF` **[R]** | normalized torque / — | 0.222 / 0.0 | Yaw integral output ceiling / feedforward. |
+| `ATC_RAT_YAW_IMAX` / `_FF` **[R]** | normalized torque / output per rad/s | 0.222 / 0.08 | Yaw integral output ceiling / feedforward. The feedforward is fitted on the 2026-12-15 turns (a steady turn took 0.109 per rad/s); 0.08 holds a 90 deg turn within 1 deg across +-30 % of that fit. |
 | `ATC_ACC_R_MAX` / `_P_MAX` / `_Y_MAX` **[R]** | deg/s² | 70 / 70 / 90 | Largest angular acceleration an angle command asks for. Flown 2026-12-15; the old single default was 172. |
 | `ATC_RAT_RLL_PDMX` / `_PIT_` / `_YAW_` **[R]** | normalized torque | 1.0 / 1.0 / 0.3 | Bound on the rate loop's P+D output; yaw 0.3 as flown. |
 

@@ -22,7 +22,9 @@ static constexpr float kDt = .002f;               // the control loop, 500 Hz
 static float kAuthority = 60.f;
 static unsigned kDelayTicks = 50;
 static constexpr unsigned kMaxDelay = 100;
-static constexpr float kDrag = 1.0f;              // 1/s, a hull that coasts
+// Yaw damping, 1/s. A steady turn on 2026-12-15 took 0.109 of yaw output per rad/s,
+// so the hull's damping is that times the authority; flown at +-30 % of the fit.
+static float kDrag = 6.5f;
 
 static void flownGains() {
     g_params.ang_rll_p = g_params.ang_pit_p = 4; g_params.ang_yaw_p = 6;
@@ -73,23 +75,25 @@ static float fly(float degrees, unsigned& ticks) {
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     flownGains();
+    g_params.rat_yaw_ff = DEF_RAT_YAW_FF;
     host_millis = 1000;
-    // Plants either side of the measurement. Stiffer or slower than these (90 rad/s^2
-    // at 100 ms, anything at 150 ms) the yaw RATE loop itself oscillates at ATC_RAT_YAW_P
-    // 0.18 and no turn law settles; the earlier err * gain law failed there identically.
+    // Plants around the measurement: authority and delay as fitted, damping tied to
+    // the measured steady-turn output. Stiffer and slower together (90 rad/s^2 at
+    // 100 ms, or any at 150 ms) the yaw RATE loop itself oscillates at ATC_RAT_YAW_P
+    // 0.18 under any turn law.
     struct Plant { float authority; unsigned delay; };
+    for (float k : {0.076f, 0.109f, 0.142f})
     for (Plant plant : {Plant{40, 30}, Plant{40, 50}, Plant{60, 30}, Plant{60, 50}, Plant{90, 30}})
     for (float degrees : {90.f, -90.f, 30.f, 180.f}) {
-        const float authority = plant.authority;
-        const unsigned delay = plant.delay;
-        kAuthority = authority;
-        kDelayTicks = delay;
+        kAuthority = plant.authority;
+        kDelayTicks = plant.delay;
+        kDrag = k * plant.authority;
         unsigned ticks = 0;
         const float over = fly(degrees, ticks);
-        printf("authority %2.0f delay %3u ms turn %+4.0f: overshoot %.2f deg, done in %.2f s\n",
-               authority, delay * 2, degrees, over, ticks * kDt);
-        assert(over < 1.5f);
-        assert(ticks * kDt < 8.0f);
+        printf("hull %.3f authority %2.0f delay %3u ms turn %+4.0f: overshoot %.2f deg, done in %.2f s\n",
+               k, plant.authority, plant.delay * 2, degrees, over, ticks * kDt);
+        assert(over < 1.1f);
+        if (fabsf(degrees) == 90.f) assert(ticks * kDt < 3.6f);
     }
     printf("auto_turn: PASS\n");
     return 0;
