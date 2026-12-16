@@ -566,10 +566,14 @@
 #define DEF_ICM_RATE_PDMX       1.0f        // normalized torque
 #define DEF_ICM_RATE_YAW_PDMX   0.3f        // flown 2026-12-15: yaw P+D bounded to 0.3
 
-// Rate feedforward (per axis) — 0 by default; raise for crisper small commands.
+// Rate feedforward (per axis), output per rad/s of rate target. Yaw is fitted on the
+// 2026-12-15 AUTO turns: a steady turn took 0.109 of yaw output per rad/s (R2 0.87,
+// 97 steady samples). 0.08 keeps a 90 deg turn within 1 deg of its target across
+// +-30 % of that fit (test/host/fixtures/auto_turn.cpp); 0.11 does not. Roll and
+// pitch have no turns to fit from yet, and showed no yaw coupling (R2 under 0.05).
 #define DEF_RAT_RLL_FF          0.0f
 #define DEF_RAT_PIT_FF          0.0f
-#define DEF_RAT_YAW_FF          0.0f
+#define DEF_RAT_YAW_FF          0.08f
 
 // Thrust shaping (precision low-speed control).
 #define DEF_MOT_THST_EXPO       0.65f       // inverse-quadratic thrust curve
