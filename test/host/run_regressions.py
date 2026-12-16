@@ -25,6 +25,7 @@ cases = {
     'depth_rate_aid': ['control/depth_control.cpp'],
     'depth_filter': ['control/depth_control.cpp'],
     'depth_surface': ['control/depth_control.cpp'],
+    'vibration': [],
     'depth_estimator': ['control/depth_control.cpp'],
     'depth_carry': ['control/depth_control.cpp'],
     'icm_turns': ['control/attitude_control.cpp', 'control/depth_control.cpp',

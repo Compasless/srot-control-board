@@ -11,7 +11,12 @@ namespace {
 static_assert(I2C0_FREQ == 400000, "Requalify the navigation bus transfer budget at the new clock");
 constexpr uint8_t address = 0x68;
 constexpr uint8_t identity = 0x42;
-constexpr uint8_t odr200Hz = 0x07;
+// Output data rate code (ICM-42605 GYRO_CONFIG0/ACCEL_CONFIG0): 0x07 = 200 Hz (the
+// commissioned rate), 0x0f = 500 Hz, 0x06 = 1 kHz. A build may choose another.
+#ifndef SROT_ICM_ODR_CODE
+#define SROT_ICM_ODR_CODE 0x07
+#endif
+constexpr uint8_t odr200Hz = SROT_ICM_ODR_CODE;
 constexpr uint8_t bankSelect = 0x76;
 constexpr uint8_t driveConfig = 0x13;
 constexpr uint8_t interfaceConfig4 = 0x7a; // bank 1
