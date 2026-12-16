@@ -1242,9 +1242,10 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 s_deep_since = 0;
             }
             // ESC temperature (ArduSub's FS_TEMP, on the part that heats). Warn once at
-            // FS_ESC_TEMP - 10; at the limit for FS_ESC_TEMP_HOLD_MS, surface. Our ESC
-            // firmware ships its own thermal cut disabled, so this is the only guard.
-            static uint32_t s_hot_since = 0;
+            // FS_ESC_TEMP - 10; at the limit for FS_ESC_TEMP_HOLD_MS, warn again every
+            // FS_ESC_TEMP_REPEAT_MS, and surface only with FS_ESC_TEMP_ACT 1. Our ESC
+            // firmware ships its own thermal cut disabled, so nothing else watches it.
+            static uint32_t s_hot_since = 0, s_hot_said = 0;
             static bool s_hot_warned = false;
             if (in.armed && g_params.fs_esc_temp > 0 && isfinite(in.esc_temp_max)) {
                 if (!s_hot_warned && in.esc_temp_max >= g_params.fs_esc_temp - FS_ESC_TEMP_WARN_C) {
@@ -1258,10 +1259,19 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                     const uint32_t nh = millis();
                     if (s_hot_since == 0) s_hot_since = nh;
                     if (nh - s_hot_since >= FS_ESC_TEMP_HOLD_MS) {
-                        fs = true; fs_why = "ESC overheat"; fs_is_bat = false;
+                        if (g_params.fs_esc_temp_act >= 0.5f) {
+                            fs = true; fs_why = "ESC overheat"; fs_is_bat = false;
+                        } else if (s_hot_said == 0 || nh - s_hot_said >= FS_ESC_TEMP_REPEAT_MS) {
+                            s_hot_said = nh;
+                            char b[64];
+                            snprintf(b, sizeof(b), "ESC M%u %.0f C past limit %.0f - warning only",
+                                     unsigned(in.esc_temp_motor), in.esc_temp_max, g_params.fs_esc_temp);
+                            mav_stream::queueStatusText(MAV_SEVERITY_CRITICAL, b);
+                        }
                     }
                 } else {
                     s_hot_since = 0;
+                    s_hot_said = 0;
                 }
                 if (in.esc_temp_max < g_params.fs_esc_temp - 2 * FS_ESC_TEMP_WARN_C) s_hot_warned = false;
             } else {

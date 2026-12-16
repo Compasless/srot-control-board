@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include "comms/mavlink_bridge.h"
 #include "config.h"
 #include <freertos/FreeRTOS.h>
@@ -89,5 +90,29 @@ int main() {
     host_millis+=1000;
     pilotSample(65470);
     assert(pop()==MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);
+    // ESC temperatures cross LoRa: each ESC at most every LORA_ESC_TEMP_MS, and
+    // nothing else of the ESC rotation does.
+    mav::loraTapEnable(false);
+    mav::loraTapEnable(true);
+    auto named = [&](const char* name, float value) {
+        char key[10] = {};
+        strncpy(key, name, sizeof(key));
+        mavlink_msg_named_value_float_pack(1,1,&reply,host_millis,key,value);
+        mav::tx(reply);
+    };
+    named("ESC_TEMP7", 83);
+    assert(pop()==MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);
+    named("ESC_TEMP1", 61);
+    assert(pop()==MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);      // another ESC is not held back
+    host_millis += 1000;
+    named("ESC_TEMP7", 84);
+    assert(mav::loraTapPop(wire,sizeof(wire))==0);         // too soon for the same ESC
+    host_millis += LORA_ESC_TEMP_MS;
+    named("ESC_TEMP7", 85);
+    assert(pop()==MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);
+    named("ESC_ERPM7", 1000);
+    named("ESC_TEMP7x", 1);
+    named("ESC_TEMP9", 1);
+    assert(mav::loraTapPop(wire,sizeof(wire))==0);
     puts("parser: CRC failure, final-byte visibility, no double count, mixed peers, idle window, saturation");
 }

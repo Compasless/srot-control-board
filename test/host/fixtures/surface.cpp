@@ -7,7 +7,10 @@
 
 SystemState g_state;
 Params g_params{};
-namespace mav_stream { void queueStatusText(uint8_t,const char*) {} }
+#include <string>
+#include <vector>
+static std::vector<std::string> texts;
+namespace mav_stream { void queueStatusText(uint8_t,const char* t) { texts.push_back(t); } }
 static bool gcs_alive = true, companion_lost = false;
 namespace mav_commands {
 bool gcsLinkOk() { return gcs_alive; }
@@ -135,9 +138,26 @@ int main() {
     in.depth = 0.1f;
     in.mode = control.mode = FlightMode::SURFACE;
 
-    // ESC overheat: a NaN (no ESC reporting) never trips it, below the limit never
-    // does, at the limit for less than the hold does not, for the hold it surfaces.
+    // ESC overheat with the default action: warn, repeat while past it, never surface.
     g_params.fs_esc_temp = 100.0f;
+    g_params.fs_esc_temp_act = DEF_FS_ESC_TEMP_ACT;
+    in.mode = control.mode = FlightMode::DEPTH_HOLD;
+    texts.clear();
+    in.esc_temp_max = 92.0f; in.esc_temp_motor = 7; host_millis += 1000; step(in, latched);
+    assert(texts.size() == 1 && texts[0].find("ESC M7 at 92 C") == 0);
+    in.esc_temp_max = 101.0f; step(in, latched);
+    host_millis += FS_ESC_TEMP_HOLD_MS; step(in, latched);
+    assert(!latched && in.mode == FlightMode::DEPTH_HOLD);
+    assert(texts.size() == 2 && texts[1].find("warning only") != std::string::npos);
+    host_millis += 1000; step(in, latched);
+    assert(texts.size() == 2);                              // not every loop
+    host_millis += FS_ESC_TEMP_REPEAT_MS; step(in, latched);
+    assert(!latched && texts.size() == 3);                  // but again after the repeat
+    in.esc_temp_max = 60.0f; host_millis += 1000; step(in, latched);
+
+    // FS_ESC_TEMP_ACT 1: a NaN (no ESC reporting) never trips it, below the limit never
+    // does, at the limit for less than the hold does not, for the hold it surfaces.
+    g_params.fs_esc_temp_act = 1;
     in.mode = control.mode = FlightMode::DEPTH_HOLD;
     in.esc_temp_max = NAN; host_millis += 10000; step(in, latched);
     assert(!latched);
