@@ -149,6 +149,10 @@ struct SensorState {
     uint32_t bno_reset_count = 0;   // BNO085 resets since boot (HW-health signal)
 #ifdef SROT_ICM42605
     Vec3f icm_gyro, icm_accel;
+    // Accelerometer vibration (m/s^2, sensor axes, NaN until measured) and the
+    // clipped-sample counts since boot (control/vibration.h).
+    Vec3f icm_vibe{NAN, NAN, NAN};
+    uint32_t icm_clip[3] = {};
     uint32_t icm_stamp_us = 0, icm_missed = 0, icm_received = 0;
     uint32_t icm_io_errors = 0, icm_max_age_us = 0;
     uint32_t icm_gpio_edges = 0, icm_restarts = 0;

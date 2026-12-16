@@ -7,6 +7,7 @@
 #ifdef SROT_ICM_VIBRATION_LOG
 #include "drivers/sd_log.h"
 #endif
+#include "control/vibration.h"
 #ifdef SROT_ICM_CONTROL
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_stream.h"
@@ -20,6 +21,9 @@ void Task_IcmRead(void*) {
     static_assert(retryTicks > 0, "ICM service needs a 1 ms RTOS tick");
     icm42605::Sample icm;
     uint32_t taskMaxUs = 0, previousServiceUs = 0;
+    // The accelerometer runs at +-8 g (icm42605.cpp).
+    static vibration::Meter vibe(8.0f * 9.80665f);
+    uint32_t previousVibeStamp = 0;
 #ifdef SROT_ICM_CONTROL
     constexpr float radians = .01745329252f;
     static_assert(SROT_ICM_ROLL_DEG >= -180 && SROT_ICM_ROLL_DEG <= 180 &&
@@ -62,6 +66,11 @@ void Task_IcmRead(void*) {
         if (previousServiceUs && serviceGap > taskMaxUs) taskMaxUs = serviceGap;
         previousServiceUs = serviceUs;
         const bool newSample = icm42605::service(icm);
+        if (newSample) {
+            const float dt = previousVibeStamp ? (icm.stamp_us - previousVibeStamp) * 1e-6f : 0.0f;
+            previousVibeStamp = icm.stamp_us;
+            vibe.add(icm.accel, dt);
+        }
 #ifdef SROT_ICM_VIBRATION_LOG
         if (newSample) sd_log::queueIcm(icm, icm42605::received());
 #endif
@@ -148,6 +157,8 @@ void Task_IcmRead(void*) {
             StateLock lock(g_state.mtx_sensors, 0);
             if (lock.ok()) {
                 SensorState& s = g_state.sensors;
+                s.icm_vibe = {vibe.level(0), vibe.level(1), vibe.level(2)};
+                for (int i = 0; i < 3; ++i) s.icm_clip[i] = vibe.clipped(i);
                 const uint32_t nowUs = micros();
                 s.icm_gyro = {icm.gyro.x, icm.gyro.y, icm.gyro.z};
                 s.icm_accel = {icm.accel.x, icm.accel.y, icm.accel.z};

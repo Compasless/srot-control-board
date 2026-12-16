@@ -68,6 +68,8 @@ struct Snap {
 #endif
 #ifdef SROT_ICM42605
     Vec3f icm_gyro, icm_accel;
+    Vec3f icm_vibe{NAN, NAN, NAN};
+    uint32_t icm_clip[3] = {};
     uint32_t icm_missed = 0, icm_received = 0;
     uint32_t icm_io_errors = 0, icm_max_age_us = 0;
     uint32_t icm_gpio_edges = 0, icm_restarts = 0;
@@ -133,6 +135,8 @@ static void snapshot(Snap& s) {
             s.icm_fresh = x.icm_stamp_us && micros()-x.icm_stamp_us < ICM_GYRO_FRESHNESS_US;
             s.icm_gyro = x.icm_gyro;
             s.icm_accel = x.icm_accel;
+            s.icm_vibe = x.icm_vibe;
+            for (int i = 0; i < 3; ++i) s.icm_clip[i] = x.icm_clip[i];
             s.icm_missed = x.icm_missed;
             s.icm_received = x.icm_received;
             s.icm_io_errors = x.icm_io_errors;
@@ -504,6 +508,19 @@ static bool sendScaledImu(const Snap& s, uint32_t t) {
         axes[0], axes[1], axes[2], axes[3], axes[4], axes[5], axes[6], axes[7], axes[8], temperature);
     return mav::tx(m);
 }
+
+#ifdef SROT_ICM42605
+// VIBRATION (241), as ArduPilot sends it: what the thrusters do to the IMU, and whether
+// the accelerometer clipped. With no SD card on the vehicle this is the only record.
+static bool sendVibration(const Snap& s, uint32_t t) {
+    if (!s.icm_fresh || !isfinite(s.icm_vibe.x) || !isfinite(s.icm_vibe.y) ||
+        !isfinite(s.icm_vibe.z)) return false;
+    mavlink_message_t m;
+    mavlink_msg_vibration_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, uint64_t(t) * 1000u,
+        s.icm_vibe.x, s.icm_vibe.y, s.icm_vibe.z, s.icm_clip[0], s.icm_clip[1], s.icm_clip[2]);
+    return mav::tx(m);
+}
+#endif
 
 static bool sendScaledPressure(const Snap& s, uint32_t t) {
     if (!s.sensors_valid || !s.depth_ok || !isfinite(s.pressure) ||
@@ -1549,6 +1566,11 @@ void update(uint32_t now) {
     if (iv_sys && now - t_sys >= iv_sys) { t_sys = now; sendSysStatus(s); }
     if (iv_att && now - t_att >= iv_att && sendAttitude(s, now)) t_att = now;
     if (iv_imu && now - t_imu >= iv_imu) { t_imu = now; sendScaledImu(s, now); }
+#ifdef SROT_ICM42605
+    // 2 Hz: the meter's own bandwidth is 2 Hz, so faster repeats the same number.
+    static uint32_t t_vibe = 0;
+    if (now - t_vibe >= 500 && sendVibration(s, now)) t_vibe = now;
+#endif
     if (iv_hud && now - t_hud >= iv_hud) { t_hud = now; sendVfrHud(s); }
     if (iv_bat && now - t_bat >= iv_bat) {
         t_bat = now;
