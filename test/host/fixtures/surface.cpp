@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include "state_types.h"
 #include "comms/params.h"
@@ -24,6 +25,8 @@ struct SurfaceInput {
     bool armed = true, leak = false, depth_ok = true, companion_pilot = false;
     bool companion_move = false, test_override = false;
     float depth = 0.1f, thr_volts = 0.0f;
+    float esc_temp_max = NAN;
+    uint8_t esc_temp_motor = 0;
 };
 
 static void step(SurfaceInput& in, bool& s_fs_surface) {
@@ -130,6 +133,31 @@ int main() {
     host_millis += 5000; step(in, latched);
     assert(!latched);
     in.depth = 0.1f;
+    in.mode = control.mode = FlightMode::SURFACE;
+
+    // ESC overheat: a NaN (no ESC reporting) never trips it, below the limit never
+    // does, at the limit for less than the hold does not, for the hold it surfaces.
+    g_params.fs_esc_temp = 100.0f;
+    in.mode = control.mode = FlightMode::DEPTH_HOLD;
+    in.esc_temp_max = NAN; host_millis += 10000; step(in, latched);
+    assert(!latched);
+    in.esc_temp_max = 95.0f; in.esc_temp_motor = 7; host_millis += 10000; step(in, latched);
+    assert(!latched);
+    in.esc_temp_max = 100.0f; step(in, latched);
+    host_millis += FS_ESC_TEMP_HOLD_MS - 1; step(in, latched);
+    assert(!latched);
+    in.esc_temp_max = 99.0f; step(in, latched);           // a cooler sample restarts the hold
+    in.esc_temp_max = 100.0f; step(in, latched);
+    host_millis += FS_ESC_TEMP_HOLD_MS - 1; step(in, latched);
+    assert(!latched);
+    host_millis += 1; step(in, latched);
+    assert(latched && in.mode == FlightMode::SURFACE && g_state.control.failsafe_surface);
+    latched = false; g_state.control.failsafe_surface = false;
+    g_params.fs_esc_temp = 0;                               // off
+    in.mode = control.mode = FlightMode::DEPTH_HOLD;
+    host_millis += 10000; step(in, latched);
+    assert(!latched);
+    in.esc_temp_max = NAN;
     in.mode = control.mode = FlightMode::SURFACE;
 
     in.leak = true;

@@ -766,6 +766,12 @@
 // venue's depth less a margin. One second of debounce rides out a pressure glitch.
 #define DEF_FS_DEPTH_MAX        SROT_MOVE_MAX_DEPTH_M
 #define FS_DEPTH_HOLD_MS        1000
+// ESC overheat. 2026-12-15, 19.5 deg C water, 30 min armed: the port roll ESC reached
+// 83 deg C and still rising, the rest 43-72. The limit sits 17 deg C above that; the
+// warning 10 below it. Five seconds rides out a single bad EDT sample.
+#define DEF_FS_ESC_TEMP         100.0f
+#define FS_ESC_TEMP_WARN_C      10.0f
+#define FS_ESC_TEMP_HOLD_MS     5000
 
 // Failsafe
 #define GCS_FAILSAFE_MS         5000        // no GCS HEARTBEAT for this long → failsafe

@@ -1,3 +1,4 @@
+#include <set>
 #include <cassert>
 #include <math.h>
 #include <cstdint>
@@ -107,6 +108,17 @@ static void checkRates() {
     }
     sendEscReplyRate(s, 500, true);
     assert(rates.size()==7);
+    // A busy link that sends two fields a window still reaches every ESC: the
+    // rotation resumes where the last window stopped (2026-12-15: M7 went silent).
+    rates.clear();
+    std::set<std::string> seen;
+    for (int w = 0; w < 7; ++w) {
+        host_millis = s.esc_stats_stamp_ms = 7000 + 600 * w;
+        sendEscReplyRate(s, 500, true);
+        sendEscReplyRate(s, 500, true);
+    }
+    for (const auto& r : rates) seen.insert(r.name);
+    for (int i = 1; i <= 7; ++i) assert(seen.count("ESC_TEMP" + std::to_string(i)));
     puts("ESC diagnostic rates: 32 MAVLink fields, timing, stale data, TX reserve and legacy Pico PASS");
 }
 
