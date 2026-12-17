@@ -434,7 +434,11 @@
 // --- Core 1 tasks ---
 #define TASK_SENSOR_CORE        CORE_FLIGHT
 #ifdef SROT_ICM42605
-#define TASK_SENSOR_PRIO        5           // share the output priority, below Control
+// Below the thruster output: the sensor task spends most of a tick on the shared bus and
+// parsing SH-2, and at an equal priority its slice delayed DShot past its 2 ms release
+// (DSH_SKIP 8/s with the ICM at 500 Hz). The ICM worker outranks both, and the bus
+// pieces bound how long it waits for the port.
+#define TASK_SENSOR_PRIO        4
 #define TASK_ICM_PRIO           7
 #define TASK_CONTROL_PRIO       6           // no equal-priority slices inside the attitude cascade
 #define TASK_ICM_STACK          4096

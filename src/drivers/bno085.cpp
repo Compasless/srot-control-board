@@ -9,6 +9,7 @@
 #include <sh2_err.h>
 #include <sh2_SensorValue.h>
 #include <esp_system.h>
+#include <string.h>
 #include "config.h"
 
 namespace bno085 {
@@ -21,6 +22,9 @@ public:
 
     bool connect(uint8_t address) {
         close();
+#ifdef SROT_ICM42605
+        address_ = address;
+#endif
         return begin_I2C(address, &Wire);
     }
 
@@ -33,7 +37,6 @@ protected:
         transportWrite_ = _HAL.write;
         _HAL.write = writePacket;
 #ifdef SROT_ICM42605
-        transportRead_ = _HAL.read;
         _HAL.read = readPacket;
 #endif
         const bool ready = Adafruit_BNO08x::_init(sensorId);
@@ -49,20 +52,52 @@ private:
     }
 
 #ifdef SROT_ICM42605
-    static int readPacket(sh2_Hal_t* hal, uint8_t* data, unsigned len, uint32_t* stamp) {
-        // A 128-byte SHTP chunk takes nearly 3 ms at 400 kHz before bus or
-        // scheduler delays. Only the sensor task uses Wire's timeout, and
-        // the ICM submits its own transactions with a separate deadline.
+    // SHTP over I2C in short transactions, so the ICM is never locked off the shared
+    // bus for longer than one of them. Adafruit's transport reads 128 bytes at a time:
+    // nearly 3 ms at 400 kHz, longer than the ICM's 2 ms sample period at 500 Hz, so a
+    // read in flight at an ICM edge cost that sample (ICM_MISS, measured-bars 127). The
+    // BNO repeats the 4-byte SHTP header at the start of every read, so a packet can be
+    // taken in pieces: the first holds the header and cargo, each later one 4 bytes of
+    // repeated header and then the next cargo. The ICM task outranks this one, so it
+    // takes the port between pieces.
+    static constexpr size_t pieceBytes = 32;   // about 0.8 ms on the wire
+
+    static bool readPiece(uint8_t* into, size_t count) {
+        if (Wire.requestFrom(address_, count, true) != count) return false;
+        for (size_t i = 0; i < count; ++i) into[i] = Wire.read();
+        return true;
+    }
+
+    static int readPacket(sh2_Hal_t*, uint8_t* data, unsigned len, uint32_t*) {
+        // Bus or scheduler delays can still stretch a piece. Only the sensor task uses
+        // Wire's timeout, and the ICM submits its own transactions with a separate deadline.
         constexpr uint16_t bnoReadTimeoutMs = 8;
         const uint16_t previous = Wire.getTimeOut();
         const bool extend = previous < bnoReadTimeoutMs;
         if (extend) Wire.setTimeOut(bnoReadTimeoutMs);
-        const int received = transportRead_(hal, data, len, stamp);
+        const int received = readPieces(data, len);
         if (extend) Wire.setTimeOut(previous);
         return received;
     }
 
-    static int (*transportRead_)(sh2_Hal_t*, uint8_t*, unsigned, uint32_t*);
+    static int readPieces(uint8_t* data, unsigned len) {
+        uint8_t header[4];
+        if (!readPiece(header, sizeof header)) return 0;
+        const size_t size = (header[0] | header[1] << 8) & 0x7fff;
+        if (size > len) return 0;          // as Adafruit's transport: SH-2 reads again
+        if (size < sizeof header) return 0;
+        size_t done = size < pieceBytes ? size : pieceBytes;
+        if (!readPiece(data, done)) return 0;
+        uint8_t piece[pieceBytes];
+        while (done < size) {
+            const size_t cargo = size-done < pieceBytes-4 ? size-done : pieceBytes-4;
+            if (!readPiece(piece, cargo+4)) return 0;
+            memcpy(data+done, piece+4, cargo);
+            done += cargo;
+        }
+        return static_cast<int>(size);
+    }
+    static uint8_t address_;
 #endif
 
     static int writePacket(sh2_Hal_t* hal, uint8_t* data, unsigned len) {
@@ -87,7 +122,7 @@ int (*BnoSession::transportOpen_)(sh2_Hal_t*) = nullptr;
 int (*BnoSession::transportWrite_)(sh2_Hal_t*, uint8_t*, unsigned) = nullptr;
 bool BnoSession::sessionOpen_ = false;
 #ifdef SROT_ICM42605
-int (*BnoSession::transportRead_)(sh2_Hal_t*, uint8_t*, unsigned, uint32_t*) = nullptr;
+uint8_t BnoSession::address_ = I2C_ADDR_BNO085;
 #endif
 
 static BnoSession s_bno(PIN_BNO_RESET);

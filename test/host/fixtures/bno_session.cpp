@@ -1,6 +1,7 @@
 #define SROT_ICM42605
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include "drivers/bno085.h"
 
 struct sh2_Hal_t {
@@ -13,12 +14,40 @@ enum class Attempt { Ready, NoAck, NoSlot, ProductIdError };
 static Attempt attempt = Attempt::Ready;
 static bool allocated;
 static unsigned opened, closed, probes, polls, reportWrites, transportWrites;
-static int sendResult, readResult;
-static uint16_t timeoutDuringRead;
+static int sendResult;
+// The BNO's SHTP over I2C: every read starts with a 4-byte header for what remains,
+// with the continuation bit set after the first; the cargo follows.
 static struct MockWire {
     uint16_t timeout = 50;
     uint16_t getTimeOut() const { return timeout; }
     void setTimeOut(uint16_t value) { timeout = value; }
+    uint8_t packet[200]{};
+    size_t size = 0, consumed = 0, maxRequest = 0, requests = 0, shortAt = 0;
+    uint8_t reply[64]{};
+    size_t replyAt = 0;
+    uint16_t timeoutSeen = 0;
+    void load(size_t bytes) {
+        size = bytes; consumed = requests = maxRequest = 0;
+        for (size_t i = 4; i < size; ++i) packet[i] = uint8_t(i*7+3);
+        packet[0] = size & 0xff; packet[1] = size >> 8;
+    }
+    size_t requestFrom(uint8_t, size_t count, bool) {
+        assert(count <= sizeof reply);
+        timeoutSeen = timeout;
+        ++requests;
+        if (count > maxRequest) maxRequest = count;
+        if (shortAt && requests == shortAt) return count-1;
+        const size_t remaining = size-4-consumed;
+        const uint16_t header = consumed ? uint16_t((remaining+4) | 0x8000) : uint16_t(size);
+        reply[0] = header & 0xff; reply[1] = header >> 8; reply[2] = packet[2]; reply[3] = packet[3];
+        const size_t cargo = count > 4 ? count-4 : 0;
+        for (size_t i = 0; i < cargo; ++i)
+            reply[4+i] = consumed+i < size-4 ? packet[4+consumed+i] : 0;
+        consumed += cargo < remaining ? cargo : remaining;
+        replyAt = 0;
+        return count;
+    }
+    uint8_t read() { return reply[replyAt++]; }
 } Wire;
 constexpr int I2C_ADDR_BNO085 = 0x4A;
 constexpr int PIN_BNO_RESET = -1;
@@ -61,16 +90,15 @@ public:
             return sendResult;
         };
         _HAL.read = [](sh2_Hal_t*, uint8_t*, unsigned, uint32_t*) {
-            timeoutDuringRead = Wire.getTimeOut();
-            return readResult;
+            assert(!"the ICM build replaces Adafruit's 128-byte transport");
+            return 0;
         };
         return _init(0);
     }
 
-    int mockRead() {
-        uint8_t packet[5]{};
+    int mockRead(uint8_t* packet, unsigned len) {
         uint32_t time = 0;
-        return _HAL.read(&_HAL, packet, sizeof(packet), &time);
+        return _HAL.read(&_HAL, packet, len, &time);
     }
 
     int mockSend() {
@@ -154,12 +182,31 @@ int main() {
     assert(poll(sample) && polls == 4 && opened == 4 && closed == 3);
     assert(sample.attitude_stamp_ms == millis() && sample.gyro_stamp_ms == millis());
     assert(!s_poll_sample);
-    readResult = 5;
-    assert(s_bno.mockRead() == 5 && timeoutDuringRead == 50 && Wire.getTimeOut() == 50);
+    // A packet arrives whole and in pieces short enough to let the ICM onto the bus.
+    for (size_t bytes : {5u, 32u, 33u, 70u, 128u, 190u}) {
+        Wire.load(bytes);
+        uint8_t got[200]{};
+        assert(s_bno.mockRead(got, sizeof got) == int(bytes));
+        for (size_t i = 4; i < bytes; ++i) assert(got[i] == Wire.packet[i]);
+        assert(Wire.maxRequest <= 32 && Wire.consumed == bytes-4);
+        const size_t pieces = bytes <= 32 ? 1 : 1+(bytes-32+27)/28;
+        assert(Wire.requests == 1+pieces);
+    }
+    // The read takes the BNO's timeout and restores the caller's.
+    Wire.load(70);
+    assert(Wire.getTimeOut() == 50);
+    { uint8_t got[200]; assert(s_bno.mockRead(got, sizeof got) == 70); }
+    assert(Wire.timeoutSeen == 50 && Wire.getTimeOut() == 50);
     Wire.setTimeOut(4);
-    assert(s_bno.mockRead() == 5 && timeoutDuringRead == 8 && Wire.getTimeOut() == 4);
-    readResult = 0;
-    assert(s_bno.mockRead() == 0 && timeoutDuringRead == 8 && Wire.getTimeOut() == 4);
+    Wire.load(70);
+    { uint8_t got[200]; assert(s_bno.mockRead(got, sizeof got) == 70); }
+    assert(Wire.timeoutSeen == 8 && Wire.getTimeOut() == 4);
+    // A packet larger than SH-2's buffer, or a short piece, is refused whole.
+    Wire.load(70);
+    { uint8_t got[64]; assert(s_bno.mockRead(got, sizeof got) == 0); }
+    Wire.load(70); Wire.shortAt = 3;
+    { uint8_t got[200]; assert(s_bno.mockRead(got, sizeof got) == 0 && Wire.getTimeOut() == 4); }
+    Wire.shortAt = 0;
     sendResult = 0;
     assert(s_bno.mockSend() == SH2_ERR_IO && transportWrites == 1);
     sendResult = 3;

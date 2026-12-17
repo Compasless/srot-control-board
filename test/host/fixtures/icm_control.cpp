@@ -333,6 +333,20 @@ int main() {
     assert(!resetRef.advance(stamp, bias, force, stamp+500, {}, ArmState::Disarmed, true));
     assert(!resetRef.fresh(stamp));
 
+    // At 500 Hz the seed still spans one second: not ready on its 200th sample
+    // (0.4 s), ready by its 500th, with the bias averaged over all of them.
+    {
+        inertial::Attitude fast;
+        uint32_t t = 300000;
+        unsigned seededAt = 0;
+        for (unsigned i = 0; i < 600 && !seededAt; ++i, t += 2000) {
+            fast.advance(t, bias, force, t, {}, ArmState::Disarmed, true);
+            if (fast.fresh(t)) seededAt = i + 1;
+        }
+        assert(seededAt > 450 && seededAt <= 500);
+        assert(fast.rate().norm() < 1e-5f);
+    }
+
     // Short BNO pauses leave the continuous ICM stillness window intact.
     // A stale reference cannot seed, and long pauses and disagreements clear it.
     for (unsigned variant = 0; variant < 3; ++variant) {

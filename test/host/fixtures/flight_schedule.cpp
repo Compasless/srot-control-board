@@ -7,8 +7,10 @@
 #include "drivers/nav_timing.h"
 #include "state_types.h"
 
-static_assert(TASK_SENSOR_PRIO == TASK_DSHOT_PRIO && TASK_CONTROL_PRIO > TASK_DSHOT_PRIO,
-              "Control runs above SensorRead and DShot and blocks after every pass");
+// Control above the output, the output above SensorRead: at an equal priority the sensor
+// task's slice delayed DShot past its 2 ms release (DSH_SKIP 8/s at a 500 Hz ICM).
+static_assert(TASK_CONTROL_PRIO > TASK_DSHOT_PRIO && TASK_DSHOT_PRIO > TASK_SENSOR_PRIO,
+              "Control runs above DShot, DShot above SensorRead, and each blocks after every pass");
 static_assert(TASK_ICM_PRIO > TASK_CONTROL_PRIO, "preserve data-ready priority");
 static_assert(TASK_DSHOT_HZ == 500 && CONTROL_LOOP_HZ == 500, "2 ms flight schedule");
 

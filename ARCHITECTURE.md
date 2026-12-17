@@ -14,8 +14,8 @@ flight core** (nothing else runs there); **Core 0 handles comms + UI**. One glob
 
 | Task | Core | Prio | Rate | Job |
 |---|---|---|---|---|
-| `Task_SensorRead` | 1 | 6 (5 with ICM) | 500 Hz | BNO085 + Bar30 + ADC → `SensorState` |
-| `Task_IcmRead` (ICM profiles) | 1 | 7 | 200 Hz data-ready wake, 1 ms retry timeout | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
+| `Task_SensorRead` | 1 | 6 (4 with ICM, below the thruster output) | 500 Hz nominal; with ICM it runs as fast as the shared bus allows, about 125 Hz, draining every BNO packet each pass | BNO085 + Bar30 + ADC → `SensorState`. With ICM the BNO is read in 32-byte pieces, about 0.8 ms each, so the ICM is never locked off the bus for longer than one piece |
+| `Task_IcmRead` (ICM profiles) | 1 | 7 | 500 Hz data-ready wake (`SROT_ICM_ODR_CODE` 0x0f; UI filter held at about 92 Hz), 1 ms retry timeout | ICM raw samples and, in the control profile, attitude and rates → `SensorState` |
 | `Task_ControlLoop` | 1 | 5 (6 with ICM) | 500 Hz | modes → cascade PID → mixer → `ThrusterState` |
 | `Task_DShot_RMT` | 1 | 5 | 500 Hz | thruster output (RMT DShot, or Pico link) |
 | `Task_MAVLink` | 0 | 2 | 100 Hz | MAVLink RX/TX, params, deferred flash |
