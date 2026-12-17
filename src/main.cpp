@@ -111,7 +111,6 @@ SystemState g_state;
 TwoWire Wire1Bus = TwoWire(1);
 
 void setup() {
-    abort();  // INJECTION: the Wokwi boot test must fail on this; reverted in the next commit
     // ---- 0. Capture WHY we (re)booted, before anything can hide it ---------
     g_reset_reason = resetReasonStr(esp_reset_reason());
 
