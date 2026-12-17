@@ -14,6 +14,9 @@
 #include "comms/mavlink_bridge.h"   // MAV_SEVERITY_* for the notices below
 #include "comms/mav_stream.h"       // queueStatusText: Core-1-safe alignment notices
 #include "control/yaw_ref.h"
+#ifdef SROT_ICM_CONTROL
+#include "control/icm_control_sample.h"   // the published arm state
+#endif
 #include "drivers/bno085.h"
 #include "drivers/bar30.h"
 #include "drivers/bar30_bus.h"
@@ -116,8 +119,15 @@ void Task_SensorRead(void* pv) {
         if (bar30::takeCheck(requested)) {
             bool allowed = false;
             {
+#ifdef SROT_ICM_CONTROL
+                // The control task's published arm state: a zero-wait lock here cancelled
+                // the check as "busy" whenever the control task held mtx_control.
+                allowed = icm_control_sample::armed(micros(), icm_control_sample::armedMaxAgeUs) ==
+                              inertial::ArmState::Disarmed && millis()-requested < 250;
+#else
                 StateLock lock(g_state.mtx_control, 0);
                 allowed = lock.ok() && !g_state.control.armed && millis()-requested < 250;
+#endif
                 if (allowed) bar30::requestRecovery(); // state only, no bus access
             }
             if (!allowed) bar30::reportRecovery("Bar30 check cancelled: armed, busy or old", true);
