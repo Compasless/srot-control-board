@@ -76,6 +76,7 @@ int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     flownGains();
     g_params.rat_yaw_ff = DEF_RAT_YAW_FF;
+    g_params.turn_hold_i = DEF_TURN_HOLD_I;
     host_millis = 1000;
     // Plants around the measurement: authority and delay as fitted, damping tied to
     // the measured steady-turn output. Stiffer and slower together (90 rad/s^2 at
@@ -92,8 +93,13 @@ int main() {
         const float over = fly(degrees, ticks);
         printf("hull %.3f authority %2.0f delay %3u ms turn %+4.0f: overshoot %.2f deg, done in %.2f s\n",
                k, plant.authority, plant.delay * 2, degrees, over, ticks * kDt);
-        assert(over < 1.1f);
-        if (fabsf(degrees) == 90.f) assert(ticks * kDt < 3.6f);
+        // TURN_HOLD_I holds the yaw rate integrator through the cruise: over these 60 turns
+        // the worst overshoot fell from 1.01 to 0.74 degrees and the mean from 0.39 to
+        // 0.17, for 90s about 0.1 s slower (worst 3.46 to 3.60 s). Water asked for
+        // accuracy (each 90 within 2 degrees, measured-bars 124), so the bars are 0.8
+        // degrees, which the law without the hold fails, and 3.7 s.
+        assert(over < 0.8f);
+        if (fabsf(degrees) == 90.f) assert(ticks * kDt < 3.7f);
     }
     printf("auto_turn: PASS\n");
     return 0;

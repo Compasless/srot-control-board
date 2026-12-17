@@ -19,6 +19,10 @@ static const float DEG2RAD = 0.01745329252f;
 
 // Inner rate PIDs, one per axis.
 static PID s_rate_roll, s_rate_pitch, s_rate_yaw;
+// A board turn's cruise asks the yaw rate integrator to hold, one tick at a time, so the
+// rate it tracks through the turn does not charge an integral the end of the turn must
+// pay back as overshoot. Cleared after each use: a mode change mid-turn releases it.
+static bool s_hold_yaw_integrator = false;
 static uint32_t s_gyro_stamp_us = 0;
 #ifdef SROT_ICM_CONTROL
 static rotation::Quaternion s_attitude;
@@ -131,8 +135,12 @@ static void runRateControllers(rotation::Vector target, rotation::Vector feedbac
     const float yawModel = g_params.atc_drag_yaw * target.z * fabsf(target.z);
     roll = updateRate(s_rate_roll, 0, target.x, feedback.x, dt, g_params.rat_rll_ff, rollModel);
     pitch = updateRate(s_rate_pitch, 1, target.y, feedback.y, dt, g_params.rat_pit_ff, pitchModel);
+    s_rate_yaw.holdIntegrator(s_hold_yaw_integrator);
+    s_hold_yaw_integrator = false;   // a request lasts one tick
     yaw = updateRate(s_rate_yaw, 2, target.z, feedback.z, dt, g_params.rat_yaw_ff, yawModel);
 }
+
+SROT_FLIGHT_IRAM void holdYawRateIntegratorThisTick() { s_hold_yaw_integrator = true; }
 
 // Yaw heading-hold: when the yaw stick is centred we hold this captured heading.
 static float s_yaw_target = 0.0f;
