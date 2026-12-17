@@ -735,7 +735,7 @@
 // 2026-12-15 dives. DEPTH_VEL_MAX 0 returns to the single loop (DEPTH_P/I/D).
 #define DEF_DEPTH_VEL_MAX       0.10f       // m/s
 #define DEF_DEPTH_POS_P         1.0f        // 1/s: 10 cm of error asks 0.1 m/s
-#define DEF_DEPTH_VEL_P         2.0f        // 1.2 rose 6.2 cm back above the goal (depth_dive)
+#define DEF_DEPTH_VEL_P         2.0f        // 1.2 rose 6.5 cm back after the dive (depth_dive)
 #define DEF_DEPTH_VEL_I         0.8f
 #define DEF_DEPTH_SEAT_M        0.10f       // m: the hull is 171 mm tall, its centre is the depth
 #define DEF_DEPTH_TRIM          0.05f       // heave held at 0.2 m on 2026-12-15 (+0.044 to +0.066)
