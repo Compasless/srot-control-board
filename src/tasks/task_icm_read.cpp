@@ -200,8 +200,9 @@ void Task_IcmRead(void*) {
             }
         }
         // Wake on a conversion edge. Keep a bounded timeout for setup, deferred
-        // bus admission and expiry or recovery when the interrupts stop.
-        ulTaskNotifyTake(pdTRUE, retryTicks);
+        // bus admission and expiry or recovery when the interrupts stop. Samples
+        // the FIFO held behind a busy bus are taken first, without waiting.
+        if (!icm42605::pending()) ulTaskNotifyTake(pdTRUE, retryTicks);
     }
 }
 #endif
