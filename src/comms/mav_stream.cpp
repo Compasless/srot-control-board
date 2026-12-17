@@ -28,6 +28,8 @@
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
 #include "comms/named_batch.h"
+#include "drivers/espnow_link.h"     // hullPressure() -- HULL_KPA
+#include "drivers/hull_pressure_gauge.h"
 #endif
 
 // Diagnostics globals (defined in main.cpp).
@@ -1698,6 +1700,20 @@ void update(uint32_t now) {
         // absence is the signal, as for SCALED_PRESSURE2.
         if (s.pm2_present) sendNamed(now, "KILL", s.kill ? 1.0f : 0.0f);
         sendNamed(now, "KILL_FAULT", s.kill_fault);
+        // The hull's own air pressure, from the power board's BME280 over ESP-NOW
+        // (srot_power_subsystem), which only the OLED showed: absolute kPa, and kPa
+        // above the stored ambient (HULL_REF_KPA) once one is set, so a companion can
+        // watch a seal from the dock to depth. Suppressed while stale, as KILL is: a
+        // zero would read as a vacuum, not as "no reading".
+        if (params::espnowWanted()) {
+            const uint16_t hull_dhpa = espnow_link::hullPressure();
+            if (hull_dhpa) {
+                sendNamed(now, "HULL_KPA", hull_pressure_gauge::absoluteKpa(hull_dhpa));
+                if (hull_pressure_gauge::validReference(g_params.hull_ref_kpa))
+                    sendNamed(now, "HULL_DKPA",
+                              hull_pressure_gauge::deltaTenthsKpa(hull_dhpa, g_params.hull_ref_kpa) / 10.0f);
+            }
+        }
         // The translation demand the mixer was handed, in every mode and before
         // FRAME_REVERSE. In AUTO the board ramps its own demand, which the companion
         // otherwise never sees, so models that learn hull speed from demand went silent

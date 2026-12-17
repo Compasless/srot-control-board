@@ -714,6 +714,8 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `CURR`     | main battery current A (**always 0** — no current sensor fitted)     |
 | `KILL`     | kill-switch (1/0)                                                   |
 | `ICM_LOST` | ICM builds: times since boot the fused attitude became unusable (the control loop disarms on it). `ICM_CTL_LO` also counts every BNO tilt pause, which motion makes by design |
+| `HULL_KPA` | the hull's own air pressure, absolute kPa, from the power board's BME280 over ESP-NOW; absent while stale or with ESP-NOW off, never 0 |
+| `HULL_DKPA`| `HULL_KPA` less the stored ambient `HULL_REF_KPA`, kPa (positive: the hull holds more than it did at the dock); absent until a valid reference is set |
 | `GAIN`     | live pilot gain 0.1..1.0 (joystick gain buttons change it)           |
 | `STUNT_PRG`| stunt / autotune / motor-tune progress 0..1                          |
 | `ATUNE`    | autotune active (1/0)                                                |
