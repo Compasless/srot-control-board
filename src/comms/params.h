@@ -159,6 +159,13 @@ struct Params {
     float move_brake_gain;  // MOVE_BRAKE_GAIN  reverse-thrust fraction during braking
     float move_brake_k;     // MOVE_BRAKE_K     brake time (s) per unit cruise speed
     float move_depth_rate;  // MOVE_DEPTH_RATE  smooth dive rate (m/s target ramp — no splash)
+    float move_depth_acc;   // MOVE_DEPTH_ACC   deceleration of the dive target into its goal (m/s^2, 0 = stop dead)
+    float depth_vel_max;    // DEPTH_VEL_MAX    cascade: the fastest vertical speed depth error may ask (m/s, 0 = single loop)
+    float depth_pos_p;      // DEPTH_POS_P      cascade: desired vertical speed per metre of depth error (1/s)
+    float depth_vel_p;      // DEPTH_VEL_P      cascade: heave output per m/s of vertical speed error
+    float depth_vel_i;      // DEPTH_VEL_I      cascade: integral gain on vertical speed error
+    float depth_seat_m;     // DEPTH_SEAT_M     cascade: depth at which the hull is fully under (m, 0 = off)
+    float depth_trim;       // DEPTH_TRIM       cascade: hold trim before a still hold teaches it (heave output)
     float move_yaw_rate;    // MOVE_YAW_RATE    default turn rate (deg/s)
     // ArduSub motor-config params QGC's Motors page reads (informational — our
     // output is DShot150 on dedicated RMT pins).

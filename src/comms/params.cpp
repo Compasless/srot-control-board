@@ -233,6 +233,13 @@ static const Desc SCALARS[] = {
     { "MOVE_BRAKE_GAIN","MOVE_BRAKE_GN",  &g_params.move_brake_gain,DEF_MOVE_BRAKE_GAIN },
     { "MOVE_BRAKE_K",   "MOVE_BRAKE_K",   &g_params.move_brake_k,   DEF_MOVE_BRAKE_K },
     { "MOVE_DEPTH_RATE","MOVE_DEPTH_RT",  &g_params.move_depth_rate,DEF_MOVE_DEPTH_RATE },
+    { "MOVE_DEPTH_ACC", "MOVE_DEPTH_AC",  &g_params.move_depth_acc, DEF_MOVE_DEPTH_ACC },
+    { "DEPTH_VEL_MAX",  "DEPTH_VEL_MAX",  &g_params.depth_vel_max,  DEF_DEPTH_VEL_MAX },
+    { "DEPTH_POS_P",    "DEPTH_POS_P",    &g_params.depth_pos_p,    DEF_DEPTH_POS_P },
+    { "DEPTH_VEL_P",    "DEPTH_VEL_P",    &g_params.depth_vel_p,    DEF_DEPTH_VEL_P },
+    { "DEPTH_VEL_I",    "DEPTH_VEL_I",    &g_params.depth_vel_i,    DEF_DEPTH_VEL_I },
+    { "DEPTH_SEAT_M",   "DEPTH_SEAT_M",   &g_params.depth_seat_m,   DEF_DEPTH_SEAT_M },
+    { "DEPTH_TRIM",     "DEPTH_TRIM",     &g_params.depth_trim,     DEF_DEPTH_TRIM },
     { "MOVE_YAW_RATE",  "MOVE_YAW_RATE",  &g_params.move_yaw_rate,  DEF_MOVE_YAW_RATE },
     // ArduSub-standard motor-reverse names so QGC's Motors page reads them (and no
     // "MOT_n_DIRECTION missing" popup). Value +1 normal / -1 reversed.

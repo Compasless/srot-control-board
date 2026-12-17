@@ -730,6 +730,15 @@
 #define DEF_MOVE_BRAKE_GAIN     0.55f       // reverse-thrust fraction while braking
 #define DEF_MOVE_BRAKE_K        0.60f       // brake seconds per unit cruise speed
 #define DEF_MOVE_DEPTH_RATE     0.10f       // m/s dive-target ramp: 0.2 overshot 12 cm, 0.1 3.7 cm (2026-12-15)
+#define DEF_MOVE_DEPTH_ACC      0.10f       // m/s^2 braking of the dive target into its goal (depth_ramp.h)
+// Depth cascade (depth_control.cpp), scored on the depth_dive host case against the
+// 2026-12-15 dives. DEPTH_VEL_MAX 0 returns to the single loop (DEPTH_P/I/D).
+#define DEF_DEPTH_VEL_MAX       0.10f       // m/s
+#define DEF_DEPTH_POS_P         1.0f        // 1/s: 10 cm of error asks 0.1 m/s
+#define DEF_DEPTH_VEL_P         1.2f
+#define DEF_DEPTH_VEL_I         0.8f
+#define DEF_DEPTH_SEAT_M        0.10f       // m: the hull is 171 mm tall, its centre is the depth
+#define DEF_DEPTH_TRIM          0.05f       // heave held at 0.2 m on 2026-12-15 (+0.044 to +0.066)
 #define DEF_MOVE_YAW_RATE       45.0f       // default turn rate (deg/s)
 
 // Depth hold maps metre error to normalized heave. D damps the filtered
