@@ -1860,7 +1860,7 @@ void update(uint32_t now) {
             if (depth::outputFresh()) {
                 diagnostic("DEPTH_ERR", depth::lastError());
                 diagnostic("DEPTH_OUT", depth::lastOutput());
-                if (g_params.depth_vel_max > 0.0f) diagnostic("DEPTH_TRIM_L", depth::holdTrim());
+                if (g_params.depth_vel_max > 0.0f) diagnostic("DTRIM_LRN", depth::holdTrim());
 #ifdef SROT_ICM_CONTROL
                 if (depth::estimatorInUse()) diagnostic("DEPTH_VEL", depth::estimatedVelocity());
 #endif

@@ -6,9 +6,7 @@
 #include "control/movement.h"
 #include "control/depth_ramp.h"
 #include "control/stunt.h"
-#ifdef SROT_ICM_CONTROL
 #include "control/attitude_control.h"
-#endif
 #include "comms/params.h"
 #include <math.h>
 #ifdef SROT_DISTANCE_CONTROL
@@ -382,6 +380,7 @@ SROT_FLIGHT_IRAM Demand update(float roll, float pitch, float yaw, float gx, flo
                 d.yaw_lock = s_target_yaw;
                 d.yaw_lock_valid = true;
             } else if (yaw_valid) {
+                if (g_params.turn_hold_i > 0.0f) attitude::holdYawRateIntegratorThisTick();
                 const float max_rate = s_yaw_rate * DEGREES_TO_RADIANS;
 #ifdef SROT_ICM_CONTROL
                 // Brake on the curve the shaped rate can follow (2026-12-15: each 90

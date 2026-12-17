@@ -241,6 +241,7 @@ static const Desc SCALARS[] = {
     { "DEPTH_SEAT_M",   "DEPTH_SEAT_M",   &g_params.depth_seat_m,   DEF_DEPTH_SEAT_M },
     { "DEPTH_TRIM",     "DEPTH_TRIM",     &g_params.depth_trim,     DEF_DEPTH_TRIM },
     { "MOVE_YAW_RATE",  "MOVE_YAW_RATE",  &g_params.move_yaw_rate,  DEF_MOVE_YAW_RATE },
+    { "TURN_HOLD_I",    "TURN_HOLD_I",    &g_params.turn_hold_i,    DEF_TURN_HOLD_I },
     // ArduSub-standard motor-reverse names so QGC's Motors page reads them (and no
     // "MOT_n_DIRECTION missing" popup). Value +1 normal / -1 reversed.
     // M1 and M8 are reversed on the airframe as built -- measured on the bench and

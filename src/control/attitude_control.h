@@ -70,6 +70,8 @@ private:
 // wherever the completion threshold happened to stop. A subsequent yaw stick/demand
 // still overrides this — the pilot (or a yaw command) always wins.
 void holdYaw(float yaw_rad);
+// Hold the yaw rate integrator for the next rate update only (a board turn's cruise).
+void holdYawRateIntegratorThisTick();
 
 // STABILIZE: hold target roll/pitch angles (rad); yaw is fine rate-command when the
 // stick is active and heading-hold when centred. Inputs: pilot roll/pitch/yaw sticks

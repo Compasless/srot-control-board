@@ -166,6 +166,7 @@ struct Params {
     float depth_vel_i;      // DEPTH_VEL_I      cascade: integral gain on vertical speed error
     float depth_seat_m;     // DEPTH_SEAT_M     cascade: depth at which the hull is fully under (m, 0 = off)
     float depth_trim;       // DEPTH_TRIM       cascade: hold trim before a still hold teaches it (heave output)
+    float turn_hold_i;      // TURN_HOLD_I      1: a board turn holds the yaw rate integrator until near its heading
     float move_yaw_rate;    // MOVE_YAW_RATE    default turn rate (deg/s)
     // ArduSub motor-config params QGC's Motors page reads (informational — our
     // output is DShot150 on dedicated RMT pins).
