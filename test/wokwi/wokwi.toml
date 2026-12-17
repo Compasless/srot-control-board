@@ -1,0 +1,8 @@
+# Boot smoke test in the Wokwi ESP32 simulator (.github/workflows/wokwi-boot.yml).
+# The image is the vehicle's own build; the simulated board has no sensors, Pico or
+# ESC attached, so this proves the firmware boots into its tasks and announces
+# itself without a panic, abort or watchdog reset. It says nothing about control.
+[wokwi]
+version = 1
+firmware = '../../.pio/build/esp32-icm-mongla/firmware.bin'
+elf = '../../.pio/build/esp32-icm-mongla/firmware.elf'
