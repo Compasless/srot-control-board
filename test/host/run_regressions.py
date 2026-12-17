@@ -462,6 +462,10 @@ for name, modules in cases.items():
             start=source.index('            const rotation::Vector requestedTorque')
             end=source.index('            mixer::toDshot(norm',start)
             (Path(d)/'flight_mix.inc').write_text(source[start:end])
+        if name=='depth_estimator':
+            source=(root/'src/tasks/task_control_loop.cpp').read_text()
+            start=source.index('        const bool depthAidFresh')
+            (Path(d)/'depth_aid_gate.inc').write_text(source[start:source.index('\n        depth::setVerticalAcceleration',start)]+'\n')
         if name=='disarm':
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             (Path(d)/'loop_input.inc').write_text(source[source.index('struct LoopIn {'):source.index('static void readInputs')])

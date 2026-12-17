@@ -64,7 +64,7 @@ struct Snap {
     bool  bno_imu_ok = false;
     bool  icm_reference_ok = false;
     rotation::Vector rate_feedback_scale{NAN,NAN,NAN};
-    uint32_t icm_control_losses = 0, icm_arm_lock_misses = 0;
+    uint32_t icm_control_losses = 0, icm_arm_lock_misses = 0, icm_attitude_losses = 0;
 #endif
 #ifdef SROT_ICM42605
     Vec3f icm_gyro, icm_accel;
@@ -173,6 +173,7 @@ static void snapshot(Snap& s) {
             s.icm_reference_ok = s.imu_ok && !x.icm_holdover;
             s.icm_control_losses = x.icm_control_losses;
             s.icm_arm_lock_misses = x.icm_arm_lock_misses;
+            s.icm_attitude_losses = x.icm_attitude_losses;
             s.bno_imu_ok = x.bno_valid && x.bno_gyro_stamp_ms && x.bno_attitude_stamp_ms &&
                 now-x.bno_gyro_stamp_ms < IMU_STALE_MS && now-x.bno_attitude_stamp_ms < IMU_STALE_MS;
 #endif
@@ -1652,6 +1653,7 @@ void update(uint32_t now) {
         sendNamed(now, "ICM_REF", s.icm_reference_ok ? 1 : 0);
         diagnostic("ICM_CTL_LO", (float)s.icm_control_losses);
         diagnostic("ICM_ARM_LK", (float)s.icm_arm_lock_misses);
+        diagnostic("ICM_LOST", (float)s.icm_attitude_losses);
         diagnostic("PD_RLL", s.rate_feedback_scale.x);
         diagnostic("PD_PIT", s.rate_feedback_scale.y);
         diagnostic("PD_YAW", s.rate_feedback_scale.z);

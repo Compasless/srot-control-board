@@ -152,6 +152,9 @@ static void readInputs(LoopIn& in) {
         if (lk.ok()) {
             const ControlState& c = g_state.control;
             in.armed = c.armed;  in.mode = c.mode;
+#ifdef SROT_ICM_CONTROL
+            icm_control_sample::publishArmed(c.armed, micros());
+#endif
             in.companion_pilot = c.pilot_source_valid &&
                 mav_commands::companionSource(c.pilot_src_sys, c.pilot_src_comp);
             in.companion_move = companionOwnsAutoMove(c);
@@ -679,7 +682,14 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
         depth::setPressureSampleStamp(in.depth_ok ? in.depth_stamp_ms : 0);
 #ifdef SROT_ICM_CONTROL
         depth::beginControlTick();
-        const bool depthAidFresh = in.depth_ok && in.imu_ok && !imu.holdover;
+        // The vertical aid stays through a BNO tilt holdover. A tilt error of t leaks
+        // gravity into earth-down acceleration as g(1 - cos t), 0.006 m/s^2 at 2 degrees,
+        // which the estimator's bias term absorbs; withdrawing the aid instead put the depth
+        // loop back on the differentiated pressure, 2.6x noisier (measured-bars 125), every
+        // time a turn or a rocking hull paused the reference (ICM_CTL_LO), and switched it
+        // back on restore. in.imu_ok still bounds the holdover (tiltMaxAgeUs). The horizontal
+        // channel, where the leak is g sin t, keeps its holdover gate (imu_linear_stamp_ms).
+        const bool depthAidFresh = in.depth_ok && in.imu_ok;
         depth::setVerticalAcceleration(depthAidFresh ? imu.stamp_us : 0,
                                       depthAidFresh ? imu.attitude.rotate(imu.linear).z : 0.0f);
         depth::observe(in.depth_ok ? in.depth : NAN);
@@ -1705,6 +1715,13 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 // output (including armed idle and raw motor-test/tune paths).
                 g_state.thrusters.output_valid = in.direction_snapshot_valid;
 #ifdef SROT_ICM_CONTROL
+                {
+                    const int16_t neutral = mixer::dutyToDshot(0.0f);
+                    bool quiet = g_state.thrusters.output_valid && !g_state.thrusters.test_override;
+                    for (int i = 0; i < NUM_THRUSTERS; ++i)
+                        quiet = quiet && (dshot[i] == DSHOT_DISARMED || dshot[i] == neutral);
+                    icm_control_sample::publishQuiet(quiet, g_state.thrusters.output_stamp_ms);
+                }
                 outputPublished = g_state.thrusters.output_valid;
                 auto& trace = control_trace::slot;
                 if (g_params.ctrl_trace == 1 && outputPublished) {

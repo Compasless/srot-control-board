@@ -45,7 +45,8 @@ static void publishIcm(const icm42605::Sample& icm, const inertial::Attitude& es
                        bool mirrorToTelemetry = true) {
     static icm_control_sample::Sample controlSample;
     static bool previousFullyReady = false;
-    static uint32_t controlLosses = 0;
+    static uint32_t controlLosses = 0, attitudeLosses = 0;
+    static bool previousEstimateFresh = false;
 #include "icm_worker_health.inc"
     const auto angles = estimate.attitude().euler();
     const bool holdover = estimateFresh && !referenceFresh;
@@ -186,7 +187,35 @@ static void verifyRateReplay() {
     assert(attitude::measurementHistory[0].rates.x == .2f);
 }
 
+// The ICM worker reads the arm state the control task published, never the lock.
+static void verifyArmedMirror() {
+    using icm_control_sample::armed;
+    constexpr uint32_t age = icm_control_sample::armedMaxAgeUs;
+    assert(armed(1000000, age) == ArmState::Unknown);          // never published
+    icm_control_sample::publishArmed(false, 1000000);
+    assert(armed(1000000, age) == ArmState::Disarmed);
+    assert(armed(1000000 + age, age) == ArmState::Disarmed);
+    assert(armed(1000000 + age + 2, age) == ArmState::Unknown); // the control task stalled
+    assert(armed(999000, age) == ArmState::Disarmed);           // published after now was read
+    icm_control_sample::publishArmed(true, 2000001);            // an odd stamp keeps its arm bit
+    assert(armed(2000004, age) == ArmState::Armed);
+    icm_control_sample::publishArmed(true, 0xFFFFF000u);        // across the micros() wrap
+    assert(armed(0x00000800u, age) == ArmState::Armed);
+    icm_control_sample::publishArmed(false, 0);                 // stamp 0 is still a publication
+    assert(armed(5, age) == ArmState::Disarmed);
+    // Propulsion quiet: true only when published quiet and still fresh.
+    using icm_control_sample::quiet;
+    assert(!quiet(1000, 50));                                   // never published
+    icm_control_sample::publishQuiet(true, 1000);
+    assert(quiet(1000, 50) && quiet(1049, 50) && !quiet(1050, 50));
+    icm_control_sample::publishQuiet(false, 1100);
+    assert(!quiet(1100, 50));
+    icm_control_sample::publishQuiet(true, 1101);              // an odd stamp keeps its flag
+    assert(quiet(1102, 50));
+}
+
 int main() {
+    verifyArmedMirror();
     g_state.initMutexes();
     auto& s = g_state.sensors;
     inertial::Attitude estimate;
@@ -268,6 +297,7 @@ int main() {
     }
     assert(s.icm_holdover && !s.imu_linear_stamp_ms);
     assert(s.icm_control_losses == 1);
+    assert(s.icm_attitude_losses == 0);  // a tilt pause is not a lost attitude
     assert(s.imu_generation == controllerGeneration);
 
     // A new BNO report can't extend the ICM's deadline during a worker pause.
@@ -292,6 +322,7 @@ int main() {
     publishIcm(icm, estimate);
     assert(!s.imu_valid && !s.control_gyro_stamp_us && s.icm_stamp_us == icm.stamp_us);
     assert(s.icm_control_losses == 1); // a holdover and expiry count as one continuous loss
+    assert(s.icm_attitude_losses == 1); // the expiry is the one the control loop sees
     // A late reader receives only four recent, ordered edges. Invalidation and
     // a changed estimator generation discard pending data before any replay.
     icm_control_sample::Sample sample;

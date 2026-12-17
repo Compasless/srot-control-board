@@ -13,7 +13,6 @@
 #include "comms/mav_stream.h"
 #include "control/icm_control_sample.h"
 #include "control/inertial_attitude.h"
-#include "control/mixer.h"
 #endif
 
 void Task_IcmRead(void*) {
@@ -44,7 +43,8 @@ void Task_IcmRead(void*) {
     float previousLevelRoll = 0, previousLevelPitch = 0, previousYawOffset = 0;
     bool reportedHoldover = false;
     bool previousFullyReady = false;
-    uint32_t controlLosses = 0, armLockMisses = 0;
+    uint32_t controlLosses = 0, armLockMisses = 0, attitudeLosses = 0;
+    bool previousEstimateFresh = false;
 
     // Allow BNO initialization to finish without ICM traffic on I2C0.
     // Keep raw acquisition available if the reference never comes up.
@@ -81,28 +81,15 @@ void Task_IcmRead(void*) {
                 if (lock.ok()) bno = g_state.sensors.icm_reference;
             }
             using inertial::ArmState;
-            ArmState armState = ArmState::Unknown;
-            {
-                StateLock lock(g_state.mtx_control, 0);
-                if (lock.ok()) armState = g_state.control.armed ? ArmState::Armed : ArmState::Disarmed;
-                else ++armLockMisses;
-            }
+            // Read the control task's published arm state: this worker outranks it
+            // and cannot take mtx_control without failing whenever it preempts it.
+            const ArmState armState = icm_control_sample::armed(micros(), icm_control_sample::armedMaxAgeUs);
+            if (armState == ArmState::Unknown) ++armLockMisses;
             const bool disarmed = armState == ArmState::Disarmed;
             bool propulsionQuiet = disarmed;
-            if (!disarmed) {
-                StateLock lock(g_state.mtx_thrusters, 0);
-                if (lock.ok()) {
-                    const auto& thrusters = g_state.thrusters;
-                    const int16_t neutral = mixer::dutyToDshot(0.0f);
-                    propulsionQuiet = thrusters.output_valid && thrusters.output_stamp_ms &&
-                        millis()-thrusters.output_stamp_ms < CTRL_OUTPUT_MAX_AGE_MS &&
-                        !thrusters.test_override;
-                    for (int16_t demand : thrusters.throttle) {
-                        propulsionQuiet = propulsionQuiet &&
-                            (demand == DSHOT_DISARMED || demand == neutral);
-                    }
-                }
-            }
+            // The control task's published verdict on its own outputs (no lock: see
+            // icm_control_sample::publishQuiet).
+            if (!disarmed) propulsionQuiet = icm_control_sample::quiet(millis(), CTRL_OUTPUT_MAX_AGE_MS);
             if (disarmed && (bno.level_roll != previousLevelRoll ||
                              bno.level_pitch != previousLevelPitch ||
                              bno.yaw_offset != previousYawOffset)) {
@@ -128,6 +115,11 @@ void Task_IcmRead(void*) {
         const bool fullyReady = estimateFresh && referenceFresh;
         if (previousFullyReady && !fullyReady) ++controlLosses;
         previousFullyReady = fullyReady;
+        // ICM_CTL_LO above also counts every BNO tilt pause, which a turn or a rocking
+        // hull makes by design. This counts only the attitude itself going unusable: what
+        // the control loop treats as a lost IMU, and disarms on.
+        if (previousEstimateFresh && !estimateFresh) ++attitudeLosses;
+        previousEstimateFresh = estimateFresh;
         const bool holdover = estimateFresh && !referenceFresh; // refuses arming at once
         const bool notify = holdover && (reportedHoldover || estimate.referenceOverdue(estimateNow));
         if (notify && !reportedHoldover) {
@@ -189,6 +181,7 @@ void Task_IcmRead(void*) {
                 s.imu_generation = controlSample.generation;
                 s.icm_control_losses = controlLosses;
                 s.icm_arm_lock_misses = armLockMisses;
+                s.icm_attitude_losses = attitudeLosses;
                 s.imu_valid = controlSample.stamp_us != 0;
                 s.control_gyro_stamp_us = controlSample.stamp_us;
                 s.imu_ever_valid = controlSample.ever_valid;

@@ -13,8 +13,18 @@ Params g_params{};
 
 struct Score { float rateErr, noiseOut, usedFrac; };
 
+// The flight loop's own aid gate (task_control_loop.cpp), so a loop that withdraws the
+// ICM's acceleration during a BNO tilt holdover fails here and not in the water.
+static bool aidGate(bool imuOk, bool holdover) {
+    struct { bool depth_ok, imu_ok; } in{true, imuOk};
+    struct { bool holdover; } imu{holdover};
+    (void)imu;
+#include "depth_aid_gate.inc"
+    return depthAidFresh;
+}
+
 // D = 1 exposes the damping term as heave; P = I = 0 so only the rate reaches the output.
-static Score run(float omega, float noise, float bias, bool accelOn) {
+static Score run(float omega, float noise, float bias, bool accelOn, bool holdovers = false) {
     g_params.depth_p = 0; g_params.depth_i = 0; g_params.depth_d = 1;
     g_params.depth_flte = 0; g_params.depth_slew = 0; g_params.depth_est_w = omega;
     std::mt19937 rng(7);
@@ -35,7 +45,9 @@ static Score run(float omega, float noise, float bias, bool accelOn) {
         if (host_millis >= nextA) { aStamp = micros(); nextA += 2; }
         const float acc = -amp * w * w * sinf(w * t) + bias + .3f * n01(rng);
         depth::setPressureSampleStamp(pStamp);
-        depth::setVerticalAcceleration(accelOn ? aStamp : 0, acc);
+        // A rocking hull pauses the BNO tilt reference about 0.6 s in every 2 (2026-12-15).
+        const bool holdover = holdovers && std::fmod(t, 2.0f) < .6f;
+        depth::setVerticalAcceleration(aidGate(accelOn, holdover) ? aStamp : 0, acc);
         depth::observe(z);
         const float out = depth::update(0, z, dt, target);
         if (i >= 5000) {           // after the bias has been learnt
@@ -88,6 +100,7 @@ int main() {
     const Score est = run(3, .008f, .15f, true);
     const Score noAccel = run(3, .008f, .15f, false), offNoAccel = run(0, .008f, .15f, false);
     const Score clean = run(3, 0, 0, true), cleanOff = run(0, 0, 0, true);
+    const Score held = run(3, .008f, .15f, true, true);
     setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("pressure only   rate rms %.4f m/s  still-hull output step rms %.5f\n", off.rateErr, off.noiseOut);
     std::printf("estimator w=3   rate rms %.4f m/s  still-hull output step rms %.5f  used %.2f\n", est.rateErr, est.noiseOut, est.usedFrac);
@@ -102,6 +115,10 @@ int main() {
     // Without the ICM it falls back to exactly the pressure path.
     assert(noAccel.usedFrac == 0);
     assert(std::fabs(noAccel.rateErr - offNoAccel.rateErr) < 1e-6f);
+    // A tilt holdover keeps the estimator: no fall back to the noisy pressure rate.
+    std::printf("BNO holdovers   rate rms %.4f m/s  used %.2f\n", held.rateErr, held.usedFrac);
+    assert(held.usedFrac > .99f);
+    assert(held.rateErr < 1.1f * est.rateErr);
     // Noise-free, it is no worse than the pressure derivative (which lags).
     assert(clean.rateErr <= cleanOff.rateErr);
     const float pRaw = pNoise(0), pEst = pNoise(3);

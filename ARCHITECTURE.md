@@ -151,7 +151,10 @@ restarts (`ICM_REINIT`). `ICM_SKIP` counts edges already too old to read.
 `ICM_DEFER` counts bus-admission deferrals and can include multiple
 attempts for one edge. `ICM_OVR` counts completed reads discarded when
 a newer data-ready edge arrived during the read. In the control profile,
-\`ICM_ARM_LK\` counts samples without a confirmed arm-state snapshot.
+`ICM_ARM_LK` counts samples without a confirmed arm state: the control task publishes the
+arm state it reads under `mtx_control` lock-free, and the worker reads that, because it
+outranks the control task and a try of the lock failed whenever it preempted the holder.
+It now grows only if the control task stops publishing for 10 ms.
 At 35 ms without a sample, a one-time status
 read reports whether the sensor has data ready (`ICM_ST_RDY`), reports
 no data ready (`ICM_ST_0`), or fails to answer (`ICM_ST_IO`). These
@@ -214,7 +217,10 @@ A single gravity pose constrains only two mounting degrees of freedom.
 `ICM_CTRL=1` indicates usable ICM attitude and rates in this build.
 `ICM_REF=1` also requires a fresh accepted BNO tilt correction.
 `ICM_CTL_LO` counts transitions from both conditions being ready to
-holdover or unusable attitude. For combined bench qualification run
+holdover or unusable attitude, so every BNO tilt pause a turn or a rocking hull makes
+counts. `ICM_LOST` counts only the attitude itself going unusable, what the control
+loop treats as a lost IMU: read it, not `ICM_CTL_LO`, after a water run. The depth
+estimator keeps the ICM's vertical acceleration through a tilt holdover. For combined bench qualification run
 `python tools/icm_timing.py --require-control capture COM9 icm-control.json`
 with the measured mount. This checks both conditions during the measurement
 window and rejects readiness losses recorded anywhere since boot, including
