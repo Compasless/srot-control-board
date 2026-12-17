@@ -187,6 +187,16 @@ static bool     s_calcfg_became_ok = false;   // announce the late success once
 // accuracy flag can oscillate around a threshold; a save loop would wear it out.
 static const uint32_t DCD_MIN_GAP_MS = 60000;
 static uint32_t s_reinit_count = 0;    // full begin_I2C() recoveries
+// SH-2 numbers each sensor's reports; a gap is a report the BNO made and the host never
+// read (its queue overflowed while the bus or this task was busy). Rotation and gyro.
+static uint32_t s_lost_reports = 0;
+static uint8_t s_last_sequence[2];
+static bool s_sequence_known[2];
+static void countSequence(unsigned stream, uint8_t sequence) {
+    if (s_sequence_known[stream]) s_lost_reports += static_cast<uint8_t>(sequence-s_last_sequence[stream]-1);
+    s_last_sequence[stream] = sequence;
+    s_sequence_known[stream] = true;
+}
 static uint32_t s_last_heal_ms = 0;    // rate-limit the self-heal attempts
 
 // Re-issue the report set, checking every return. The BNO08x forgets its enabled
@@ -354,6 +364,7 @@ bool poll(Sample& out) {
     }
 
     if (s_bno.wasReset()) {
+        s_sequence_known[0] = s_sequence_known[1] = false;
         out.invalidate();
         s_attitude_current = false;
         // The part needs ~90 ms after a reset before it accepts sh2_setSensorConfig, so
@@ -407,6 +418,8 @@ static void handleReport(void*, sh2_SensorEvent_t* event) {
     s_last_event_ms = millis();
     if (s_last_event_ms < s_recovery_until) return;
     auto& out = *s_poll_sample;
+    if (value.sensorId == SH2_GAME_ROTATION_VECTOR) countSequence(0, value.sequence);
+    else if (value.sensorId == SH2_GYROSCOPE_CALIBRATED) countSequence(1, value.sequence);
     switch (value.sensorId) {
         case SH2_GAME_ROTATION_VECTOR:
             if (!decodeAttitude(value.un.gameRotationVector.real,
@@ -495,5 +508,6 @@ bool attitudeValid() {
 uint32_t resetCount()      { return s_reset_count; }
 uint32_t enableFailCount() { return s_enable_fail; }
 uint32_t reinitCount()     { return s_reinit_count; }
+uint32_t lostReports()     { return s_lost_reports; }
 
 }  // namespace bno085
