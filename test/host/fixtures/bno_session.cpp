@@ -133,6 +133,7 @@ static constexpr uint32_t RECOVERY_MS = 150;
 static Sample* s_poll_sample = nullptr;
 static bool s_poll_updated = false;
 static uint32_t s_last_event_ms;
+static bool s_sequence_known[2];
 static const int s_int_pin = 4;
 static void handleReport(void*, sh2_SensorEvent_t* event) {
     assert(s_poll_sample);

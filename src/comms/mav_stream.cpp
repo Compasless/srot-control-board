@@ -15,6 +15,7 @@
 #include "control/frames.h"
 #include "control/yaw_ref.h"         // state() — is the heading absolute or boot-relative?
 #include "control/autotune.h"        // live limit-cycle measurement (AT_*)
+#include "drivers/bno085.h"
 #include "drivers/bar30.h"           // jitterP2P() — why depth withdrew
 #include "comms/ui_log.h"
 #include "config.h"
@@ -1659,6 +1660,8 @@ void update(uint32_t now) {
         diagnostic("ICM_ARM_LK", (float)s.icm_arm_lock_misses);
         diagnostic("ICM_LOST", (float)s.icm_attitude_losses);
         diagnostic("ICM_BTRK", s.icm_bias_change);
+        diagnostic("BNO_LOST", (float)bno085::lostReports());
+        diagnostic("BNO_REINIT", (float)bno085::reinitCount());
         diagnostic("PD_RLL", s.rate_feedback_scale.x);
         diagnostic("PD_PIT", s.rate_feedback_scale.y);
         diagnostic("PD_YAW", s.rate_feedback_scale.z);

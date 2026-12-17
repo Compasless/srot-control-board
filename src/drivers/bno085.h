@@ -66,6 +66,7 @@ uint32_t resetCount();
 // at 0 on healthy hardware — steady growth is a hardware fault, not a firmware one.
 uint32_t enableFailCount();
 uint32_t reinitCount();
+uint32_t lostReports();   // reports the BNO numbered and the host never read, since boot
 
 // --- BNO085 Dynamic Calibration Data (its OWN flash, not our NVS) -------------
 //

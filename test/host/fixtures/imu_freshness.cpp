@@ -9,6 +9,7 @@ enum { SH2_GAME_ROTATION_VECTOR, SH2_LINEAR_ACCELERATION, SH2_GRAVITY,
 struct Vector { float x = 0, y = 0, z = 0; };
 struct Event {
     int sensorId = 0;
+    uint8_t sequence = 0;
     uint8_t status = 3;
     struct {
         struct { float real = 1, i = 0, j = 0, k = 0; } gameRotationVector;
@@ -123,5 +124,20 @@ int main() {
     imu.generation = UINT32_MAX;
     reset(imu);
     assert(imu.generation == 1);
+    {   // SH-2 sequence gaps: reports the BNO numbered and the host never read.
+        const uint32_t before = s_lost_reports;
+        s_sequence_known[0] = s_sequence_known[1] = false;
+        countSequence(0, 250); countSequence(0, 251);
+        assert(s_lost_reports == before);
+        countSequence(0, 254);                       // 252 and 253 lost
+        assert(s_lost_reports == before + 2);
+        countSequence(0, 1);                         // wraps: 255 and 0 lost
+        assert(s_lost_reports == before + 4);
+        countSequence(1, 9); countSequence(1, 10);   // gyro numbered on its own
+        assert(s_lost_reports == before + 4);
+        s_sequence_known[0] = false;                 // after a reset the first report starts over
+        countSequence(0, 77);
+        assert(s_lost_reports == before + 4);
+    }
     puts("IMU family isolation, retained receipt stamps, reset invalidation, malformed rates and wrap PASS");
 }

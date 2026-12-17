@@ -330,7 +330,9 @@ for name, modules in cases.items():
         if name=='imu_freshness':
             source=(root/'src/drivers/bno085.cpp').read_text()
             start=source.index('static void handleReport(void*, sh2_SensorEvent_t* event) {')
-            (Path(d)/'imu_events.inc').write_text(source[start:source.index('bool healthy()',start)])
+            seq=source.index('static uint32_t s_lost_reports')
+            seq_end=source.index('\n}\n', source.index('static void countSequence', seq))+3
+            (Path(d)/'imu_events.inc').write_text(source[seq:seq_end]+source[start:source.index('bool healthy()',start)])
             start=source.index('        out.invalidate();',source.index('if (s_bno.wasReset())'))
             (Path(d)/'imu_reset.inc').write_text(source[start:source.index('        // The part needs',start)])
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
