@@ -2,8 +2,8 @@
 // the board runs (depth_ramp.h), on a hull model of the 2026-12-15 vehicle.
 //
 // In water that day (CTRL_TRACE, nine dives) the hull needed about -0.2 heave to get under;
-// the ramp finished 14 cm ahead of it, and once under the hull went 5 to 17 cm past the
-// goal. The model has that surface buoyancy, so the single loop (DEPTH_VEL_MAX 0)
+// the ramp finished 14 cm ahead of it, and once under the hull went 4.7 to 14.5 cm past
+// the goal. The model has that surface buoyancy, so the single loop (DEPTH_VEL_MAX 0)
 // reproduces the plunge. The bar, written before the cascade was built: overshoot at most
 // 3 cm, within 2 cm of the goal 8 s after the start and staying there, for a hull heavy
 // at depth and one light at depth, with the learned trim 0.03 wrong either way, and the
@@ -11,6 +11,13 @@
 // moved from 8 s to 10 s after the first run: a heavy hull with the trim 0.03 low settled
 // in 9.5 s, and a sweep of DEPTH_POS_P, DEPTH_VEL_P and DEPTH_VEL_I found no setting
 // that cured it without worse cases elsewhere (the noise walks the hull across the band).
+// The rebound bar and the five noise seeds came later, from a drawing of this case
+// (tools/site/fig_dive.py in mongla_ws): with DEPTH_VEL_P 1.2 the hull reached the goal
+// and floated up to 6.2 cm back above it, which the overshoot bar cannot see, and on
+// other noise draws it missed the 10 s settle bar it passed on this one (10.5 s). Swept
+// over POS_P 0.6-1.0, VEL_P 1.2-2.0, VEL_I 0.4-0.8 and five seeds, VEL_P 2.0 is the one
+// that passes everything: rebound 2.6 cm, settled by 8.3 s, for 9 % more heave output
+// jitter in the hold (2.5 and up was worse on every count).
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -23,7 +30,7 @@ Params g_params{};
 
 namespace {
 
-struct Result { float overshoot, settled_at, final_depth; };
+struct Result { float overshoot, settled_at, final_depth, rebound; };
 
 uint32_t s_seed = 1;
 float noise() {   // 0.8 cm sd, from a fixed sequence
@@ -51,7 +58,8 @@ Result dive(bool cascade, float heavy_out, float trim_error) {
     constexpr float authority = 1.5f, drag = 6.0f;           // m/s^2 per unit; 1/m, quadratic
     constexpr float surface_lift = 0.25f, hull_height = 0.08f, thrust_tau = 0.10f;
     float z = 0.0f, w = 0.0f, thrust = 0.0f, measured = 0.0f, target = 0.0f, rate = 0.0f;
-    float peak = 0.0f, settled = -1.0f;
+    float peak = 0.0f, settled = -1.0f, rebound = 0.0f;
+    bool reached = false;
     depth::reset(z);
     for (int i = 0; i < 6000; ++i) {                          // 12 s
         host_millis = 1000 + i * 2;
@@ -68,10 +76,12 @@ Result dive(bool cascade, float heavy_out, float trim_error) {
         z += w * dt;
         if (z < 0.0f) { z = 0.0f; if (w < 0.0f) w = 0.0f; }
         peak = fmaxf(peak, z);
+        if (z >= goal - 0.005f) reached = true;            // the rise back, once there
+        if (reached) rebound = fmaxf(rebound, goal - z);
         if (i * dt > 1.5f && fabsf(z - goal) < 0.02f) { if (settled < 0.0f) settled = i * dt; }
         else settled = -1.0f;
     }
-    return {peak - goal, settled, z};
+    return {peak - goal, settled, z, rebound};
 }
 
 }  // namespace
@@ -82,12 +92,15 @@ int main() {
         std::printf("hull %s at depth: single loop overshoot %.1f cm, settled %.1f s\n",
                     heavy > 0 ? "heavy" : "light", was.overshoot * 100, was.settled_at);
         assert(was.overshoot > 0.05f);                        // the model shows the water's plunge
+        for (unsigned seed : {1u, 7u, 42u, 99u, 2026u})
         for (float trim_error : {0.0f, 0.03f, -0.03f}) {
+            s_seed = seed;
             const Result now = dive(true, heavy, trim_error);
-            std::printf("  cascade, trim %+.2f off: overshoot %.1f cm, settled %.1f s, %.3f m at 12 s\n",
-                        trim_error, now.overshoot * 100, now.settled_at, now.final_depth);
+            std::printf("  seed %4u, cascade, trim %+.2f off: overshoot %.1f cm, rebound %.1f cm, settled %.1f s, %.3f m at 12 s\n",
+                        seed, trim_error, now.overshoot * 100, now.rebound * 100, now.settled_at, now.final_depth);
             std::fflush(stdout);
             assert(now.overshoot <= 0.03f);
+            assert(now.rebound <= 0.03f);
             assert(now.settled_at > 0.0f && now.settled_at < 10.0f);
             assert(fabsf(now.final_depth - 0.2f) < 0.02f);
         }
