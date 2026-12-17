@@ -271,6 +271,67 @@ static void verifyBiasSeedWithVibration() {
     }
 }
 
+// Truth test for bias tracking: the reference is the true attitude, the ICM reads the
+// true rate plus its seed bias plus a ramp (a warming hull), five minutes of turns.
+struct TrackResult { float yaw, tilt, biasZ; };
+static TrackResult trackRun(float tau, float rampZ, float rampX, float refDriftZ = 0) {
+    inertial::Attitude f;
+    f.setBiasTau(tau);
+    const Vector seed{.004f,-.003f,.006f};
+    const Vector gravityUp{0,0,-inertial::Attitude::gravity};
+    Quaternion truth{1,{0,0,0}};
+    uint32_t t = 100000;
+    // Disarmed and still: the seed.
+    for (unsigned i = 0; i < 300; ++i, t += 5000)
+        f.advance(t, seed, gravityUp, t, truth, ArmState::Disarmed, true);
+    assert(f.fresh(t));
+    float worstYaw = 0, worstTilt = 0;
+    const unsigned steps = 300*200;
+    for (unsigned i = 0; i < steps; ++i, t += 5000) {
+        const float s = i*.005f;
+        const Vector rate{.05f*std::sin(.7f*s), .04f*std::cos(.5f*s), .3f*std::sin(.11f*s)};
+        truth = (truth*Quaternion::fromVector(rate*.005f)).normalized();
+        const float frac = float(i)/steps;
+        const Vector drift{rampX*frac, 0, rampZ*frac};
+        const Vector accel = truth.inverse().rotate(gravityUp);
+        // The BNO reports every 10 ms.
+        const uint32_t refStamp = (i % 2) ? t-5000 : t;
+        static Quaternion lastRef{1,{0,0,0}};
+        if (!(i % 2)) lastRef = (Quaternion::fromVector({0, 0, refDriftZ*i*.005f})*truth).normalized();
+        f.advance(t, rate+seed+drift, accel, refStamp, lastRef, ArmState::Armed, false);
+        if (i > steps*3/4) {
+            const Vector e = (f.attitude().inverse()*truth).shortestVector();
+            const float yaw = std::fabs(e.z), tilt = std::sqrt(e.x*e.x+e.y*e.y);
+            if (yaw > worstYaw) worstYaw = yaw;
+            if (tilt > worstTilt) worstTilt = tilt;
+        }
+    }
+    return {worstYaw, worstTilt, f.biasChange().z};
+}
+
+static void verifyBiasTracking() {
+    // 0.3 deg/s of yaw-bias drift over the run, 0.15 deg/s on roll.
+    const auto held = trackRun(0, .005f, .0025f);
+    const auto tracked = trackRun(60, .005f, .0025f);
+    std::printf("bias tracking: last-quarter worst yaw %.2f deg held, %.2f tracked; tilt %.3f, %.3f deg; tracked bias change %.4f of .005 rad/s\n",
+                held.yaw*57.3f, tracked.yaw*57.3f, held.tilt*57.3f, tracked.tilt*57.3f, tracked.biasZ);
+    assert(held.yaw > 10/57.3f);                  // the frozen seed walks heading away
+    assert(tracked.yaw < held.yaw*.1f);           // tracking holds it to a tenth
+    assert(tracked.tilt <= held.tilt*1.05f+1e-4f);
+    assert(tracked.biasZ > .003f && tracked.biasZ < .006f);
+    assert(tracked.yaw < 1.5f/57.3f);
+    // The BNO's own heading drifts (0.5 deg/min here): tracking follows it, so the heading
+    // is as good as the reference's, still far better than the frozen seed.
+    const auto refDrifting = trackRun(60, .005f, .0025f, .5f/57.3f/60);
+    std::printf("bias tracking with the reference drifting 0.5 deg/min: worst yaw %.2f deg (reference drifted %.2f)\n",
+                refDrifting.yaw*57.3f, .5f*5);
+    assert(refDrifting.yaw < (.5f*5+1.5f)/57.3f);
+    // No drift: tracking costs nothing.
+    const auto still = trackRun(0, 0, 0), stillTracked = trackRun(60, 0, 0);
+    assert(stillTracked.yaw <= still.yaw+.2f/57.3f && stillTracked.tilt <= still.tilt+.05f/57.3f);
+    std::puts("bias tracking: a warming gyro's drift followed in every axis, harmless without drift PASS");
+}
+
 int main() {
     verifyFeedbackHistory();
     verifyFeedbackLimits();
@@ -278,6 +339,7 @@ int main() {
     verifyAngleBraking();
     verifyShapedModelFeedforward();
     verifyBiasSeedWithVibration();
+    verifyBiasTracking();
     // Quaternion sign ambiguity and coupled tilt/yaw at a steep pitch.
     const Quaternion attitude = Quaternion::fromEuler(.2f,.9f,3.13f);
     const Quaternion target = Quaternion::fromEuler(-.3f,.6f,-3.13f);

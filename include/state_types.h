@@ -172,6 +172,7 @@ struct SensorState {
     uint32_t control_gyro_stamp_us = 0;
     uint32_t icm_control_losses = 0, icm_arm_lock_misses = 0;
     uint32_t icm_attitude_losses = 0;   // ICM_LOST: attitude unusable, not a tilt pause
+    float icm_bias_change = 0;          // ICM_BTRK: deg/s the tracked bias moved from its seed
     bool bno_valid = false;
     bool icm_holdover = false; // valid control attitude with a stale independent tilt reference
 #endif

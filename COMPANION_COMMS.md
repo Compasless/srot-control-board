@@ -716,6 +716,7 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `ICM_LOST` | ICM builds: times since boot the fused attitude became unusable (the control loop disarms on it). `ICM_CTL_LO` also counts every BNO tilt pause, which motion makes by design |
 | `HULL_KPA` | the hull's own air pressure, absolute kPa, from the power board's BME280 over ESP-NOW; absent while stale or with ESP-NOW off, never 0 |
 | `HULL_DKPA`| `HULL_KPA` less the stored ambient `HULL_REF_KPA`, kPa (positive: the hull holds more than it did at the dock); absent until a valid reference is set |
+| `ICM_BTRK` | ICM builds: deg/s the tracked gyro bias has moved from its disarmed seed (`ICM_BIAS_TAU` > 0). It follows the BNO reference in every axis; bounded at 1.15 deg/s |
 | `GAIN`     | live pilot gain 0.1..1.0 (joystick gain buttons change it)           |
 | `STUNT_PRG`| stunt / autotune / motor-tune progress 0..1                          |
 | `ATUNE`    | autotune active (1/0)                                                |
