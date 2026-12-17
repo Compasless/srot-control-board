@@ -1662,6 +1662,10 @@ void update(uint32_t now) {
         diagnostic("ICM_BTRK", s.icm_bias_change);
         diagnostic("BNO_LOST", (float)bno085::lostReports());
         diagnostic("BNO_REINIT", (float)bno085::reinitCount());
+        if (params::espnowWanted()) {
+            diagnostic("ESPN_GAPS", (float)espnow_link::gaps());
+            diagnostic("ESPN_GAPMS", (float)espnow_link::gapMaxMs());
+        }
         diagnostic("PD_RLL", s.rate_feedback_scale.x);
         diagnostic("PD_PIT", s.rate_feedback_scale.y);
         diagnostic("PD_YAW", s.rate_feedback_scale.z);

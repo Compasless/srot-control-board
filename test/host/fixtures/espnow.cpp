@@ -75,5 +75,24 @@ int main() {
     host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&pressure), sizeof(pressure));
     host_millis += 1000;
     assert(espnow_link::hullPressure() == 10132);
+    {   // Late kill frames: no sequence number, so lateness against the send period.
+        const espnow_from_second_t frame{ESPNOW_MSG_MAGIC, ESPNOW_KILL_CLEAR, 15.0f};
+        const auto send = [&](uint32_t after_ms) {
+            host_millis += after_ms;
+            host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&frame), sizeof(frame));
+        };
+        send(1);
+        const uint32_t base = espnow_link::gaps();
+        for (int k = 0; k < 8; ++k) send(1000 / ESPNOW_TX_HZ);       // on time
+        send(2 * (1000 / ESPNOW_TX_HZ));                             // exactly two periods
+        assert(espnow_link::gaps() == base);
+        const espnow_hull_pressure_t gauge{ESPNOW_HULL_PRESSURE_MAGIC, ESPNOW_HULL_PRESSURE_VERSION, 10132};
+        host_millis += 100;                                          // a gauge frame between
+        host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&gauge), sizeof(gauge));
+        send(2 * (1000 / ESPNOW_TX_HZ) + 1 - 100);                   // one past two periods
+        assert(espnow_link::gaps() == base + 1);
+        send(5000);
+        assert(espnow_link::gaps() == base + 2 && espnow_link::gapMaxMs() >= 5000);
+    }
     puts("ESP-NOW: startup, kill reasons, independent hull pressure and link expiry");
 }
