@@ -11,12 +11,25 @@ namespace {
 static_assert(I2C0_FREQ == 400000, "Requalify the navigation bus transfer budget at the new clock");
 constexpr uint8_t address = 0x68;
 constexpr uint8_t identity = 0x42;
-// Output data rate code (ICM-42605 GYRO_CONFIG0/ACCEL_CONFIG0): 0x07 = 200 Hz (the
-// commissioned rate), 0x0f = 500 Hz, 0x06 = 1 kHz. A build may choose another.
+// Output data rate code (ICM-42605 GYRO_CONFIG0/ACCEL_CONFIG0): 0x0f = 500 Hz, so the
+// 500 Hz control loop has a new gyro sample every tick instead of one in 2.5 (owner,
+// 2026-12-18; benched on srot #199: 490/s, no control loss). 0x07 = 200 Hz, the rate
+// first flown in water; 0x06 = 1 kHz. A build may choose another.
 #ifndef SROT_ICM_ODR_CODE
-#define SROT_ICM_ODR_CODE 0x07
+#define SROT_ICM_ODR_CODE 0x0f
 #endif
-constexpr uint8_t odr200Hz = SROT_ICM_ODR_CODE;
+constexpr uint8_t odrCode = SROT_ICM_ODR_CODE;
+// GYRO_ACCEL_CONFIG0 (0x52): the UI low-pass for gyro (bits 3:0) and accel (7:4), held at
+// the bandwidth the controller was tuned in water against: 200 Hz with the reset setting 1,
+// 92.3 Hz 3 dB. Bandwidth is max(400 Hz, ODR) over a divisor, 2nd order at reset (0x51
+// 0x16, 0x53 0x0D). Datasheet tables (IIM-42652 DS-000440 5.5.2, the same filter block):
+//   ODR 200, setting 1: 92.3 Hz, group delay 5.1 ms (what flew)
+//   ODR 500, setting 2: 95.8 Hz, group delay 4.7 ms
+//   ODR 1k,  setting 4: 97.1 Hz, group delay 3.7 ms
+// so a faster ODR buys latency (filter and sample age), not more vibration.
+constexpr uint8_t uiFilter = odrCode == 0x0f ? 0x22 : odrCode == 0x06 ? 0x44 : 0x11;
+static_assert(odrCode == 0x07 || odrCode == 0x0f || odrCode == 0x06,
+              "choose the 0x52 UI filter that holds ~92 Hz at this ODR (datasheet 5.5.2)");
 constexpr uint8_t bankSelect = 0x76;
 constexpr uint8_t driveConfig = 0x13;
 constexpr uint8_t interfaceConfig4 = 0x7a; // bank 1
@@ -150,8 +163,9 @@ bool service(Sample& sample) {
         uint8_t config;
         if (configureInterface() && read(0x64, &config, 1) && write(0x64, config & ~0x10) &&
             write(0x14, 0x03) &&
-            write(0x4f, 0x20 | odr200Hz) && // ±1000 °/s
-            write(0x50, 0x20 | odr200Hz) && // ±8 g
+            write(0x4f, 0x20 | odrCode) && // ±1000 °/s
+            write(0x50, 0x20 | odrCode) && // ±8 g
+            write(0x52, uiFilter) &&
             write(0x4e, 0x0f)) {
             stage = Stage::EnableInterrupt;
             due = millis() + 50;

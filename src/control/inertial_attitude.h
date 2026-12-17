@@ -86,15 +86,21 @@ public:
                 resetBiasSeed();
                 return false;
             }
-            if (count_ < biasSampleCount) {
+            // One second of stillness, whatever the ICM's output rate: the span is
+            // measured on the sample stamps, so a 200 Hz seed completes on its 200th
+            // sample as it always did and a 500 Hz one averages about 500.
+            if (!count_ || lastSeed_-seedStart_ < seedSpanUs) {
+                if (!count_) seedStart_ = stamp;
+                lastSeed_ = stamp;
                 biasSum_ = biasSum_ + gyro;
                 biasSumSq_ += gyro.dot(gyro);
                 ++count_;
             }
-            if (count_ < biasSampleCount || !agreesWithRef) return false;
-            const Vector mean = biasSum_*(1.f/biasSampleCount);
+            if (count_ < seedMinSamples || lastSeed_-seedStart_ < seedSpanUs || !agreesWithRef)
+                return false;
+            const Vector mean = biasSum_*(1.f/count_);
             const float meanSq = mean.dot(mean);
-            const float variance = biasSumSq_/biasSampleCount - meanSq;
+            const float variance = biasSumSq_/count_ - meanSq;
             if (meanSq > seedMeanLimit*seedMeanLimit || variance > seedRmsLimit*seedRmsLimit) {
                 resetBiasSeed();
                 return false;
@@ -194,7 +200,9 @@ public:
     }
 
 private:
-    static constexpr unsigned biasSampleCount = 200;
+    // Just under 1 s: 199 periods at 200 Hz is 0.995 s, 198 is 0.990.
+    static constexpr uint32_t seedSpanUs = 992500;
+    static constexpr unsigned seedMinSamples = 100;   // a gap-ridden second is no seed
     static constexpr uint32_t seedMaxReferenceSilenceUs = 100000;
     static constexpr float seedPeakRate = .10f;    // reject abrupt motion immediately
     static constexpr float seedMeanLimit = .045f;  // rad/s, maximum bias
@@ -210,6 +218,7 @@ private:
         biasSum_ = {};
         biasSumSq_ = 0;
         count_ = 0;
+        seedStart_ = lastSeed_ = 0;
         lastSeedAgreement_ = lastDisarmed_ = 0;
     }
 
@@ -258,6 +267,7 @@ private:
     uint32_t observed_ = 0;
     uint32_t previous_ = 0, lastBnoTilt_ = 0, lastReference_ = 0, generation_ = 1;
     uint32_t quietSince_ = 0, lastSeedAgreement_ = 0, lastDisarmed_ = 0;
+    uint32_t seedStart_ = 0, lastSeed_ = 0;
     bool initialized_ = false, gravityHoldover_ = false;
     float gravityCorrectionUsed_ = 0;
     Quaternion attitude_, seedReference_;
