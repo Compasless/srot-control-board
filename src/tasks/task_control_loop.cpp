@@ -424,7 +424,7 @@ static void computeDemands(const LoopIn& in, float dt,
                 nav_timing::section(nav_timing::Attitude, micros()-attitudeStart);
                 const uint32_t depthStart = micros();
 #endif
-                depth::setTarget(md.depth_target);
+                depth::setTarget(md.depth_target, md.depth_rate);
                 float tgt; thr = depth::update(0, in.depth, dt, tgt);
 #ifdef SROT_ICM42605
                 nav_timing::section(nav_timing::Depth, micros()-depthStart);

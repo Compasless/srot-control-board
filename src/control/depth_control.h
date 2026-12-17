@@ -44,13 +44,17 @@ float update(float stick_throttle, float meas_depth, float dt, float& target_out
 float surface(float meas_depth, float dt);
 
 // Directly set the held depth target (used by PATTERN headroom moves).
-void setTarget(float depth_m);
+// rate_m_s: the target's own speed this tick (positive down), for the damping term.
+void setTarget(float depth_m, float rate_m_s = 0.0f);
 float target();
 
 // Depth-PID integrator state (for CoB vertical auto-trim).
 // The fraction delivered last tick and the signed heave request (up positive).
 void  setAuthority(float delivered, float requested);
 float integral();
+// The learned hold trim (heave output, positive ascends): DEPTH_TRIM until a still hold
+// in the cascade teaches it.
+float holdTrim();
 
 // Read the depth loop's SIGN with the vehicle disarmed and nothing spinning. Runs the same
 // PID class over the same error expression against a separate instance (so the flight

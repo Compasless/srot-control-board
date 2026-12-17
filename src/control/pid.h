@@ -187,7 +187,7 @@ public:
         const bool  push_low  = (out_unsat <= -_outmax) && (err < 0.0f);
         // Legacy callers can only infer the direction from the present demand.
         const bool starved = !_limitedDirection && _authority < AUTHORITY_CUT && err * out_unsat > 0.0f;
-        if (!push_high && !push_low && !starved) {
+        if (!push_high && !push_low && !starved && !_hold) {
             float next = constrain(_integ + _ki * err * dt, -_imax, _imax);
             // In the direction the previous allocation clipped, allow existing
             // opposite-sign integral to unwind as far as zero.
@@ -210,6 +210,19 @@ public:
         _integ = 0; _first = true; _sp_f = 0;
         setAuthority(1.0f);
         resetMeasurement();
+    }
+
+    // Hold the integrator where it is (no integration) until released. The stored effort
+    // stays in the output; P, D and feedforward run as normal.
+    void holdIntegrator(bool hold) { _hold = hold; }
+    bool integratorHeld() const { return _hold; }
+
+    // Seat the integrator at a known effort, in normalized output units (bounded by
+    // IMAX). The depth loop uses it to replace the charge spent breaking the surface
+    // with the hull's learned hold trim once it is under (depth_control.cpp).
+    void setIntegralOutput(float effort) {
+        if (!isfinite(effort)) return;
+        _integ = constrain(effort, -_imax, _imax);
     }
 
     // Retain the error*time diagnostic API while storing weighted output effort.
@@ -247,6 +260,7 @@ public:
     }
 
 private:
+    bool _hold = false;
 #ifdef SROT_ICM_CONTROL
     void observeFeedback(float feedback, float dt, bool continuous) {
         if (!(_feedbackSlew > 0.0f)) return;

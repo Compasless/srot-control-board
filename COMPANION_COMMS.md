@@ -716,6 +716,7 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `ICM_LOST` | ICM builds: times since boot the fused attitude became unusable (the control loop disarms on it). `ICM_CTL_LO` also counts every BNO tilt pause, which motion makes by design |
 | `HULL_KPA` | the hull's own air pressure, absolute kPa, from the power board's BME280 over ESP-NOW; absent while stale or with ESP-NOW off, never 0 |
 | `HULL_DKPA`| `HULL_KPA` less the stored ambient `HULL_REF_KPA`, kPa (positive: the hull holds more than it did at the dock); absent until a valid reference is set |
+| `DEPTH_TRIM_L`| the depth cascade's learned hold trim, heave output (positive ascends); `DEPTH_TRIM` until a still hold teaches it. Sent while the loop runs with `DEPTH_VEL_MAX` > 0 |
 | `ICM_BTRK` | ICM builds: deg/s the tracked gyro bias has moved from its disarmed seed (`ICM_BIAS_TAU` > 0). It follows the BNO reference in every axis; bounded at 1.15 deg/s |
 | `GAIN`     | live pilot gain 0.1..1.0 (joystick gain buttons change it)           |
 | `STUNT_PRG`| stunt / autotune / motor-tune progress 0..1                          |
@@ -965,7 +966,14 @@ off by default for that reason.
 | `MOVE_ACCEL`     | 2.5 /s    | translation speed ramp (smooth start)              |
 | `MOVE_BRAKE_GAIN`| 0.55      | reverse-thrust fraction during brake               |
 | `MOVE_BRAKE_K`   | 0.60      | brake duration = `K · cruise_speed` (s)            |
-| `MOVE_DEPTH_RATE`| 0.20 m/s  | smooth dive/ascend rate (no splash)                |
+| `MOVE_DEPTH_RATE`| 0.10 m/s  | dive/ascend target speed (no splash)                |
+| `MOVE_DEPTH_ACC` | 0.10 m/s^2 | the target brakes into its goal at this rate (0 = stops dead) |
+| `DEPTH_VEL_MAX`  | 0.10 m/s  | depth cascade on: the fastest vertical speed depth error may ask. 0 = the single loop on `DEPTH_P/I/D` |
+| `DEPTH_POS_P`    | 1.0 /s    | cascade: desired vertical speed per metre of depth error |
+| `DEPTH_VEL_P`    | 1.2       | cascade: heave output per m/s of speed error |
+| `DEPTH_VEL_I`    | 0.8       | cascade: integral on speed error (holds the trim) |
+| `DEPTH_SEAT_M`   | 0.10 m    | cascade: below this the hull is fully under, and a descent reseats the integral at the learned trim (0 = off) |
+| `DEPTH_TRIM`     | 0.05      | cascade: hold trim until a still hold teaches it (`DEPTH_TRIM_L`) |
 | `MOVE_YAW_RATE`  | 45 °/s    | default turn rate when p3 = 0                       |
 
 ---

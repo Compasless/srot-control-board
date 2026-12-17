@@ -15,6 +15,10 @@ namespace depth {
 
 static PID   s_pid;
 static float s_target = 0;
+// The target's own vertical speed for this tick (m/s, positive down), from the AUTO ramp
+// (depth_ramp.h) or the stick. The damping term acts on the measured speed less this, so
+// the loop no longer brakes a descent it was asked for. Consumed by each update().
+static float s_target_rate = 0;
 static const float STICK_DEADBAND = 0.05f;
 static constexpr float MAX_INTEGRATED_DEPTH_ERROR = 1.0f; // metre-seconds
 static constexpr uint32_t PRESSURE_RATE_MAX_GAP_MS = 150; // three nominal Bar30 periods
@@ -56,6 +60,18 @@ static bool  s_filt_ready = false;
 // DEPTH_SLEW state: the last output, so the next one moves at most DEPTH_SLEW per second.
 static float s_prev_out = 0;
 static bool  s_out_ready = false;
+// The cascade (DEPTH_VEL_MAX > 0): depth error becomes a desired vertical speed, clamped,
+// and the PID tracks that speed with its integrator on velocity error, as ArduSub's
+// position controller does. Water on 2026-12-15: a buoyant hull needs about -0.2 heave to
+// break the surface; once under, that push became a plunge 5 to 17 cm past the goal,
+// because the single loop asked 6 m/s of descent per metre of error and its integrator
+// sat outside any limit. Here a plunge exceeds the clamped speed and is braked at once.
+static constexpr float CASCADE_IMAX = 0.5f;   // heave output the velocity integrator may hold
+static constexpr float TRIM_STILL_S = 2.0f;   // a hold must be still this long to teach the trim
+static constexpr float TRIM_TAU_S = 10.0f;    // and teaches it this slowly
+static float s_trim = NAN;                    // learned hold trim, heave output (up positive)
+static float s_trim_still_s = 0;
+static float s_cascade_last_depth = NAN;
 
 void reset(float current_depth) {
     s_target = current_depth;
@@ -71,9 +87,13 @@ void reset(float current_depth) {
     s_last_run_ms = 0;
     s_filt_ready = false;
     s_out_ready = false;
+    s_cascade_last_depth = current_depth;
+    s_trim_still_s = 0;
 }
 
-void setTarget(float depth_m) { s_target = depth_m; }
+float holdTrim() { return isfinite(s_trim) ? s_trim : g_params.depth_trim; }
+
+void setTarget(float depth_m, float rate_m_s) { s_target = depth_m; s_target_rate = isfinite(rate_m_s) ? rate_m_s : 0.0f; }
 float target() { return s_target; }
 void  setAuthority(float delivered, float requested) { s_pid.setDirectionalAuthority(delivered, requested); }
 float integral() { return s_pid.integral(); }
@@ -140,18 +160,47 @@ static float pressureRate(float depth_m, uint32_t now_ms) {
     return downRate;
 }
 
+// The cascade's tick. Not inlined and not in IRAM: update() lives there with no room left,
+// and this runs once a control tick.
+static __attribute__((noinline)) float cascade(float depth, float down_rate, float target_rate,
+                                               float vmax, float dt) {
+    float out;
+    const float e = depth - s_target;                     // positive: too deep
+    const float vdes = constrain(-g_params.depth_pos_p * e + target_rate, -vmax, vmax);
+    s_pid.setGains(g_params.depth_vel_p, g_params.depth_vel_i, 0.0f);
+    s_pid.setLimits(CASCADE_IMAX, 1.0f);
+    // Once a descent takes the whole hull under (DEPTH_SEAT_M), the integral that broke
+    // the surface is surplus: replace it with the learned hold trim.
+    const float seat = g_params.depth_seat_m;
+    if (seat > 0.0f && isfinite(s_cascade_last_depth) && s_cascade_last_depth <= seat &&
+        depth > seat && s_target > seat)
+        s_pid.setIntegralOutput(holdTrim());
+    s_cascade_last_depth = depth;
+    out = s_pid.update(-vdes, -down_rate, dt);           // up frame: positive ascends
+    // Learn the trim from still holds only, slowly, and keep it in this boot.
+    if (fabsf(e) < 0.03f && fabsf(down_rate) < 0.03f && target_rate == 0.0f && dt > 0.0f) {
+        s_trim_still_s += dt;
+        if (s_trim_still_s > TRIM_STILL_S) {
+            if (!isfinite(s_trim)) s_trim = g_params.depth_trim;
+            s_trim += dt / (TRIM_TAU_S + dt) * (s_pid.integralOutput() - s_trim);
+            s_trim = constrain(s_trim, -CASCADE_IMAX, CASCADE_IMAX);
+        }
+    } else {
+        s_trim_still_s = 0;
+    }
+    return out;
+}
+
 SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, float& target_out) {
     const uint32_t now_ms = millis();
-    s_pid.setGains(g_params.depth_p, g_params.depth_i, s_pressure_timing ? 0.0f : g_params.depth_d);
-    // The depth tune bounded accumulated error. Convert that bound to the PID's
-    // current heave-output units each tick so live Ki edits preserve the ceiling.
-    const float integralLimit = fminf(1.0f, fmaxf(0.0f, g_params.depth_i) * MAX_INTEGRATED_DEPTH_ERROR);
-    s_pid.setLimits(integralLimit, 1.0f);
 
     // Active stick moves the target (up = ascend = decrease depth).
+    float target_rate = s_target_rate;
+    s_target_rate = 0.0f;
     if (fabsf(stick_throttle) > STICK_DEADBAND) {
         s_target -= stick_throttle * MAX_CLIMB_MS * dt;
-        if (s_target < 0) s_target = 0;
+        target_rate = -stick_throttle * MAX_CLIMB_MS;
+        if (s_target < 0) { s_target = 0; target_rate = 0.0f; }
     }
 
     target_out = s_target;
@@ -191,7 +240,7 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
     // trusting it, and note the SURFACE failsafe depends on it.
     // Positive downward motion needs upward damping. Include it in the PID
     // torque sum before conditional integration and the output clamp.
-    float damping = s_pressure_timing ? g_params.depth_d*pressureRate(meas_depth, now_ms) : 0.0f;
+    float down_rate = s_pressure_timing ? pressureRate(meas_depth, now_ms) : 0.0f;
     // DEPTH_FLTE: first-order low-pass on measured depth for P and I. The damping term
     // keeps its own timestamped pressure-rate filter above.
     float depth = meas_depth;
@@ -203,7 +252,7 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
     s_est_used = s_pressure_timing && g_params.depth_est_w > 0.0f &&
                  s_est.ready(micros(), now_ms);
     if (s_est_used) {
-        damping = g_params.depth_d*s_est.velocity();
+        down_rate = s_est.velocity();
         depth = s_est.depth();
         s_filt_depth = depth;   // a fallback continues from here, not from a stale filter
         s_filt_ready = true;
@@ -222,7 +271,20 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
         s_filt_depth = meas_depth;
         s_filt_ready = isfinite(meas_depth);
     }
-    float out = s_pid.update(-s_target, -depth, dt, damping);
+    const float vmax = g_params.depth_vel_max;
+    float out;
+    if (vmax > 0.0f && s_pressure_timing) {
+        out = cascade(depth, down_rate, target_rate, vmax, dt);
+    } else {
+        // The single loop (DEPTH_VEL_MAX 0). The depth tune bounded accumulated error;
+        // convert that bound to the PID's heave-output units each tick so live Ki edits
+        // preserve the ceiling.
+        s_pid.setGains(g_params.depth_p, g_params.depth_i, s_pressure_timing ? 0.0f : g_params.depth_d);
+        const float integralLimit = fminf(1.0f, fmaxf(0.0f, g_params.depth_i) * MAX_INTEGRATED_DEPTH_ERROR);
+        s_pid.setLimits(integralLimit, 1.0f);
+        const float damping = s_pressure_timing ? g_params.depth_d*(down_rate - target_rate) : 0.0f;
+        out = s_pid.update(-s_target, -depth, dt, damping);
+    }
     // DEPTH_SLEW: the heave demand ramps instead of stepping. At 2/s full heave is
     // reached in 0.5 s, which keeps the SURFACE failsafe prompt.
     const float slew = g_params.depth_slew;
@@ -263,6 +325,7 @@ SROT_FLIGHT_IRAM float surface(float meas_depth, float dt) {
     if (!outputFresh() || !isfinite(s_target)) reset(meas_depth);
     if (isfinite(meas_depth)) s_target = fminf(s_target, meas_depth);
     s_target = fmaxf(0.0f, s_target - SURFACE_ASCENT_M_S * dt);
+    s_target_rate = s_target > 0.0f ? -SURFACE_ASCENT_M_S : 0.0f;   // rising: negative down-rate
     float target;
     return update(0, meas_depth, dt, target);
 }

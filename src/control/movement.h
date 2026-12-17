@@ -37,6 +37,7 @@ struct Demand {
     float yaw_rate_rad_s = NAN;        // finite for a yaw-rate target
     float roll = 0, pitch = 0;         // torque demands — used only when spin=true (STYLE)
     float depth_target = 0;            // smoothed depth setpoint (m)
+    float depth_rate = 0;              // that setpoint's speed this tick (m/s, positive down)
     bool  spin = false;                // STYLE: apply roll/pitch/yaw directly (spin controller)
     // One-shot heading lock. Set on the first cycle of a translate/hold leg (the heading
     // the leg began with) and when a TURN reaches its commanded heading. The control loop

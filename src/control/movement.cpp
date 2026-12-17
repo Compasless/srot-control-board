@@ -4,6 +4,7 @@
 
 #include "control/flight_iram.h"
 #include "control/movement.h"
+#include "control/depth_ramp.h"
 #include "control/stunt.h"
 #ifdef SROT_ICM_CONTROL
 #include "control/attitude_control.h"
@@ -302,10 +303,10 @@ SROT_FLIGHT_IRAM Demand update(float roll, float pitch, float yaw, float gx, flo
         }
     }
 
-    // Smooth depth-target ramp toward the goal (no splash / lurch).
-    const float dstep = g_params.move_depth_rate * dt;
-    if      (s_depth_ramp < s_depth_goal) s_depth_ramp = min(s_depth_ramp + dstep, s_depth_goal);
-    else                                  s_depth_ramp = max(s_depth_ramp - dstep, s_depth_goal);
+    // Depth-target ramp toward the goal, braked into it (depth_ramp.h). Its speed goes
+    // to the depth loop as feedforward.
+    s_depth_ramp = depth_ramp::step(s_depth_ramp, s_depth_goal, g_params.move_depth_rate,
+                                    g_params.move_depth_acc, dt, d.depth_rate);
     d.depth_target = s_depth_ramp;
 
     switch (s_phase) {
