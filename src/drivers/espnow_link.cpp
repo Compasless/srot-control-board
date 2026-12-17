@@ -22,6 +22,11 @@ static uint32_t s_last_ms = 0;
 static bool     s_got = false;
 static uint16_t s_hull_pressure = 0;
 static uint32_t s_hull_pressure_ms = 0;
+// The kill frame carries no sequence number, but the power board sends it every
+// 1000/ESPNOW_TX_HZ ms. A frame arriving later than two periods after the last one
+// means at least one was lost; s_gap_max_ms is the longest silence since boot.
+static uint32_t s_gaps = 0;
+static uint32_t s_gap_max_ms = 0;
 
 // arduino-esp32 2.0.17 RX callback signature.
 static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
@@ -46,6 +51,11 @@ static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
     if (p.magic != MAGIC) return;
     const uint32_t received_ms = millis();
     portENTER_CRITICAL(&s_rx_mux);
+    if (s_got) {
+        const uint32_t since = received_ms - s_last_ms;
+        if (since > 2u * (1000u / ESPNOW_TX_HZ)) ++s_gaps;
+        if (since > s_gap_max_ms) s_gap_max_ms = since;
+    }
     s_kill_code = p.thruster_kill;
     s_aux = p.aux_voltage;
     s_last_ms = received_ms;
@@ -83,6 +93,20 @@ void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
     encoder_fault = fresh && (kill_code == ESPNOW_KILL_ENCODER_FAULT);
 }
 
+uint32_t gaps() {
+    portENTER_CRITICAL(&s_rx_mux);
+    const uint32_t n = s_gaps;
+    portEXIT_CRITICAL(&s_rx_mux);
+    return n;
+}
+
+uint32_t gapMaxMs() {
+    portENTER_CRITICAL(&s_rx_mux);
+    const uint32_t n = s_gap_max_ms;
+    portEXIT_CRITICAL(&s_rx_mux);
+    return n;
+}
+
 uint16_t hullPressure() {
     portENTER_CRITICAL(&s_rx_mux);
     const uint16_t pressure = s_hull_pressure;
@@ -101,6 +125,8 @@ void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
     kill = false; aux_v = 0; fresh = false; encoder_fault = false;
 }
 uint16_t hullPressure() { return 0; }
+uint32_t gaps() { return 0; }
+uint32_t gapMaxMs() { return 0; }
 }  // namespace espnow_link
 
 #endif

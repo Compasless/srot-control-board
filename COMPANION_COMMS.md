@@ -717,6 +717,8 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `HULL_KPA` | the hull's own air pressure, absolute kPa, from the power board's BME280 over ESP-NOW; absent while stale or with ESP-NOW off, never 0 |
 | `HULL_DKPA`| `HULL_KPA` less the stored ambient `HULL_REF_KPA`, kPa (positive: the hull holds more than it did at the dock); absent until a valid reference is set |
 | `ICM_BTRK` | ICM builds: deg/s the tracked gyro bias has moved from its disarmed seed (`ICM_BIAS_TAU` > 0). It follows the BNO reference in every axis; bounded at 1.15 deg/s |
+| `ESPN_GAPS`| power-board kill frames that arrived more than two send periods (500 ms) after the last, since boot; sent while ESP-NOW is on |
+| `ESPN_GAPMS`| the longest silence between two kill frames since boot, ms |
 | `GAIN`     | live pilot gain 0.1..1.0 (joystick gain buttons change it)           |
 | `STUNT_PRG`| stunt / autotune / motor-tune progress 0..1                          |
 | `ATUNE`    | autotune active (1/0)                                                |
