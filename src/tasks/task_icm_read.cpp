@@ -12,6 +12,7 @@
 #include "comms/mavlink_bridge.h"
 #include "comms/mav_stream.h"
 #include "control/icm_control_sample.h"
+#include "comms/params.h"
 #include "control/inertial_attitude.h"
 #endif
 
@@ -102,6 +103,7 @@ void Task_IcmRead(void*) {
             const auto yawReference = rotation::Quaternion::fromVector({0,0,previousYawOffset});
             const auto ref = (yawReference*bno.attitude*trim.inverse()).normalized();
             inertial::ReferenceCheck check;
+            estimate.setBiasTau(g_params.icm_bias_tau);
             if (estimate.advance(icm.stamp_us, mount.rotate(icm.gyro), mount.rotate(icm.accel - accelBias),
                                  bno.stamp_us, ref, armState, propulsionQuiet, &check)) {
                 angles = estimate.attitude().euler();
@@ -182,6 +184,7 @@ void Task_IcmRead(void*) {
                 s.icm_control_losses = controlLosses;
                 s.icm_arm_lock_misses = armLockMisses;
                 s.icm_attitude_losses = attitudeLosses;
+                s.icm_bias_change = estimate.biasChange().norm()*57.29578f;
                 s.imu_valid = controlSample.stamp_us != 0;
                 s.control_gyro_stamp_us = controlSample.stamp_us;
                 s.imu_ever_valid = controlSample.ever_valid;

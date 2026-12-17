@@ -105,7 +105,7 @@ public:
                 resetBiasSeed();
                 return false;
             }
-            bias_ = mean;
+            bias_ = seedBias_ = mean;
             attitude_ = ref;
             initialized_ = true;
             lastBnoTilt_ = stamp;
@@ -147,9 +147,10 @@ public:
                 if (error.norm() < .26f) {
                     if (check) check->result = ReferenceCheck::Accepted;
                     const float elapsed = (stamp-lastBnoTilt_)*1e-6f;
-                    const float gain = .5f*(elapsed < .020f ? elapsed : .020f);
+                    const float gain = restoreGain*(elapsed < .020f ? elapsed : .020f);
                     attitude_ = (Quaternion::fromVector({error.x*gain,error.y*gain,0}) *
                                  attitude_).normalized();
+                    trackBias(error, ref, point.attitude, stamp-lastBnoTilt_);
                     lastBnoTilt_ = stamp;
                     quietSince_ = 0;
                     gravityCorrectionUsed_ = 0;
@@ -187,6 +188,17 @@ public:
     Vector rate() const { return rate_; }
     Vector linear() const { return linear_; }
 
+    // Bias tracking: the seed is measured once, disarmed and still, and a warming hull moves
+    // a MEMS gyro's bias while the vehicle runs. With tau > 0 the bias follows the BNO
+    // reference in every axis, in the frame the tilt check has already matched: roll and
+    // pitch from the tilt error (the integral half of a Mahony filter beside the existing
+    // restore), heading from the reference's heading, proportional and integral. tau is
+    // the bias time constant in seconds; 0 holds the seed and the gyro's heading as before.
+    // The change from the seed is bounded.
+    void setBiasTau(float seconds) { biasTau_ = seconds > 0 && seconds < 3600 ? seconds : 0; }
+    Vector bias() const { return bias_; }
+    Vector biasChange() const { return bias_-seedBias_; }
+
     void invalidate() {
         if (initialized_) ++generation_;
         initialized_ = false;
@@ -206,6 +218,8 @@ private:
     static constexpr uint32_t seedMaxReferenceSilenceUs = 100000;
     static constexpr float seedPeakRate = .10f;    // reject abrupt motion immediately
     static constexpr float seedMeanLimit = .045f;  // rad/s, maximum bias
+    static constexpr float restoreGain = .5f;      // 1/s, the tilt restore below
+    static constexpr float biasChangeLimit = .02f; // rad/s a tracked bias may move from its seed
     static constexpr float seedRmsLimit = .045f;   // rad/s, max gyro residual RMS
     static constexpr float seedReferenceDot = .99995f; // about 1.15 degrees
     static constexpr uint32_t referenceMaxAgeUs = 500000;
@@ -213,6 +227,34 @@ private:
     static constexpr uint32_t quietTimeUs = 500000;
     static constexpr uint32_t holdoverMaxUs = 8000000;
     static constexpr float gravityCorrectionLimit = .02618f; // 1.5 degrees per outage
+
+    void trackBias(Vector worldError, Quaternion ref, Quaternion estimate, uint32_t sinceLastUs) {
+        if (biasTau_ <= 0) return;
+        // Roll and pitch: the restore turns the estimate by gain*error; a bias leaves a
+        // standing error, and its integral moves the bias the other way.
+        const float dt = (sinceLastUs < 50000 ? sinceLastUs : 50000)*1e-6f;
+        const float ki = restoreGain/biasTau_;
+        const Vector bodyTilt = attitude_.inverse().rotate({worldError.x, worldError.y, 0});
+        Vector next = bias_-bodyTilt*(ki*dt);
+        // Heading: the reference's against this estimate's at the same instant (the
+        // time-aligned history point, so the BNO's latency cancels). A proportional pull about
+        // world down and an integral into the bias, critically damped with T = tau/2: a
+        // drifting bias leaves a heading error of its ramp rate times T squared, and the
+        // offset from the seed's own error is pulled out. The reference's heading drifts far
+        // slower than a seed frozen in a warming gyro (the truth case in icm_control).
+        const float difference = wrap(ref.euler().z-estimate.euler().z);
+        const float period = biasTau_*.5f;
+        attitude_ = (Quaternion::fromVector({0, 0, difference*(2*dt/period)})*attitude_).normalized();
+        next = next-attitude_.inverse().rotate({0, 0, difference})*(dt/(period*period));
+        const Vector change = next-seedBias_;
+        bias_ = seedBias_+Vector{clampBias(change.x), clampBias(change.y), clampBias(change.z)};
+    }
+    static float wrap(float a) {
+        while (a > 3.14159265f) a -= 6.2831853f;
+        while (a < -3.14159265f) a += 6.2831853f;
+        return a;
+    }
+    static float clampBias(float v) { return v > biasChangeLimit ? biasChangeLimit : v < -biasChangeLimit ? -biasChangeLimit : v; }
 
     void resetBiasSeed() {
         biasSum_ = {};
@@ -272,6 +314,7 @@ private:
     float gravityCorrectionUsed_ = 0;
     Quaternion attitude_, seedReference_;
     float biasSumSq_ = 0;
-    Vector biasSum_, bias_, rate_, linear_, previousDown_;
+    Vector biasSum_, bias_, seedBias_, rate_, linear_, previousDown_;
+    float biasTau_ = 0;
 };
 } // namespace inertial

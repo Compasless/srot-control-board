@@ -346,6 +346,7 @@ static const Desc SCALARS[] = {
     { "ATC_ACC_P_MAX", "ATC_ACC_P_MAX", &g_params.atc_acc_pitch, DEF_ATC_ACC_P_MAX },
     { "ATC_ACC_Y_MAX", "ATC_ACC_Y_MAX", &g_params.atc_acc_yaw,   DEF_ATC_ACC_Y_MAX },
     { "CTRL_TRACE",   "CTRL_TRACE", &g_params.ctrl_trace, 0.0f },
+    { "ICM_BIAS_TAU", "icm_bias_tau", &g_params.icm_bias_tau, 60.0f },
     { "ATC_RAT_RLL_SMAX", "atc_rll_smax", &g_params.rat_rll_smax, DEF_ICM_RATE_SMAX },
     { "ATC_RAT_PIT_SMAX", "atc_pit_smax", &g_params.rat_pit_smax, DEF_ICM_RATE_SMAX },
     { "ATC_RAT_YAW_SMAX", "atc_yaw_smax", &g_params.rat_yaw_smax, DEF_ICM_RATE_SMAX },
