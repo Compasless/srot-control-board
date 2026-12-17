@@ -973,7 +973,7 @@ off by default for that reason.
 | `TURN_HOLD_I`    | 1         | a board turn holds the yaw rate integrator until near its heading (0 = integrate through the turn) |
 | `DEPTH_VEL_MAX`  | 0.10 m/s  | depth cascade on: the fastest vertical speed depth error may ask. 0 = the single loop on `DEPTH_P/I/D` |
 | `DEPTH_POS_P`    | 1.0 /s    | cascade: desired vertical speed per metre of depth error |
-| `DEPTH_VEL_P`    | 1.2       | cascade: heave output per m/s of speed error |
+| `DEPTH_VEL_P`    | 2.0       | cascade: heave output per m/s of speed error |
 | `DEPTH_VEL_I`    | 0.8       | cascade: integral on speed error (holds the trim) |
 | `DEPTH_SEAT_M`   | 0.10 m    | cascade: below this the hull is fully under, and a descent reseats the integral at the learned trim (0 = off) |
 | `DEPTH_TRIM`     | 0.05      | cascade: hold trim until a still hold teaches it (`DTRIM_LRN`) |
