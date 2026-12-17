@@ -1,0 +1,53 @@
+name: Wokwi boot smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    name: esp32-icm-mongla boots in the simulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WOKWI_CLI_VERSION: v0.29.1
+      WOKWI_CLI_SHA256: 3c9d6da007d008a3822ab468318037285440055132c59fd659d7306e40f14258
+    steps:
+      - name: Check out the proposed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the vehicle image without flashing
+        run: |
+          set -o pipefail
+          python3 -m venv "$RUNNER_TEMP/pio-venv"
+          "$RUNNER_TEMP/pio-venv/bin/python" -m pip install --disable-pip-version-check 'platformio==6.2.0'
+          "$RUNNER_TEMP/pio-venv/bin/python" -m platformio run -e esp32-icm-mongla -j 2
+      - name: Install the pinned simulator client, checksum verified
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/wokwi-cli" \
+            "https://github.com/wokwi/wokwi-cli/releases/download/${WOKWI_CLI_VERSION}/wokwi-cli-linuxstatic-x64"
+          echo "${WOKWI_CLI_SHA256}  $RUNNER_TEMP/wokwi-cli" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/wokwi-cli"
+      - name: Boot it and wait for the banner
+        env:
+          WOKWI_CLI_TOKEN: ${{ secrets.WOKWI_CLI_TOKEN }}
+        run: |
+          # The banner text comes from config.h, so a version bump cannot break the test.
+          version=$(sed -n 's/^#define HENGLA_FW_VERSION_STR *"\(.*\)"/\1/p' include/config.h)
+          test -n "$version"
+          "$RUNNER_TEMP/wokwi-cli" --timeout 30000 \
+            --expect-text "${version} ready" --fail-text "Backtrace:" \
+            --serial-log-file "$RUNNER_TEMP/serial.log" test/wokwi
+      - name: Keep the serial log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wokwi-serial-${{ github.sha }}
+          path: ${{ runner.temp }}/serial.log
+          if-no-files-found: ignore
