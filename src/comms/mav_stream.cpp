@@ -28,9 +28,9 @@
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
 #include "comms/named_batch.h"
+#endif
 #include "drivers/espnow_link.h"     // hullPressure() -- HULL_KPA
 #include "drivers/hull_pressure_gauge.h"
-#endif
 
 // Diagnostics globals (defined in main.cpp).
 extern volatile uint32_t g_stack_hw[6];
