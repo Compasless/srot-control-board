@@ -288,6 +288,7 @@ static const Desc SCALARS[] = {
     { "ARMING_CHECK",   "ARMING_CHECK",   &g_params.arming_check,   1.0f  },
     { "ATUNE",          "ATUNE",          &g_params.atune,          0.0f  },
     { "ESPNOW_EN",      "ESPNOW_EN",      &g_params.espnow_en,      1.0f  },
+    { "KILL_ESC_WIT",   "KILL_ESC_WIT",   &g_params.kill_esc_witness, 1.0f },
     { "MOT_PWM_TYPE",   "MOT_PWM_TYPE",   &g_params.mot_pwm_type,   4.0f /*DShot150*/ },
     { "MOT_PWM_MIN",    "MOT_PWM_MIN",    &g_params.mot_pwm_min,    1100.0f },
     { "MOT_PWM_MAX",    "MOT_PWM_MAX",    &g_params.mot_pwm_max,    1900.0f },
