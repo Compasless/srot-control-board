@@ -405,6 +405,9 @@ static void computeDemands(const LoopIn& in, float dt,
 #ifdef SROT_DISTANCE_CONTROL
             movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
 #endif
+#ifdef SROT_ICM_CONTROL
+            movement::setFusedDepthRate(depth::estimatorInUse() ? depth::estimatedVelocity() : NAN);
+#endif
             movement::Demand md = movement::update(in.roll, in.pitch, in.yaw,
                                                    in.gx, in.gy, in.gz, in.depth, in.rpm, dt, running,
                                                    in.imu_ok, in.depth_ok, in.depth_stamp_ms);
