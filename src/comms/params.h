@@ -137,6 +137,9 @@ struct Params {
     // Existing boards hold 0, which now means auto, so the link comes up from the flash alone —
     // no NVS write, and no PARAM_DEFAULTS_VER bump (which would wipe CAL_*).
     float espnow_en;
+    // KILL_ESC_WITNESS: 1 = while armed, a silent power board with every ESC still answering
+    // reads as power on (control/power_witness.h); 0 = silence is unknown and inhibits.
+    float kill_esc_witness;
     // Autotune safety monitor — a tune that violates any of these auto-disarms.
     float st_angle_max;     // ST_ANGLE_MAX (deg)  tumbling guard
     float st_rate_max;      // ST_RATE_MAX (deg/s) spin-out guard

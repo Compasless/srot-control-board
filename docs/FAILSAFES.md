@@ -55,6 +55,7 @@ ARMING_CHECK >=0.5 enables this group (default 1, board 1). Runtime checks below
 Trigger | Threshold or parameter | Action | How to clear | Default | Board | Source
 ---|---|---|---|---|---|---
 Power unknown | PM2 invalid, no stamp or age >=2000 ms | Refuse | Restore fresh ESP-NOW power state | On, ESPNOW_EN 0 | On, 1 | `control/arming.cpp:116-127`
+Power board silent while armed | ESP-NOW age >=2000 ms after a fresh CLEAR, Pico telemetry fresh, every output in use PRESENT, KILL_ESC_WIT 1, DSHOT_BIDIR 1 | Continue: the ESCs witness thruster power; any ESC silent -> UNKNOWN, latched inhibit | Disarm and re-arm on a fresh link | On, 1 | On, 1 | `control/power_witness.h`
 Expected ESC absent | DSHOT_BIDIR >=0.5 and any expected presence bit missing | Refuse | Verify all fitted channels reply | On, 1 | On, 1 | `control/arming.cpp:129`
 IMU unhealthy | imuFresh false | Refuse (ICM check already runs above) | Restore valid fresh IMU | On | On | `control/arming.cpp:134`
 Leak | LEAK_EN >0.5 and PIN_LEAK HIGH | Refuse | Inspect for ingress, dry and verify inactive | Off, 0 GPIO35 | On, 1 GPIO35 | `control/arming.cpp:141`, `drivers/analog_mon.cpp:64`
