@@ -34,6 +34,10 @@ void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault);
 // Optional absolute hull pressure in tenths of hPa. Zero means unavailable.
 // Pressure frames have their own freshness and never refresh the power state.
 uint16_t hullPressure();
+// The same sensor's air temperature in 0.01 C, and whether it is fresh (the
+// pressure frame's staleness). Its own frame: a power board that predates it
+// leaves it absent, never 0.
+bool hullTemperature(int16_t& temp_cdeg);
 // Kill frames that arrived more than two send periods after the previous one, and the
 // longest silence between two, since boot.
 uint32_t gaps();

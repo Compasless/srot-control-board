@@ -22,6 +22,22 @@ int main() {
     assert(espnow_link::begin() && host_esp_rx);
     assert(espnow_link::begin()); // An already-disabled sleep preference is valid.
     assert(espnow_link::hullPressure() == 0);
+    {   // Hull air temperature: absent until heard, then fresh, then stale; a bad
+        // version or an out-of-range value is dropped; it never touches the pressure.
+        int16_t t = 1;
+        assert(!espnow_link::hullTemperature(t));
+        espnow_hull_temp_t temp{ESPNOW_HULL_TEMP_MAGIC, ESPNOW_HULL_TEMP_VERSION, 2508};
+        host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&temp), sizeof(temp));
+        assert(espnow_link::hullTemperature(t) && t == 2508);
+        assert(espnow_link::hullPressure() == 0);
+        temp.temp_cdeg = 9000;
+        host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&temp), sizeof(temp));
+        temp.temp_cdeg = 3000; ++temp.version;
+        host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&temp), sizeof(temp));
+        assert(espnow_link::hullTemperature(t) && t == 2508);
+        host_millis += ESPNOW_HULL_PRESSURE_STALE_MS;
+        assert(!espnow_link::hullTemperature(t));
+    }
     for (uint8_t code: {0,1,2,255}) {
         espnow_from_second_t packet{0x53,code,16.0f};
         host_millis+=10;
