@@ -22,6 +22,9 @@ static uint32_t s_last_ms = 0;
 static bool     s_got = false;
 static uint16_t s_hull_pressure = 0;
 static uint32_t s_hull_pressure_ms = 0;
+static int16_t  s_hull_temp_cdeg = 0;
+static uint32_t s_hull_temp_ms = 0;
+static bool     s_hull_temp_got = false;
 // The kill frame carries no sequence number, but the power board sends it every
 // 1000/ESPNOW_TX_HZ ms. A frame arriving later than two periods after the last one
 // means at least one was lost; s_gap_max_ms is the longest silence since boot.
@@ -31,6 +34,19 @@ static uint32_t s_gap_max_ms = 0;
 // arduino-esp32 2.0.17 RX callback signature.
 static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
     (void)mac;
+    if (len == (int)sizeof(espnow_hull_temp_t) && data[0] == ESPNOW_HULL_TEMP_MAGIC) {
+        espnow_hull_temp_t temp;
+        memcpy(&temp, data, sizeof(temp));
+        if (temp.version != ESPNOW_HULL_TEMP_VERSION ||
+            temp.temp_cdeg < ESPNOW_HULL_TEMP_MIN || temp.temp_cdeg > ESPNOW_HULL_TEMP_MAX) return;
+        const uint32_t received_ms = millis();
+        portENTER_CRITICAL(&s_rx_mux);
+        s_hull_temp_cdeg = temp.temp_cdeg;
+        s_hull_temp_ms = received_ms;
+        s_hull_temp_got = true;
+        portEXIT_CRITICAL(&s_rx_mux);
+        return;
+    }
     if (len == (int)sizeof(espnow_hull_pressure_t)) {
         espnow_hull_pressure_t pressure;
         memcpy(&pressure, data, sizeof(pressure));
@@ -115,6 +131,16 @@ uint16_t hullPressure() {
     return millis() - received_ms < ESPNOW_HULL_PRESSURE_STALE_MS ? pressure : 0;
 }
 
+bool hullTemperature(int16_t& temp_cdeg) {
+    portENTER_CRITICAL(&s_rx_mux);
+    const int16_t t = s_hull_temp_cdeg;
+    const uint32_t received_ms = s_hull_temp_ms;
+    const bool got = s_hull_temp_got;
+    portEXIT_CRITICAL(&s_rx_mux);
+    temp_cdeg = t;
+    return got && millis() - received_ms < ESPNOW_HULL_PRESSURE_STALE_MS;
+}
+
 }  // namespace espnow_link
 
 #else  // ESPNOW_ENABLE == 0
@@ -125,6 +151,7 @@ void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
     kill = false; aux_v = 0; fresh = false; encoder_fault = false;
 }
 uint16_t hullPressure() { return 0; }
+bool hullTemperature(int16_t& temp_cdeg) { temp_cdeg = 0; return false; }
 uint32_t gaps() { return 0; }
 uint32_t gapMaxMs() { return 0; }
 }  // namespace espnow_link

@@ -49,6 +49,15 @@
 #define ESPNOW_HULL_PRESSURE_MAX   11000   // 1100.0 hPa
 #define ESPNOW_HULL_PRESSURE_STALE_MS 2500
 
+// The same BME280's air temperature, its own 4-byte frame so the pressure frame
+// is unchanged: a receiver that predates it drops it on the magic. Sealed air
+// gains about 0.3 kPa per degree C near 101 kPa, so a companion needs both to
+// tell a seal going from the electronics warming up.
+#define ESPNOW_HULL_TEMP_MAGIC    0x54   // 'T'
+#define ESPNOW_HULL_TEMP_VERSION  1
+#define ESPNOW_HULL_TEMP_MIN     -4000   // -40.00 C, the BME280's range
+#define ESPNOW_HULL_TEMP_MAX      8500   //  85.00 C
+
 #pragma pack(push, 1)
 typedef struct {
     uint8_t magic;          // ESPNOW_MSG_MAGIC
@@ -61,6 +70,12 @@ typedef struct {
     uint8_t version;        // ESPNOW_HULL_PRESSURE_VERSION
     uint16_t pressure_dhpa; // Little endian, 0.1 hPa per count, absolute
 } espnow_hull_pressure_t;   // 4 bytes
+
+typedef struct {
+    uint8_t magic;          // ESPNOW_HULL_TEMP_MAGIC
+    uint8_t version;        // ESPNOW_HULL_TEMP_VERSION
+    int16_t temp_cdeg;      // Little endian, 0.01 C per count
+} espnow_hull_temp_t;       // 4 bytes
 #pragma pack(pop)
 
 // thruster_kill polarity: ANY nonzero means "power removed". Value 2 adds an
@@ -71,4 +86,5 @@ typedef struct {
 #ifdef __cplusplus
 static_assert(sizeof(espnow_from_second_t) == 6, "espnow packet must stay 6 bytes");
 static_assert(sizeof(espnow_hull_pressure_t) == 4, "unexpected hull pressure packet layout");
+static_assert(sizeof(espnow_hull_temp_t) == 4, "unexpected hull temperature packet layout");
 #endif

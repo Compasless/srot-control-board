@@ -1723,6 +1723,10 @@ void update(uint32_t now) {
                     sendNamed(now, "HULL_DKPA",
                               hull_pressure_gauge::deltaTenthsKpa(hull_dhpa, g_params.hull_ref_kpa) / 10.0f);
             }
+            // The air inside, from the same BME280: sealed air gains ~0.3 kPa per
+            // degree C, so HULL_DKPA is read against it before it is read as a leak.
+            int16_t hull_cdeg = 0;
+            if (espnow_link::hullTemperature(hull_cdeg)) sendNamed(now, "HULL_C", hull_cdeg / 100.0f);
         }
         // The translation demand the mixer was handed, in every mode and before
         // FRAME_REVERSE. In AUTO the board ramps its own demand, which the companion
