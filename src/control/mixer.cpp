@@ -4,6 +4,7 @@
 
 #include "control/flight_iram.h"
 #include "control/mixer.h"
+#include "control/reversal_gate.h"
 #include "control/thrust_curve.h"
 #include "comms/params.h"
 #include "control/thrust_trim.h"   // slow RPM-based thrust normalisation gain
@@ -315,18 +316,22 @@ void motorAngular(int m, float& roll, float& pitch, float& yaw) {
     roll = M[m][0]; pitch = M[m][1]; yaw = M[m][2];
 }
 
+static int8_t s_rev_side[NUM_THRUSTERS] = {};
+
 SROT_FLIGHT_IRAM void toDshot(const float norm[NUM_THRUSTERS], const int8_t dir[NUM_THRUSTERS],
              bool armed, int16_t dshot[NUM_THRUSTERS]) {
     for (int m = 0; m < NUM_THRUSTERS; ++m) {
         if (!armed || !(activeOutputMask() & (1u << m))) {
             dshot[m] = DSHOT_DISARMED;
+            s_rev_side[m] = 0;
         } else {
             // Apply the slow per-thruster thrust normalisation. This is a bounded,
             // multi-second-time-constant GAIN learned from measured RPM — it makes a
             // given command produce the same thrust as the pack drains, without putting
             // RPM anywhere near the attitude loop. Returns exactly 1.0 when disabled.
             float n = norm[m] * thrust_trim::gain(m, norm[m] * (float)dir[m]);
-            dshot[m] = oneToDshot(constrain(n, -1.0f, 1.0f), dir[m]);
+            n = reversal_gate::apply(constrain(n, -1.0f, 1.0f), s_rev_side[m], g_params.mot_rev_hyst);
+            dshot[m] = oneToDshot(n, dir[m]);
         }
     }
 }
