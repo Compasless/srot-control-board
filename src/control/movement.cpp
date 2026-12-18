@@ -289,7 +289,10 @@ void cancel(float cur_depth, bool depth_valid, MoveOutcome outcome) {
     s_yaw_lock_pending = false;
 }
 
-SROT_FLIGHT_IRAM Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
+// Not in IRAM: with it there the image left about 0.2 KB of IRAM, and ESP-IDF's heap
+// setup panicked registering that sliver at boot (2026-12-18, a boot loop). It runs only
+// for a board move in AUTO; flash through the cache is how most of the firmware runs.
+Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
               float depth, const int16_t rpm[NUM_THRUSTERS], float dt, bool& running,
               bool attitude_valid, bool depth_valid, uint32_t depth_stamp_ms) {
     (void)rpm;   // RPM no longer integrated (distance estimate removed; timer-based only)

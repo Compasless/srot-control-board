@@ -76,6 +76,7 @@ cases = {
     'second_board': [],
     'espnow': ['drivers/espnow_link.cpp'],
     'power_witness': [],
+    'reversal_gate': [],
     'calibration_reports': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'calibration_reports_mongla7': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp'],
     'inbox': ['comms/command_inbox.cpp'],
