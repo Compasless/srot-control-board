@@ -47,7 +47,8 @@ static constexpr float TURN_SETTLE_RATE_RAD_S = 0.0873f;  // 5 deg/s
 // Command-to-motion delay plus the yaw rate loop's lag, fitted from the 2026-12-15
 // trace (about 100 ms); test/host/fixtures/auto_turn.cpp holds it across plants.
 static constexpr float TURN_LEAD_S = 0.1f;
-static constexpr float DIVE_ERROR_M = 0.15f;
+// A dive has arrived within this of its goal (and slow, for SETTLE_MS). It was 0.15 m.
+static constexpr float DIVE_ERROR_M = 0.05f;
 static constexpr float DIVE_SETTLE_RATE_M_S = 0.08f;
 static bool     s_settling = false;
 static uint32_t s_settle_since = 0;
@@ -120,6 +121,21 @@ static bool depthRateSettled(float depth, bool valid, uint32_t stamp, uint32_t n
     }
     return s_depth_rate_stamp_ms && now - s_depth_rate_stamp_ms <= 2 * DEPTH_RATE_WINDOW_MS &&
            fabsf(s_depth_rate_m_s) <= DIVE_SETTLE_RATE_M_S;
+}
+
+static float s_fused_rate_m_s = NAN;
+void setFusedDepthRate(float rate_m_s) { s_fused_rate_m_s = rate_m_s; }
+
+// Slow enough to call the dive arrived. The Bar30 differentiated over 100 ms reads its
+// +-2 cm noise as +-0.2-0.4 m/s, so a hull holding still never passed and every
+// set_depth timed out at 0.20 m (2026-12-18, two 40 s dives). The fused Bar30 + ICM rate
+// (depth_estimator.h) is used whenever it runs; the windowed rate is the fallback.
+__attribute__((noinline)) static bool diveSlow(float depth, bool valid, uint32_t stamp,
+                                               uint32_t now) {
+    const bool windowed = depthRateSettled(depth, valid, stamp, now);
+    if (!isfinite(s_fused_rate_m_s)) return windowed;
+    return valid && stamp && now - stamp <= DEPTH_SETTLE_SAMPLE_AGE_MS &&
+           fabsf(s_fused_rate_m_s) <= DIVE_SETTLE_RATE_M_S;
 }
 
 void enter(float cur_depth) {
@@ -408,7 +424,7 @@ SROT_FLIGHT_IRAM Demand update(float roll, float pitch, float yaw, float gx, flo
         }
         case PH_DIVE: {
             s_remain = fabsf(depth - s_depth_goal);   // progress() divides by the latched span
-            const bool slow = depthRateSettled(depth, depth_valid, depth_stamp_ms, now);
+            const bool slow = diveSlow(depth, depth_valid, depth_stamp_ms, now);
             if (settled(slow && fabsf(s_depth_ramp - s_depth_goal) < 0.01f &&
                         s_remain < DIVE_ERROR_M, now)) {
                 s_phase = PH_DONE; s_outcome = MoveOutcome::REACHED;
