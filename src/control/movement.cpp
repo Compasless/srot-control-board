@@ -134,8 +134,10 @@ __attribute__((noinline)) static bool diveSlow(float depth, bool valid, uint32_t
                                                uint32_t now) {
     const bool windowed = depthRateSettled(depth, valid, stamp, now);
     if (!isfinite(s_fused_rate_m_s)) return windowed;
-    return valid && stamp && now - stamp <= DEPTH_SETTLE_SAMPLE_AGE_MS &&
-           fabsf(s_fused_rate_m_s) <= DIVE_SETTLE_RATE_M_S;
+    // No sample-age gate here: the estimator already refuses a stale Bar30 (it is NaN
+    // then), and a 100 ms gate reset the settle on every late sample.
+    (void)stamp; (void)now;
+    return valid && fabsf(s_fused_rate_m_s) <= DIVE_SETTLE_RATE_M_S;
 }
 
 void enter(float cur_depth) {

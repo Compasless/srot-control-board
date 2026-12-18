@@ -181,6 +181,13 @@ int main() {
     assert(noisyDive(0.2f, 1.02f) == MoveOutcome::NONE);    // still moving
     assert(noisyDive(0.01f, 1.10f) == MoveOutcome::NONE);   // 8 cm off: outside the band
     assert(noisyDive(0.01f, 1.02f) == MoveOutcome::REACHED);
+    {   // Late Bar30 samples (older than 100 ms) do not stop a fused-rate arrival.
+        movement::setFusedDepthRate(0.01f);
+        movement::enter(1); movement::start(movement::Type::DIVE,1.02f,0,0,0,10,0,1);
+        for (int i=0;i<100 && movement::outcome()==MoveOutcome::NONE;++i) tick(1.02f, true, 0, 0, (i % 3) == 0);
+        assert(movement::outcome()==MoveOutcome::REACHED);
+        movement::cancel(1.02f, true); movement::setFusedDepthRate(NAN);
+    }
     movement::enter(1); movement::start(movement::Type::DIVE,1.02f,0,0,0,2,0,1);
     tick(1.02f);
     assert(movement::outcome()==MoveOutcome::NONE);
