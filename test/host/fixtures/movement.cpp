@@ -165,6 +165,22 @@ int main() {
     movement::enter(1); movement::start(movement::Type::DIVE,4,0,0,0,.1f,0,1);
     for (int i=0;i<20;++i) assert(isfinite(tick(NAN,false).depth_target));
     assert(movement::outcome()==MoveOutcome::TIMED_OUT);
+    // A hull holding at its goal with the Bar30's +-2 cm noise: the windowed rate never
+    // settles (the 2026-12-18 timeouts); the fused rate does. Outside 5 cm it does not.
+    const auto noisyDive = [&](float rate, float at) {
+        movement::setFusedDepthRate(rate);
+        movement::enter(1); movement::start(movement::Type::DIVE,1.02f,0,0,0,10,0,1);
+        for (int i=0;i<100 && movement::outcome()==MoveOutcome::NONE;++i)
+            tick(at + ((i & 1) ? 0.02f : -0.02f));
+        const MoveOutcome o = movement::outcome();
+        movement::cancel(at, true);
+        movement::setFusedDepthRate(NAN);
+        return o;
+    };
+    assert(noisyDive(NAN, 1.02f) == MoveOutcome::NONE);     // the defect, kept as a fallback
+    assert(noisyDive(0.2f, 1.02f) == MoveOutcome::NONE);    // still moving
+    assert(noisyDive(0.01f, 1.10f) == MoveOutcome::NONE);   // 8 cm off: outside the band
+    assert(noisyDive(0.01f, 1.02f) == MoveOutcome::REACHED);
     movement::enter(1); movement::start(movement::Type::DIVE,1.02f,0,0,0,2,0,1);
     tick(1.02f);
     assert(movement::outcome()==MoveOutcome::NONE);
