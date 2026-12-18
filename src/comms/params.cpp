@@ -294,6 +294,7 @@ static const Desc SCALARS[] = {
     { "MOT_PWM_MAX",    "MOT_PWM_MAX",    &g_params.mot_pwm_max,    1900.0f },
     { "MOT_THST_EXPO",  "MOT_THST_EXPO",  &g_params.mot_thst_expo,  DEF_MOT_THST_EXPO },
     { "MOT_SPIN_MIN",   "MOT_SPIN_MIN",   &g_params.mot_spin_min,   DEF_MOT_SPIN_MIN },
+    { "MOT_REV_HYST",   "MOT_REV_HYST",   &g_params.mot_rev_hyst,   0.04f },
     { "MOT_SPIN_ARM",   "MOT_SPIN_ARM",   &g_params.mot_spin_arm,   DEF_MOT_SPIN_ARM },
     { "THR_TRIM_EN",    "THR_TRIM_EN",    &g_params.thr_trim_en,    DEF_THR_TRIM_EN },
     { "THR_TRIM_TAU",   "THR_TRIM_TAU",   &g_params.thr_trim_tau,   DEF_THR_TRIM_TAU },
