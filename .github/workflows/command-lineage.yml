@@ -28,6 +28,7 @@ jobs:
           - esp32-icm-mongla
           - esp32-icm-mongla-usb-check
           - pico
+          - pico-m1-gp13
     env:
       PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
       FIRMWARE_ENVIRONMENT: ${{ matrix.environment }}
@@ -70,7 +71,7 @@ jobs:
           set -o pipefail
           "$RUNNER_TEMP/pio-venv/bin/python" -m platformio run -e "$FIRMWARE_ENVIRONMENT" -j 2 2>&1 | tee "$RUNNER_TEMP/command-evidence/compiler.log"
           "$RUNNER_TEMP/pio-venv/bin/python" -m platformio pkg list -e "$FIRMWARE_ENVIRONMENT" > "$RUNNER_TEMP/command-evidence/resolved-packages.txt"
-          if [ "$FIRMWARE_ENVIRONMENT" = pico ]; then
+          if [[ "$FIRMWARE_ENVIRONMENT" == pico* ]]; then
             extra_image=firmware.uf2
           else
             extra_image=firmware.map
@@ -93,7 +94,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/pio-venv/bin/python" test/host/test_icm_mount_verify.py
       - name: Verify linked drivers and backend
         run: |
-          if [ "$FIRMWARE_ENVIRONMENT" = pico ]; then
+          if [[ "$FIRMWARE_ENVIRONMENT" == pico* ]]; then
             nm_tool="$PLATFORMIO_CORE_DIR/packages/toolchain-rp2040-earlephilhower/bin/arm-none-eabi-nm"
           else
             nm_tool="$PLATFORMIO_CORE_DIR/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-nm"
@@ -108,7 +109,8 @@ jobs:
           from pathlib import Path
           import sys
           symbols = Path(sys.argv[1]).read_text()
-          required = {'pico': ('__pico_build_note', 'BidirDShotX1::'),
+          required = {'pico-m1-gp13': ('__pico_build_note', 'BidirDShotX1::'),
+                      'pico': ('__pico_build_note', 'BidirDShotX1::'),
                       'esp32-icm-bench': ('thruster_link::send(', 'Task_IcmRead(void*)'),
                       'esp32-icm-control-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'icm_control_sample::publish(', 'icm_control_sample::take(', 'sd_log::queueIcmFilter(', 'sd_log::writeIcmBatch('),
                       'esp32-icm-usb-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'icm_control_sample::publish(', 'icm_control_sample::take(', 'sd_log::queueIcmFilter(', 'sd_log::drainIcmUsb('),

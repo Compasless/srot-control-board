@@ -41,8 +41,18 @@
 #include "rpm_config_validation.h"
 
 // ---- board config (edit to match your wiring / motors) ----------------------
+#ifdef SROT_M1_GP13
+// Logical indices stay in wire order. The final slot parks GP6, never an ESC.
+static constexpr uint8_t DSHOT_PIN[TL_NUM_THRUSTERS] = {13, 7, 8, 9, 10, 11, 12, 6};
+static_assert(NUM_ESC == 7 && ESC_PIN[0] == 13 && ESC_PIN[1] == 7 && ESC_PIN[2] == 8 &&
+              ESC_PIN[3] == 9 && ESC_PIN[4] == 10 && ESC_PIN[5] == 11 && ESC_PIN[6] == 12,
+              "4-way and boot restart must use the Mongla GP13 harness");
+// X4 uses contiguous lanes. GP7..9 (fourth lane unused), GP10..13.
+static constexpr uint8_t X4_MOTOR[] = {1, 2, 3, 7, 4, 5, 6, 0};
+#else
 // ESC1..8 signal → Pico GP6..GP13 (4 on PIO0, 4 on PIO1).
 static constexpr uint8_t  DSHOT_PIN[TL_NUM_THRUSTERS] = { 6, 7, 8, 9,  10, 11, 12, 13 };
+#endif
 static const uint32_t DSHOT_SPEED_KBAUD = 300;   // DShot300 — margin for sub wiring
 static const uint32_t LINK_BAUD         = 1000000;   // MUST match ESP32 PICO_LINK_BAUD (1 Mbaud)
 static const int      PIN_ESTOP         = 15;    // input from ESP32: HIGH = hard stop
@@ -328,7 +338,12 @@ static void selectDshotPad(uint8_t pin, bool active, bool bidir) {
         gpio_pull_down(pin);
     } else {
         // Reconnect a parked pad when its existing driver becomes active again.
-        pio_gpio_init(pin < DSHOT_PIN[4] ? pio0 : pio1, pin);
+        bool use_pio0 = pin < DSHOT_PIN[4];
+#ifdef SROT_M1_GP13
+        // Bidirectional M1 still owns PIO0. X4 uses the physical PIO1 group.
+        if (bidir && pin == DSHOT_PIN[0]) use_pio0 = true;
+#endif
+        pio_gpio_init(use_pio0 ? pio0 : pio1, pin);
         gpio_set_input_enabled(pin, true);
         gpio_set_pulls(pin, bidir, false);
         gpio_set_oeover(pin, GPIO_OVERRIDE_NORMAL);
@@ -339,6 +354,10 @@ static void selectDshotPad(uint8_t pin, bool active, bool bidir) {
 // PIO and immediately drive the pin, clearing any earlier OE override.
 static uint8_t s_driver_mask = 0;
 static void initDrivers(bool bidir, uint8_t mask) {
+#ifdef SROT_M1_GP13
+    // Reject other frames before any constructor can claim the spare pad.
+    if (mask != 0x7f) mask = 0;
+#endif
     for (int i = 0; i < TL_NUM_THRUSTERS; ++i) {
         s_rpm_sample_us[i] = s_rpm_interval_us[i] = 0;
         s_raw_stamp_us[i] = 0;
@@ -354,6 +373,12 @@ static void initDrivers(bool bidir, uint8_t mask) {
         else if (bidir) s_esc[i] = new BidirDShotX1(DSHOT_PIN[i], DSHOT_SPEED_KBAUD, i < 4 ? pio0 : pio1);
     }
     if (!bidir) {
+#ifdef SROT_M1_GP13
+        if (mask) {
+            s_esc4[0] = new DShotX4(7, 3, DSHOT_SPEED_KBAUD, pio0);
+            s_esc4[1] = new DShotX4(10, 4, DSHOT_SPEED_KBAUD, pio1);
+        }
+#else
         // Frame masks are contiguous from M1. X4 still consumes four packed
         // lanes, but its pin count limits which pads actually become outputs.
         for (int g = 0; g < 2; ++g) {
@@ -362,6 +387,7 @@ static void initDrivers(bool bidir, uint8_t mask) {
             while (width < 4 && (mask & (1u << (base + width)))) ++width;
             if (width) s_esc4[g] = new DShotX4(DSHOT_PIN[base], width, DSHOT_SPEED_KBAUD, g ? pio1 : pio0);
         }
+#endif
     }
     s_driver_mask = mask;
     s_bidir = bidir;
@@ -389,12 +415,15 @@ static bool claimEscPins() {
     if (!canService()) return false;
     servicing.store(true);
     // Both DShot backends own these PIO blocks. Stop every state machine
-    // before switching any pad to SIO. GP13 never becomes a service channel.
+    // before switching any pad to SIO. Only logical M1..7 enter 4-way.
     pio_set_sm_mask_enabled(pio0, 0x0f, false);
     pio_set_sm_mask_enabled(pio1, 0x0f, false);
     for (uint8_t pin : DSHOT_PIN) {
+#ifdef SROT_M1_GP13
+        if (pin == 6) continue;  // retain the output override and disabled input
+#endif
         gpio_init(pin);
-        // Only GP6..12 are service channels. Keep unused GP13 clear of E9.
+        // Keep the unused pad clear of E9.
         if (pin == DSHOT_PIN[7]) gpio_set_input_enabled(pin, false);
         gpio_set_outover(pin, GPIO_OVERRIDE_NORMAL);
         gpio_set_inover(pin, GPIO_OVERRIDE_NORMAL);
@@ -434,6 +463,9 @@ static uint32_t bootCtrl13, bootStatus13, bootPad13;
 // first DShot frame. Three frames, in case one lands inside a half-read command.
 // A running ESC, or one already waiting for a connection, ignores them.
 static void restartEscsAtBoot() {
+#ifdef SROT_M1_GP13
+    selectDshotPad(6, false, false);  // parked even during the seven boot restarts
+#endif
     for (uint8_t esc = 0; esc < NUM_ESC; ++esc) {
         bbInit(ESC_PIN[esc]);
         selectEsc(esc);
@@ -731,7 +763,11 @@ void loop() {
         for (int g = 0; g < 2; g++) {
             uint16_t raw12[4];
             for (int j = 0; j < 4; j++) {
+#ifdef SROT_M1_GP13
+                int16_t r = rv[X4_MOTOR[g * 4 + j]];
+#else
                 int16_t r = rv[g * 4 + j];
+#endif
                 if (r == -1) raw12[j] = (uint16_t)((BEACON_CMD << 1) | 1);    // beacon cmd (telem bit set)
                 else {
                     uint16_t dv = (r <= 0) ? 0 : (uint16_t)(r < 48 ? 48 : (r > 2047 ? 2047 : r));
@@ -970,6 +1006,9 @@ void loop1() {
                 if (!is_cfg) {
                     tl_cmd_t c; memcpy(&c, buf, sizeof(c));
                     if (c.crc != tl_cmd_crc(&c)) continue;   // corrupt -> drop, resync
+#ifdef SROT_M1_GP13
+                    if (c.active_mask != 0x7f) c.active_mask = 0;
+#endif
                     mutex_enter_blocking(&s_mtx);
                     memcpy(s_sh.cmd, c.cmd, sizeof(c.cmd));
                     s_sh.flags = c.flags;

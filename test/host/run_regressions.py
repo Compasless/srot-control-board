@@ -55,6 +55,7 @@ cases = {
     'rpm_direction': [],
     'velocity_receiver': [],
     'pico_usb': [],
+    'pico_gp13': [],
     'pico_health': [],
     'arm_chirp': [],
     'wire_budget': [],
@@ -409,6 +410,21 @@ for name, modules in cases.items():
             source=(root/'src/comms/params.cpp').read_text()
             start=source.index('bool persistenceAllowed(')
             (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
+        if name == 'pico_gp13':
+            source=(root/'src/pico/main.cpp').read_text()
+            def extract(begin, end):
+                a=source.index(begin)
+                return source[a:source.index(end, a)]
+            (Path(d)/'routing.inc').write_text(
+                extract('// ---- board config', 'static const uint32_t LINK_BAUD') +
+                extract('// Driver recreation resets', 'static void serviceUsb()') +
+                extract('static void restartEscsAtBoot()', 'void setup()'))
+            (Path(d)/'gp13_rx.inc').write_text(
+                extract('            const auto received = s_esc[i]', '            switch (packet)'))
+            (Path(d)/'gp13_tx.inc').write_text(
+                extract('            if (rv[i] == -1) {', '            bool present = answering;'))
+            (Path(d)/'x4_send.inc').write_text(
+                extract('        // Normal DShot:', '        for (int i = 0; i < TL_NUM_THRUSTERS; i++)'))
         if name == 'pico_usb':
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static std::atomic<bool> servicing')
@@ -546,6 +562,12 @@ for name, modules in cases.items():
                     'authority_icm', 'autotune_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
+        if name == 'pico_gp13':
+            # Exercise the actual build flags supplied to the 4-way library.
+            profile=(root/'platformio.ini').read_text(encoding='utf-8').partition('[env:pico-m1-gp13]')[2].split('[env:', 1)[0]
+            for line in profile.splitlines():
+                if line.strip().startswith('-D SROT_'):
+                    cmd.insert(1, '-D'+line.split()[1])
         if name in ('icm_output_isolated', 'arming_icm_isolated'):
             cmd.insert(1, '-DSROT_ICM_OUTPUT_ISOLATED')
         if name == 'arming_icm_mongla':
