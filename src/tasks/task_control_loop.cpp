@@ -32,6 +32,7 @@
 #endif
 #include "control/depth_control.h"
 #include "control/depth_carry.h"
+#include "control/power_witness.h"
 #include "control/feedforward.h"
 #include "control/calibration.h"
 #include "control/stunt.h"
@@ -95,6 +96,8 @@ struct LoopIn {
     bool       kill;
     bool       kill_valid;
     uint32_t   kill_stamp_ms;
+    bool       pico_fresh;   // Pico telemetry this recent: its ESC presence is current
+    uint8_t    esc_present;  // bit i = ESC i answering (Pico PRESENT, 500 ms timeout)
     bool       leak;
     float      pm1;          // SBC / electronics battery (local ADC)
     float      thr_volts;    // THRUSTER battery (2nd board via ESP-NOW); 0 = none/stale
@@ -248,6 +251,8 @@ static void readInputs(LoopIn& in) {
         StateLock lk(g_state.mtx_thrusters, pdMS_TO_TICKS(2), 3);
         if (lk.ok()) {
             in.test_override = g_state.thrusters.test_override;
+            in.esc_present = g_state.thrusters.esc_present;
+            in.pico_fresh = g_state.thrusters.link_ok;
             in.test_motor    = g_state.thrusters.test_motor;
             in.test_throttle = g_state.thrusters.test_throttle;
             in.test_expire   = g_state.thrusters.test_expire_ms;
@@ -596,7 +601,11 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                                static_cast<uint8_t>(in.mode), in.armed, filterStatus);
 #endif
 #endif
-        const int kill_state = !in.kill_valid ? 2 : (in.kill ? 1 : 0);
+        const int kill_state = power_witness::state(in.kill_valid, in.kill, in.armed,
+                                                    g_params.kill_esc_witness >= 0.5f &&
+                                                        g_params.dshot_bidir >= 0.5f,
+                                                    previous_kill_state, in.pico_fresh,
+                                                    in.esc_present, mixer::activeOutputMask());
         const bool was_kill_inhibited = kill_inhibit;
         if (!in.armed) kill_inhibit = false;
         else if (kill_state != 0) kill_inhibit = true;
