@@ -552,15 +552,15 @@
 #define DEF_ATC_ACC_Y_MAX       90.0f
 #define ATC_ACC_MIN             10.0f
 #define ATC_ACC_MAX             720.0f
-// Mongla, frame 4, as flown untethered on 2026-12-15 (srot-integration.md, Second water,
-// and the mongla_ws bringup_check water set). The earlier defaults were the commissioning
-// values of the old eight-thruster hull; on this hull roll P 0.135 is four times what held.
-// Roll/pitch from the live A/B at 0.2 m (roll 4.3 -> 2.2 deg rms, pitch 5.6 -> 3.7);
+// Mongla, frame 4, as flown untethered for the SAUVC video on 2026-12-18 (mongla_ws
+// srot-integration.md, Third water; measured-bars 129; the bringup_check water set). Roll and
+// pitch P 0.035 / 0.045 flew on 2026-12-15; once the depth loop's 1.7 Hz heave buzz was taken
+// out (DEPTH_VEL_P, DEPTH_SLEW below), 0.13 / 0.12 held +-0.9 / +-0.7 deg at 0.3 m.
 // yaw I 0.05 held heading through untethered legs (0.0-0.4 deg drift over 5-7 s).
-#define DEF_RAT_RLL_P           0.035f
-#define DEF_RAT_RLL_I           0.015f
+#define DEF_RAT_RLL_P           0.13f       // pool 2026-12-18: roll +-0.9 deg in a 0.3 m hold
+#define DEF_RAT_RLL_I           0.05f       // 0.015 left the pusher torque rolling each leg -2..-4 deg; 0.05: -0.7..-1.5
 #define DEF_RAT_RLL_D           0.0006f
-#define DEF_RAT_PIT_P           0.045f
+#define DEF_RAT_PIT_P           0.12f       // pool 2026-12-18: pitch +-0.7 deg in the same hold
 #define DEF_RAT_PIT_I           0.018f
 #define DEF_RAT_PIT_D           0.0015f
 #define DEF_RAT_YAW_P           0.180f
@@ -590,7 +590,7 @@
 // commands too small to break stiction: the water test logged repeated
 // "Thruster N STALLED: dshot=146 rpm=0". This is the floor for a NON-ZERO command only --
 // DEF_MOT_SPIN_ARM stays 0, so nothing turns on arm or at neutral stick.
-#define DEF_MOT_SPIN_MIN        0.03f       // min active output; 0.15 kicked every idle motor (flown 0.03)
+#define DEF_MOT_SPIN_MIN        0.0f        // min active output; 0.15 kicked every idle motor, 0.03 flew 12-15, 0 flew 12-18 with the reversal gate
 #define DEF_MOT_SPIN_ARM        0.0f        // armed idle (0 = props stopped at neutral)
 
 // Slow RPM-based thrust normalisation (control/thrust_trim). This is how "20 % for 5 s
@@ -735,7 +735,7 @@
 // 2026-12-15 dives. DEPTH_VEL_MAX 0 returns to the single loop (DEPTH_P/I/D).
 #define DEF_DEPTH_VEL_MAX       0.10f       // m/s
 #define DEF_DEPTH_POS_P         1.0f        // 1/s: 10 cm of error asks 0.1 m/s
-#define DEF_DEPTH_VEL_P         2.0f        // 1.2 rose 6.5 cm back after the dive (depth_dive)
+#define DEF_DEPTH_VEL_P         1.0f        // pool 2026-12-18 (owner): 2.0 buzzed the heave output at 1.7 Hz into roll/pitch; 1.0 held 1.1 cm sd
 #define DEF_DEPTH_VEL_I         0.8f
 #define DEF_DEPTH_SEAT_M        0.10f       // m: the hull is 171 mm tall, its centre is the depth
 #define DEF_DEPTH_TRIM          0.05f       // heave held at 0.2 m on 2026-12-15 (+0.044 to +0.066)
@@ -756,7 +756,7 @@
 // Pool 2026-12-15: single 20 Hz pressure samples stepped ~4 cm before each
 // roll/pitch jerk, and DEPTH_OUT followed every step (corr 0.99). Both 2, as flown.
 #define DEF_DEPTH_FLTE          2.0f
-#define DEF_DEPTH_SLEW          2.0f
+#define DEF_DEPTH_SLEW          0.3f        // pool 2026-12-18: 2.0 -> 0.5 -> 0.3 took the 1-3 Hz heave share from 59 % to 6 %
 // Pressure + ICM depth estimator crossover (rad/s), 0 = the differentiated pressure.
 // 3: replayed on the 2026-12-15 pool trace, damping noise 0.0111 -> 0.0042 and rate
 // tracking 0.056 -> 0.034 m/s with no added lag (src/control/depth_estimator.h).

@@ -47,7 +47,11 @@ void gains(bool cascade, float trim) {
     g_params.move_depth_rate = DEF_MOVE_DEPTH_RATE;
     g_params.move_depth_acc = cascade ? DEF_MOVE_DEPTH_ACC : 0.0f;
     g_params.depth_vel_max = cascade ? DEF_DEPTH_VEL_MAX : 0.0f;
-    g_params.depth_pos_p = DEF_DEPTH_POS_P; g_params.depth_vel_p = DEF_DEPTH_VEL_P;
+    g_params.depth_pos_p = DEF_DEPTH_POS_P; g_params.depth_vel_p = 2.0f;
+    // The model's own tune, not the default. The defaults are the gains flown on 2026-12-18
+    // (DEPTH_VEL_P 1.0, DEPTH_SLEW 0.3): in water every dive arrived within 1.5 cm and a 0.3 m
+    // hold read 1.1 cm sd, while this model rebounds them up to 8.6 cm. The water ranks above
+    // the model (owner's call); this case keeps proving the cascade's structure on the model.
     g_params.depth_vel_i = DEF_DEPTH_VEL_I; g_params.depth_seat_m = DEF_DEPTH_SEAT_M;
     g_params.depth_trim = trim;
 }
