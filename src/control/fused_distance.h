@@ -22,6 +22,25 @@ class Leg {
 public:
     using Status = estimated_leg::Controller::Status;
 
+    // The board's model velocity (dead_reckoning.h): body frame, its sigma, and
+    // whether a learnt model is carrying it rather than holding a guess.
+    struct ModelSample {
+        uint64_t t_us = 0;
+        float vx = 0, vy = 0, sigma = 1;
+        bool carried = false;
+    };
+    // Every tick. Kept for MODEL_HISTORY steps so a gap is aided at an instant
+    // older than any camera sample still in flight.
+    void observeModel(const ModelSample& m) {
+        if (!m.t_us || !std::isfinite(m.vx) || !std::isfinite(m.vy) || !(m.sigma > 0.0f)) return;
+        // One sample per 10 ms step; the ticks between are not needed at that age.
+        if (model_count_ && m.t_us < model_[(model_next_ + model_capacity - 1) % model_capacity].t_us + 10000)
+            return;
+        model_[model_next_] = m;
+        model_next_ = (model_next_ + 1) % model_capacity;
+        if (model_count_ < model_capacity) ++model_count_;
+    }
+
     void observePose(const Pose& pose) {
         if (pose.generation != pose_.generation) {
             next_ = count_ = 0;
@@ -62,6 +81,7 @@ public:
         last_capture_us_ = sample.capture_us;
         last_predict_us_ = now;
         camera_gap_travel_ = 0;
+        last_model_aid_us_ = 0;
         return true;
     }
 
@@ -86,13 +106,36 @@ public:
             }
         }
         const uint64_t capture_age = now - last_capture_us_;
-        if (capture_age >= vision_speed_bench::Receiver::maxAgeUs ||
+        const bool camera_fresh = capture_age <= settle_age_us;
+        // In a camera gap a learnt model carries the velocity (velocity_model.h).
+        // It is applied at an instant older than any camera sample still in flight,
+        // because the estimator refuses a sample older than its last one: aided at
+        // "now", the camera's return would be refused for good.
+        bool model_carries = false;
+        if (!camera_fresh) {
+            const uint64_t camera_lag = uint64_t(sample.receive_age_us) + 50000;
+            const uint64_t lag = camera_lag > model_aid_lag_us ? camera_lag : model_aid_lag_us;
+            ModelSample m;
+            if (modelAt(now, lag, m)) {
+                model_carries = true;
+                if (m.t_us > last_capture_us_ && m.t_us >= last_model_aid_us_ + model_aid_period_us) {
+                    float mx, my;
+                    rotateAt(m, mx, my);
+                    // Twice its variance: the model was re-anchored on the camera
+                    // samples this estimator has already taken.
+                    const float var = 2.0f * m.sigma * m.sigma;
+                    if (estimator_.correct(m.t_us, mx, my, var, var)) last_model_aid_us_ = m.t_us;
+                }
+            }
+        }
+        const uint64_t blind_limit = model_carries ? model_blind_max_us : vision_speed_bench::Receiver::maxAgeUs;
+        if (capture_age >= blind_limit ||
             estimator_.displacementSigma(!controller_.sway()) > 0.05f)
             return Status::LOST_VELOCITY;
-        const bool camera_fresh = capture_age <= settle_age_us;
         if (!camera_fresh) {
             camera_gap_travel_ += std::hypot(estimator_.vx(), estimator_.vy()) * dt;
-            if (!acceleration_valid || camera_gap_travel_ > 0.05f) return Status::LOST_VELOCITY;
+            if (!model_carries && (!acceleration_valid || camera_gap_travel_ > 0.05f))
+                return Status::LOST_VELOCITY;
         }
 
         float along = 0, cross = 0;
@@ -110,6 +153,35 @@ public:
 private:
     static constexpr uint64_t settle_age_us = 250000;
     static constexpr unsigned history_capacity = 64;
+    // Model aid: at most every 50 ms, never newer than 200 ms (or the camera's own
+    // latency plus 50 ms), and a gap no longer than 3 s even with a model.
+    static constexpr uint64_t model_aid_period_us = 50000;
+    static constexpr uint64_t model_aid_lag_us = 200000;
+    static constexpr uint64_t model_blind_max_us = 3000000;
+    static constexpr unsigned model_capacity = 48;          // 10 ms steps: 480 ms
+    ModelSample model_[model_capacity]{};
+    unsigned model_next_ = 0, model_count_ = 0;
+    uint64_t last_model_aid_us_ = 0;
+
+    // The newest model sample at least `lag` old, if it is carried and recent.
+    bool modelAt(uint64_t now, uint64_t lag, ModelSample& out) const {
+        if (now < lag) return false;
+        const uint64_t wanted = now - lag;
+        for (unsigned i = 0; i < model_count_; ++i) {
+            const ModelSample& m = model_[(model_next_ + model_capacity - 1 - i) % model_capacity];
+            if (m.t_us > wanted) continue;
+            if (wanted - m.t_us > 30000 || !m.carried) return false;
+            out = m;
+            return true;
+        }
+        return false;
+    }
+    // A body-frame model velocity in the leg frame, by the heading at its instant.
+    void rotateAt(const ModelSample& m, float& x, float& y) const {
+        float heading;
+        if (!headingAt(m.t_us, heading)) heading = pose_.yaw;
+        rotate(heading - reference_yaw_, m.vx, m.vy, x, y);
+    }
     struct Heading { uint64_t stamp; float yaw; };
     Heading history_[history_capacity]{};
     Pose pose_;

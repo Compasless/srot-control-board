@@ -16,6 +16,9 @@
 // toolchain builds the same header test/native/ proves, ahead of DIST switching
 // to it (#124).
 #include "control/estimated_leg.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "control/dead_reckoning.h"
+#endif
 #endif
 #endif
 
@@ -333,6 +336,19 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
 #ifdef SROT_DISTANCE_CONTROL
             if (s_type == Type::DIST) {
 #ifdef SROT_FUSED_DISTANCE
+                {
+                    // The board's model velocity, for the leg to lean on in a camera gap.
+                    dead_reckoning::Published vm;
+                    if (dead_reckoning::latest(vm)) {
+                        fused_distance::Leg::ModelSample sample;
+                        sample.t_us = vm.t_us;
+                        sample.vx = vm.vx;
+                        sample.vy = vm.vy;
+                        sample.sigma = vm.sigma_x > vm.sigma_y ? vm.sigma_x : vm.sigma_y;
+                        sample.carried = (vm.flags & dead_reckoning::FLAG_CARRIED) != 0;
+                        s_fused_leg.observeModel(sample);
+                    }
+                }
                 const auto status = s_fused_leg.update(s_velocity_now, s_velocity, dt,
                     constrain(g_params.move_cruise_max, 0.0f, 1.0f), d.fwd, d.lat);
                 s_remain = fabsf(s_fused_leg.remaining());

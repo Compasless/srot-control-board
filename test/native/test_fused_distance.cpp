@@ -114,4 +114,39 @@ int main() {
         assert(fwd==base_fwd && right==base_right && trial.remaining()==baseline.remaining());
     }
     puts("Fused DIST atomic admission, reset/history, heading, sway and capture-age checks PASS");
+
+    // A camera gap with a learnt model carrying the velocity. Two seconds of camera
+    // first (every 100 ms, 100 ms late), so the accelerometer bias is known, then the
+    // camera stops at 2.5 s: the leg keeps going where it used to end 400 ms after
+    // the last capture, the returning camera is taken again, and a model that is not
+    // carried changes nothing.
+    auto gap_leg = [](bool carried, uint64_t returns_at, uint64_t until, Status& last) {
+        fused_distance::Leg leg;
+        vision_speed_bench::Receiver cam;
+        float f = 0, r = 0;
+        for (uint64_t now = 200000; now <= 500000; now += 10000) leg.observePose(pose(now));
+        assert(cam.observe(true, 500000, 400000, .2f, 0, .0004f, .0004f));
+        assert(leg.start(20, .2f, false, 500000, cam));
+        last = Status::RUNNING;
+        for (uint64_t now = 502000; now <= until && last == Status::RUNNING; now += 2000) {
+            leg.observePose(pose(now));
+            fused_distance::Leg::ModelSample m;
+            m.t_us = now; m.vx = .2f; m.vy = 0; m.sigma = .01f; m.carried = carried;
+            leg.observeModel(m);
+            const bool camera_on = now < 2500000 || (returns_at && now >= returns_at);
+            if (camera_on && now % 100000 == 0)
+                assert(cam.observe(true, now, now - 100000, .2f, 0, .0004f, .0004f));
+            last = leg.update(now, cam, .002f, .2f, f, r);
+        }
+    };
+    Status s;
+    gap_leg(false, 0, 3500000, s);
+    assert(s == Status::LOST_VELOCITY);     // no model: the capture age ends it, as before
+    gap_leg(true, 0, 3500000, s);
+    assert(s == Status::RUNNING);           // a carried model holds it through a 1 s gap
+    gap_leg(true, 0, 6000000, s);
+    assert(s == Status::LOST_VELOCITY);     // but not 3 s without a camera
+    gap_leg(true, 3600000, 7000000, s);
+    assert(s == Status::RUNNING);           // the camera's return is accepted: blind never reaches 3 s
+    puts("Fused DIST model-carried gap, its 3 s limit and the camera's return PASS");
 }

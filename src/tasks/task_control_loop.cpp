@@ -16,7 +16,10 @@
 #endif
 #include "state_types.h"
 #include "control/mixer.h"
-#include "drivers/bar30.h"   // healthReason() — name WHY depth was refused
+#include "drivers/bar30.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "control/dead_reckoning.h"
+#endif   // healthReason() — name WHY depth was refused
 #include "control/arming.h"
 #include "control/attitude_control.h"
 #ifdef SROT_ICM_CONTROL
@@ -1689,6 +1692,24 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
 
         s_dem_fwd = dem_fwd;   // already 0 while disarmed (see where it is set)
         s_dem_lat = dem_lat;
+#ifdef SROT_FUSED_DISTANCE
+        // The board's velocity model, every tick: it learns from the camera while
+        // there is one and carries the velocity through a gap (dead_reckoning.h).
+        {
+            dead_reckoning::Inputs dr;
+            dr.now_us = esp_timer_get_time();
+            dr.now_ms = millis();
+            dr.demand_fwd = dem_fwd;
+            dr.demand_lat = dem_lat;
+            dr.yaw_rate = in.gz;
+            dr.rpm = in.rpm;
+            dr.rpm_stamp_ms = in.rpm_stamp_ms;
+            dr.direction = in.dir;
+            dr.direction_valid = in.direction_snapshot_valid;
+            dr.frame_reverse = g_params.frame_reverse > 0.5f;
+            dead_reckoning::step(dr, in.companion_velocity);
+        }
+#endif
 
         // Disarm dominates every demand producer, including service overrides.
         // Both backends receive an explicit stop; do not rely on the Pico alone
