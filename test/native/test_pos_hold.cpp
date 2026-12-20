@@ -49,6 +49,8 @@ struct Rig {
     Hull hull;
     uint64_t now = 500000;
     bool camera = true;
+    uint64_t period_us = 20000, age_us = 20000;   // the camera: how often, how late
+    float variance = .0004f;                      // what each observation reports
     uint32_t generation = 0;
     fused_distance::Pose pose() const { return {now, now, 0, 0, hull.yaw, 0, 0, 0, generation}; }
     void warm() {
@@ -60,9 +62,9 @@ struct Rig {
     pos_hold::Event tick(float sf = 0, float sl = 0, float sy = 0) {
         now += 2000;
         leg.observePose(pose());
-        if (camera && now % 20000 == 0) {
+        if (camera && now % period_us == 0) {
             float vx, vy; hull.body(vx, vy);
-            assert(cam.observe(true, now, now - 20000, vx, vy, .0004f, .0004f));
+            assert(cam.observe(true, now, now - age_us, vx, vy, variance, variance));
         }
         float fwd = 0, lat = 0;
         const auto ev = hold.step(leg, now, cam, .002f, .5f, sf, sl, sy, sf * .5f, sl * .5f, fwd, lat);
@@ -212,6 +214,10 @@ int main() {
         r.camera = true;
         for (int i = 0; i < 1500; ++i) regained |= r.tick().regained;
         assert(regained && r.hold.state() == State::HOLDING);
+        // The return is a new origin, and says so: a mission must not take it
+        // for the point it had, or for a camera-gap loss it did not have.
+        assert(r.hold.reacquisitions() == 1 && r.hold.anchor() == 2);
+        assert(r.hold.lastLoss() == fused_distance::Leg::Loss::CAMERA_GAP);
         // Sticks while it has no flow are the pilot's, unfiltered.
         r.camera = false;
         r.run(1.5f);
@@ -219,6 +225,55 @@ int main() {
         float fwd = 0, lat = 0;
         r.hold.step(r.leg, r.now + 2000, r.cam, .002f, .5f, .6f, 0, 0, .3f, 0, fwd, lat);
         assert(fwd == .3f && lat == 0);
+    }
+    {   // Wet timing, the owner's sensitivity sweep (2026-12-20): an observation
+        // every 120 ms at 80 ms age, hull at rest, only the reported uncertainty
+        // varied, 120 s. The displacement budget (5 cm) is spent sooner the
+        // noisier the camera says it is; each time the point is re-taken. What
+        // is checked is that the hold SAYS so: the anchor ID moves once per
+        // re-take, the reacquisitions count them, the cause is the budget, and a
+        // quiet camera keeps one anchor for the whole two minutes.
+        const float sds[] = {.005f, .010f, .020f, .030f, .050f};
+        for (float sd : sds) {
+            Rig r; r.period_us = 120000; r.age_us = 80000; r.variance = sd * sd;
+            r.now = 480000;                       // on the camera's grid
+            r.warm();
+            assert(r.hold.enter(r.leg, r.now, r.cam));
+            const uint32_t a0 = r.hold.anchor();
+            uint32_t changes = 0, last = a0;
+            float first_loss = -1;
+            for (int i = 0; i < 60000; ++i) {     // 120 s
+                r.tick();
+                if (r.hold.anchor() != last) {
+                    ++changes;
+                    last = r.hold.anchor();
+                    if (first_loss < 0) first_loss = i * .002f;
+                }
+            }
+            printf("wet timing, camera sd %.3f m/s: first re-take %s%.1f s, %u re-takes, cause %d, sigma now %.3f m\n",
+                   (double)sd, first_loss < 0 ? "none " : "", first_loss < 0 ? 0.0 : (double)first_loss,
+                   (unsigned)r.hold.reacquisitions(), (int)r.hold.lastLoss(), (double)r.leg.displacementSigma());
+            assert(r.hold.reacquisitions() == changes);
+            assert(r.hold.anchor() - a0 == changes);
+            if (changes)
+                assert(r.hold.lastLoss() == fused_distance::Leg::Loss::UNCERTAINTY);
+            if (sd <= .005f) assert(changes == 0);
+        }
+    }
+    {   // A path's endpoint: entered at 0.05 m/s without braking, the hold pulls
+        // back to where it was entered; with braking, it holds where it stopped.
+        float back[2];
+        for (int b = 0; b < 2; ++b) {
+            Rig r; r.hull.vn = .05f;
+            r.warm();
+            assert(r.hold.enter(r.leg, r.now, r.cam, b == 1));
+            const float n0 = r.hull.n, e0 = r.hull.e;
+            r.run(10.0f);
+            back[b] = std::hypot(r.hull.n - n0, r.hull.e - e0);
+        }
+        printf("path endpoint at 0.05 m/s: %.3f m off without braking, %.3f m with\n",
+               (double)back[0], (double)back[1]);
+        assert(back[0] < .01f && back[1] > back[0]);
     }
     puts("POS_HOLD: entry, current, push-and-hold, hold through yaw, re-entry carry, silent re-anchor, flow loss and return PASS");
 }

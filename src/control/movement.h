@@ -62,6 +62,16 @@ bool posHoldEnter();
 // `fwd`/`lat` go in as the pilot's demand and come back as the demand to fly.
 void posHoldStep(float stick_fwd, float stick_lat, float stick_yaw, float dt,
                  float& fwd, float& lat);
+// Which point is held, while a flow hold runs (POS_HOLD, or the HOLD move on flow):
+// false otherwise. `kind` 1 POS_HOLD, 2 HOLD move; `state` pos_hold::State;
+// `loss` fused_distance::Leg::Loss of the last leg that ended.
+struct HoldReport {
+    uint32_t anchor = 0, reacquisitions = 0;
+    uint8_t kind = 0, state = 0, loss = 0;
+    float sigma_m = 0;
+    uint64_t capture_us = 0;
+};
+bool holdReport(HoldReport& out);
 #endif
 #endif
 
