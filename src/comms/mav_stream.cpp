@@ -2,6 +2,9 @@
 //  comms/mav_stream — implementation
 // =============================================================================
 
+#ifdef SROT_FUSED_DISTANCE
+#include "control/dead_reckoning.h"
+#endif
 #include "comms/mav_stream.h"
 #include "comms/manual_axes.h"
 #include "tasks/tasks.h"
@@ -1538,6 +1541,20 @@ static void sendControlTrace() {
 }
 #endif
 
+#ifdef SROT_FUSED_DISTANCE
+// VM_V: x, y the body velocity (forward, starboard, m/s), z the larger of the two
+// axis sigmas. VM_STAT packs what carries each axis and what is known:
+// source_x + 4 * source_y + 16 * flags (dead_reckoning.h).
+static bool sendVelocityModel() {
+    dead_reckoning::Published p;
+    if (!dead_reckoning::latest(p)) return false;
+    mavlink_message_t m;
+    mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, "VM_V", p.t_us,
+                                p.vx, p.vy, p.sigma_x > p.sigma_y ? p.sigma_x : p.sigma_y);
+    return mav::tx(m);
+}
+#endif
+
 void update(uint32_t now) {
     configBanner(now);
 #ifdef SROT_ICM_CONTROL
@@ -1617,6 +1634,12 @@ void update(uint32_t now) {
         t_rpm_evidence = now;
         sendRpmEvidence();
     }
+#ifdef SROT_FUSED_DISTANCE
+    // The board's model velocity at 10 Hz, stamped with the board time it is about:
+    // the velocity the companion's filter falls back on in a camera gap.
+    static uint32_t t_vm = 0;
+    if (now - t_vm >= 100 && sendVelocityModel()) t_vm = now;
+#endif
 #ifdef SROT_ICM42605
     static NamedBatch batch;
 #endif
@@ -1743,6 +1766,13 @@ void update(uint32_t now) {
         // for exactly the verbs a mission uses most.
 #ifdef SROT_ICM_CONTROL
         diagnostic("CTRL_CAP", 2.0f);
+#endif
+#ifdef SROT_FUSED_DISTANCE
+        {
+            dead_reckoning::Published vm;
+            if (dead_reckoning::latest(vm))
+                diagnostic("VM_STAT", float(vm.source_x + 4 * vm.source_y + 16 * vm.flags));
+        }
 #endif
         diagnostic("DEM_FWD", controlDemandFwd());
         diagnostic("DEM_LAT", controlDemandLat());

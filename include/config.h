@@ -995,7 +995,11 @@
 // acknowledged SURFACE demand and neutral output. Requires paired Pico protocol 2.
 // Companion loss applies to AUTO/companion-owned sticks. Bondor manual is independent.
 // Revision 20 adds FRAME_CLASS 4 and paired Pico protocol 3 active-output masks.
-#define SROT_FW_BEHAVIOUR_REV   20
+// Revision 21 runs a velocity model on the board (control/velocity_model.h): thrust
+// from measured RPM through the frame, learnt from the downward camera, streamed as
+// VM_V / VM_STAT; a fused DIST leg carried by it through a camera gap of up to 3 s
+// where it used to end VELOCITY_LOST 400 ms after the last capture.
+#define SROT_FW_BEHAVIOUR_REV   21
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

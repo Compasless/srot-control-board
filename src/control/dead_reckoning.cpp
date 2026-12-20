@@ -1,0 +1,81 @@
+#ifdef SROT_FUSED_DISTANCE
+#include "control/dead_reckoning.h"
+#include "control/frames.h"
+#include "control/velocity_model.h"
+#include "comms/params.h"
+#include "config.h"
+#include <math.h>
+#include <freertos/FreeRTOS.h>
+
+namespace dead_reckoning {
+
+// Thrust grows with rpm|rpm|; this scales the input to order one at cruise.
+static constexpr float RPM_REF = 3000.0f;
+// ESC telemetry older than this is not a propeller speed now.
+static constexpr uint32_t RPM_FRESH_MS = 50;
+
+static velocity_model::Model s_model;
+static bool s_started = false;
+static uint64_t s_last_capture_us = 0;
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+static Published s_published;
+static bool s_have = false;
+
+static bool rpmInputs(const Inputs& in, float& u_fwd, float& u_right) {
+    u_fwd = u_right = 0.0f;
+    if (!in.rpm || !in.rpm_stamp_ms || !in.direction || !in.direction_valid) return false;
+    const frames::Frame* f = frames::get((int)lroundf(g_params.frame_class));
+    if (!f || f->n > NUM_THRUSTERS) return false;
+    float direction[ALLOC_MAX_THRUSTERS];
+    uint32_t valid = 0;
+    for (int i = 0; i < f->n; ++i) {
+        // RPM carries the sign of the frame sent to the ESC, which is the output
+        // times its direction; FRAME_REVERSE flips which way an output pushes.
+        direction[i] = float(in.direction[i]) * (in.frame_reverse ? -1.0f : 1.0f);
+        if (in.rpm_stamp_ms[i] && in.now_ms - in.rpm_stamp_ms[i] < RPM_FRESH_MS) valid |= 1u << i;
+    }
+    return velocity_model::rpmInputs(*f, direction, in.rpm, valid, RPM_REF, u_fwd, u_right);
+}
+
+void step(const Inputs& in, const vision_speed_bench::Receiver& camera) {
+    if (!s_started) { s_model.reset(in.now_us); s_started = true; }
+    float u_fwd = 0, u_right = 0;
+    const bool rpm_ok = rpmInputs(in, u_fwd, u_right);
+    s_model.tick(in.now_us, rpm_ok, u_fwd, u_right, in.demand_fwd, in.demand_lat, in.yaw_rate);
+    if (camera.capture_us && camera.capture_us != s_last_capture_us && camera.fresh(in.now_us)) {
+        s_last_capture_us = camera.capture_us;
+        s_model.camera(camera.capture_us, camera.x, camera.y, camera.variance_x, camera.variance_y);
+    }
+    using M = velocity_model::Model;
+    Published p;
+    p.t_us = in.now_us;
+    p.vx = s_model.vx(); p.vy = s_model.vy();
+    p.sigma_x = s_model.sigmaX(); p.sigma_y = s_model.sigmaY();
+    p.source_x = s_model.source(0); p.source_y = s_model.source(1);
+    p.blind_s = s_model.blindSeconds(in.now_us);
+    const auto& rx = s_model.learner(0, M::INPUT_RPM);
+    const auto& ry = s_model.learner(1, M::INPUT_RPM);
+    if (rx.known(0.0f)) p.flags |= FLAG_RPM_KNOWN_X;
+    if (ry.known(0.0f)) p.flags |= FLAG_RPM_KNOWN_Y;
+    if (s_model.learner(0, M::INPUT_DEMAND).known(0.0f)) p.flags |= FLAG_DEMAND_KNOWN_X;
+    if (s_model.learner(1, M::INPUT_DEMAND).known(0.0f)) p.flags |= FLAG_DEMAND_KNOWN_Y;
+    if (rx.reversed() || ry.reversed()) p.flags |= FLAG_REVERSED;
+    if (rpm_ok) p.flags |= FLAG_RPM_INPUT;
+    if (s_model.carries(0, rpm_ok, u_fwd, in.demand_fwd) && s_model.carries(1, rpm_ok, u_right, in.demand_lat))
+        p.flags |= FLAG_CARRIED;
+    portENTER_CRITICAL(&s_mux);
+    s_published = p;
+    s_have = true;
+    portEXIT_CRITICAL(&s_mux);
+}
+
+bool latest(Published& out) {
+    portENTER_CRITICAL(&s_mux);
+    const bool have = s_have;
+    out = s_published;
+    portEXIT_CRITICAL(&s_mux);
+    return have;
+}
+
+}  // namespace dead_reckoning
+#endif
