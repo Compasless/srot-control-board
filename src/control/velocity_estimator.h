@@ -178,6 +178,9 @@ public:
     void zeroDisplacement() {
         for (Axis* a : {&x_, &y_}) { a->p = 0.0f; a->ppp = 0.0f; a->ppv = 0.0f; a->ppb = 0.0f; }
     }
+    // Move the origin the displacement is counted from (a held point being
+    // nudged); how well it is known does not change.
+    void shiftDisplacement(float dx, float dy) { x_.p += dx; y_.p += dy; }
     float displacement(bool sway) const { return sway ? y_.p : x_.p; }
     float displacementSigma(bool sway) const {
         const float v = sway ? y_.ppp : x_.ppp;

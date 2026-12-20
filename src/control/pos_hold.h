@@ -9,13 +9,24 @@
 //  FlowHold, and goes past both where the chain allows:
 //
 //  - Entry is refused without fresh flow and a pose (ArduSub: position_ok()).
+//  - The point is held through a pilot's turn: the leg's frame is fixed to the
+//    earth, so the yaw stick turns the hull about the point. ArduSub does the
+//    same; the earlier version of this dropped the hold while the stick yawed.
+//  - A demand under the stick deadband moves the held point at a proportional
+//    speed (NUDGE_SPEED at the deadband's edge), as other autopilots treat
+//    every stick as a velocity on the point: a vision verb's last centimetres
+//    are flown by the hold's loop, current and all, not dropped.
 //  - Sticks drive the hull. On release it brakes: the anchor follows the hull
 //    until it is slower than SETTLE_SPEED (or BRAKE_MAX_S), then holds that
 //    point, so it does not spring back to where the sticks were let go
 //    (ArduSub's stopping point).
 //  - The integrals, which carry the effort that cancels a current, are kept as
-//    an earth-frame pair across stick nudges, heading changes and flow gaps.
-//    ArduSub re-initialises its controller, so the hull drifts until they rebuild.
+//    an earth-frame pair across stick nudges, heading changes, flow gaps and
+//    re-entries (a move handing back, a pause), for CARRY_S. A measured move
+//    hands over its own. ArduSub re-initialises its controller, so the hull
+//    drifts until they rebuild.
+//  - A leg that ends with flow still fresh (an attitude reset, the distance
+//    budget spent on a long hold) is re-taken in the same tick, silently.
 //  - In a camera gap the board's learnt model carries the hold (up to 3 s, the
 //    leg's own limit). Past that, the sticks are given back as in DEPTH_HOLD,
 //    as FlowHold does below its quality floor, and the hold is taken again by
@@ -37,16 +48,25 @@ struct Event {
 class Hold {
 public:
     static constexpr float STICK_DEADBAND = 0.05f;
-    static constexpr float SETTLE_SPEED = 0.05f;   // m/s: below this a brake becomes a hold
+    static constexpr float SETTLE_SPEED = 0.02f;   // m/s: below this a brake becomes a hold (0.05 sprang back 1.4 cm)
     static constexpr float BRAKE_MAX_S = 2.0f;
     static constexpr float SPEED_CAP = 0.2f;       // m/s: how fast it may return to its point
+    static constexpr uint64_t CARRY_US = 60000000; // the current's effort is kept this long
+    static constexpr float NUDGE_FLOOR = 0.01f;    // below this a demand is noise
+    static constexpr float NUDGE_SPEED = 0.05f;    // m/s the point moves at the deadband's edge
 
     bool enter(fused_distance::Leg& leg, uint64_t now, const vision_speed_bench::Receiver& flow) {
-        north_ = east_ = 0;
-        brake_s_ = 0;
-        if (!leg.startHold(SPEED_CAP, now, flow)) return false;
-        state_ = State::BRAKING;
+        if (!restart(leg, now, flow)) {
+            state_ = State::NO_FLOW;
+            return false;
+        }
         return true;
+    }
+
+    // A measured move's integrals, as the effort a hold after it starts with.
+    void remember(const fused_distance::Leg& leg, uint64_t now) {
+        leg.integralsEarth(north_, east_);
+        carried_us_ = now;
     }
 
     State state() const { return state_; }
@@ -60,17 +80,14 @@ public:
         Event ev;
         fwd = pilot_fwd;
         lat = pilot_lat;
+        (void)stick_yaw;   // a turn keeps the point: the leg's frame is the earth's
         const bool sticks = std::fabs(stick_fwd) > STICK_DEADBAND ||
-                            std::fabs(stick_lat) > STICK_DEADBAND ||
-                            std::fabs(stick_yaw) > STICK_DEADBAND;
+                            std::fabs(stick_lat) > STICK_DEADBAND;
         if (state_ == State::NO_FLOW) {
             if (sticks || !restart(leg, now, flow)) return ev;
             ev.regained = true;
         } else if (sticks) {
-            if (state_ != State::PILOT) {
-                leg.integralsEarth(north_, east_);
-                state_ = State::PILOT;
-            }
+            state_ = State::PILOT;
             return ev;
         } else if (state_ == State::PILOT) {
             if (!restart(leg, now, flow)) {
@@ -83,15 +100,22 @@ public:
         if (state_ == State::BRAKING) {
             leg.reanchor();
             brake_s_ += dt;
+        } else {
+            const float k = NUDGE_SPEED / STICK_DEADBAND * dt;
+            const float nf = std::fabs(stick_fwd) > NUDGE_FLOOR ? stick_fwd : 0.0f;
+            const float nl = std::fabs(stick_lat) > NUDGE_FLOOR ? stick_lat : 0.0f;
+            if (nf != 0.0f || nl != 0.0f) leg.nudge(nf * k, nl * k);
         }
         float f = 0, r = 0;
-        if (leg.update(now, flow, dt, cap, f, r) != fused_distance::Leg::Status::RUNNING) {
-            leg.integralsEarth(north_, east_);
+        if (leg.update(now, flow, dt, cap, f, r) != fused_distance::Leg::Status::RUNNING &&
+            !(restart(leg, now, flow) &&
+              leg.update(now, flow, dt, cap, f, r) == fused_distance::Leg::Status::RUNNING)) {
             state_ = State::NO_FLOW;
             ev.lost = true;
             ev.regained = false;
             return ev;
         }
+        remember(leg, now);
         fwd = f;
         lat = r;
         if (state_ == State::BRAKING && (leg.speed() < SETTLE_SPEED || brake_s_ >= BRAKE_MAX_S))
@@ -102,10 +126,12 @@ public:
 private:
     State state_ = State::NO_FLOW;
     float north_ = 0, east_ = 0, brake_s_ = 0;
+    uint64_t carried_us_ = 0;
 
     bool restart(fused_distance::Leg& leg, uint64_t now, const vision_speed_bench::Receiver& flow) {
         if (!leg.startHold(SPEED_CAP, now, flow)) return false;
-        leg.setIntegralsEarth(north_, east_);
+        if (carried_us_ && now >= carried_us_ && now - carried_us_ <= CARRY_US)
+            leg.setIntegralsEarth(north_, east_);
         state_ = State::BRAKING;
         brake_s_ = 0;
         return true;

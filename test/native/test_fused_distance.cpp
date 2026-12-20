@@ -29,6 +29,33 @@ int main() {
     assert(leg.update(504000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
     assert(fwd == 0 && right == 0);
 
+    {   // A sway leg's along integral is the leg frame's y: east at heading 0.
+        fused_distance::Leg sway;
+        warmup(sway);
+        assert(sway.start(.5f, .2f, true, 500000, flow));
+        sway.setIntegralsEarth(0.f, .3f);
+        float north = 9, east = 9;
+        sway.integralsEarth(north, east);
+        assert(std::fabs(north) < 1e-6f && std::fabs(east - .3f) < 1e-6f);
+        // and a hold at heading 0 receives it on the same earth axis
+        fused_distance::Leg hold;
+        warmup(hold);
+        assert(hold.startHold(.2f, 500000, flow));
+        hold.setIntegralsEarth(north, east);
+        float hn = 9, he = 9;
+        hold.integralsEarth(hn, he);
+        assert(std::fabs(hn) < 1e-6f && std::fabs(he - .3f) < 1e-6f);
+        // A sway leg pushed right (+y) must read its along integral as east.
+        fused_distance::Leg push;
+        warmup(push);
+        assert(push.start(.5f, .2f, true, 500000, flow));
+        float pf = 0, pr = 0;
+        push.observePose(pose(502000));
+        assert(push.update(502000, flow, .002f, 1.f, pf, pr) == Status::RUNNING);   // unsaturated, so the integral moves
+        push.integralsEarth(north, east);
+        assert(east > 0 && std::fabs(north) < 1e-6f);
+    }
+
     fused_distance::Leg gap;
     warmup(gap);
     assert(gap.start(.5f, .2f, true, 500000, flow));
