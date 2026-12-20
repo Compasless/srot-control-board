@@ -215,6 +215,7 @@ struct ManoeuvreCommand {
 struct ControlState {
     bool        armed = false;
     bool        kill_inhibit = false;
+    int8_t      kill_state = -1;          // power_witness::reported(); -1 before the first tick
     bool        failsafe_surface = false; // control-loop latch, released after disarm
     FlightMode  mode = FlightMode::MANUAL;
 

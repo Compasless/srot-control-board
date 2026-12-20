@@ -24,6 +24,12 @@ int main() {
     assert(state(false, false, true, true, CLEAR, true, all7, 0) == UNKNOWN);
     assert(state(false, false, false, true, CLEAR, true, all7, all7) == UNKNOWN);
     assert(state(false, false, true, false, CLEAR, true, all7, all7) == UNKNOWN);
+    // Reported to the companion: a clear the ESCs vouch for is told apart from the power
+    // board's own; cut and unknown are reported as they are.
+    assert(reported(CLEAR, true) == CLEAR);
+    assert(reported(CLEAR, false) == WITNESSED);
+    assert(reported(CUT, true) == CUT);
+    assert(reported(UNKNOWN, false) == UNKNOWN);
     puts("power_witness: ok");
     return 0;
 }

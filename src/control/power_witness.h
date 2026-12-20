@@ -8,6 +8,10 @@ namespace power_witness {
 
 // Kill states as the control loop counts them.
 constexpr int CLEAR = 0, CUT = 1, UNKNOWN = 2;
+// As reported to the companion (KILL_ST): a CLEAR the ESCs vouch for, the power board out
+// of reach, is told apart from one the power board itself sent, so an operator underwater
+// sees why the outputs are live rather than a kill state nobody reports.
+constexpr int WITNESSED = 3;
 
 // The power board reports the Hall switch over ESP-NOW, and 2.4 GHz does not cross water:
 // at 0.15 m on 2026-12-18 its frames stopped, the state went UNKNOWN after 2 s and the
@@ -23,6 +27,10 @@ __attribute__((noinline)) inline int state(bool link_fresh, bool link_kill, bool
     if (link_fresh) return link_kill ? CUT : CLEAR;
     if (!enabled || !armed || previous != CLEAR || !pico_fresh || in_use == 0) return UNKNOWN;
     return (esc_present & in_use) == in_use ? CLEAR : UNKNOWN;
+}
+
+inline int reported(int state, bool link_fresh) {
+    return state == CLEAR && !link_fresh ? WITNESSED : state;
 }
 
 }  // namespace power_witness

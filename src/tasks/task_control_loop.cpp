@@ -488,6 +488,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
     bool kill_inhibit_published = false;
     bool kill_mode_reset = false;
     int previous_kill_state = -1;
+    int kill_reported_published = -1;
     float at_depth0 = 0;             // depth captured at autotune start (runaway guard)
     const float dt = CONTROL_LOOP_DT;
     uint32_t stk_cnt = 0;
@@ -609,6 +610,14 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                                                         g_params.dshot_bidir >= 0.5f,
                                                     previous_kill_state, in.pico_fresh,
                                                     in.esc_present, mixer::activeOutputMask());
+        const int kill_reported = power_witness::reported(kill_state, in.kill_valid);
+        if (kill_reported != kill_reported_published) {
+            StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 5);
+            if (lk.ok()) {
+                g_state.control.kill_state = static_cast<int8_t>(kill_reported);
+                kill_reported_published = kill_reported;
+            }
+        }
         const bool was_kill_inhibited = kill_inhibit;
         if (!in.armed) kill_inhibit = false;
         else if (kill_state != 0) kill_inhibit = true;

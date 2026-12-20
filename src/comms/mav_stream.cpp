@@ -57,7 +57,8 @@ struct Snap {
     float   depth = 0, pressure = 0, wtemp = 0, throttle_pct = 0;
     float   pm1 = 0, pm2 = 0, curr = 0;
     bool    pm1_present = false, pm2_present = false;
-    bool    leak = false, kill = false;
+    bool    leak = false, kill = false, kill_inhibit = false;
+    int8_t  kill_state = -1;
     float   kill_fault = NAN;  // 1 explicit encoder fault, 0 absent, NaN link unknown
     uint8_t mag_acc = 0;        // BNO085 magnetic accuracy 0..3 (published as MAGACC)
     bool    imu_ok = false, depth_ok = false;   // real sensor health for SYS_STATUS
@@ -193,6 +194,8 @@ static void snapshot(Snap& s) {
             const ControlState& c = g_state.control;
             s.armed = c.armed;
             s.mode = (uint8_t)c.mode;
+            s.kill_state = c.kill_state;
+            s.kill_inhibit = c.kill_inhibit;
             s.throttle_pct = fabsf(c.out_throttle) * 100.0f;
             s.stunt_prog = c.stunt_progress;
             s.atune = c.autotune_active;
@@ -1710,6 +1713,12 @@ void update(uint32_t now) {
         // absence is the signal, as for SCALED_PRESSURE2.
         if (s.pm2_present) sendNamed(now, "KILL", s.kill ? 1.0f : 0.0f);
         sendNamed(now, "KILL_FAULT", s.kill_fault);
+        // The kill state the control loop acts on, whatever the link: 0 clear by the power
+        // board, 1 cut, 2 unknown, 3 clear witnessed by the ESCs (KILL_ESC_WIT, the power
+        // board out of reach underwater). KILL above goes silent with ESP-NOW; this does not.
+        // KILL_INH is the output inhibit those states latch until disarm.
+        if (s.control_valid && s.kill_state >= 0) sendNamed(now, "KILL_ST", (float)s.kill_state);
+        if (s.control_valid) sendNamed(now, "KILL_INH", s.kill_inhibit ? 1.0f : 0.0f);
         // The hull's own air pressure, from the power board's BME280 over ESP-NOW
         // (srot_power_subsystem), which only the OLED showed: absolute kPa, and kPa
         // above the stored ambient (HULL_REF_KPA) once one is set, so a companion can
