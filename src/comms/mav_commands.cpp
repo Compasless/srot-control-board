@@ -319,6 +319,10 @@ static bool isSupportedMode(uint8_t m) {
         case (uint8_t)FlightMode::MOTOR_TUNE:
         case (uint8_t)FlightMode::AUTO:
             return true;
+#ifdef SROT_FUSED_DISTANCE
+        case (uint8_t)FlightMode::POS_HOLD:   // flow is checked at entry on the control core
+            return true;
+#endif
         default:
             return false;
     }

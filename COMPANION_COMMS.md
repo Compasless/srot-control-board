@@ -256,6 +256,7 @@ m.mav.command_long_send(1,1, mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,0, 1,0
 | 1           | ACRO         | rate mode                                         |
 | 2           | DEPTH_HOLD   | attitude + depth hold                             |
 | 9           | SURFACE      | ascend / failsafe target                          |
+| 16          | POS_HOLD     | depth hold + position held on the downward camera |
 | 19          | MANUAL       | passthrough                                       |
 | 20          | MOTOR_DETECT | thruster mapping/direction detect                 |
 | 21          | AUTOTUNE     | control-loop PID relay tune                        |

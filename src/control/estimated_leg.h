@@ -117,6 +117,19 @@ public:
         return Status::RUNNING;
     }
 
+    // Move the goal to where the hull is now, on both axes, keeping the integrals:
+    // they hold the effort that cancels a current, and a reset would let the hull
+    // drift until they rebuilt. A station-keep re-anchors while it brakes.
+    void reanchor(velocity_estimator::Estimator& est) {
+        est.zeroDisplacement();
+        goal_ = 0; position_ = 0; cross_ = 0; settled_s_ = 0;
+    }
+    // The integrals along and across, for carrying across a restarted leg.
+    void integrals(float& along, float& across) const { along = integral_; across = cross_integral_; }
+    void setIntegrals(float along, float across) {
+        if (std::isfinite(along) && std::isfinite(across)) { integral_ = along; cross_integral_ = across; }
+    }
+
     float remaining() const { return goal_ - position_; }
     float travelled() const { return position_; }
     float crossTrack() const { return cross_; }

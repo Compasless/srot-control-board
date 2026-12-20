@@ -149,4 +149,36 @@ int main() {
     gap_leg(true, 3600000, 7000000, s);
     assert(s == Status::RUNNING);           // the camera's return is accepted: blind never reaches 3 s
     puts("Fused DIST model-carried gap, its 3 s limit and the camera's return PASS");
+
+    // Station-keeping. A hold in a current that pushes it right at 0.1 m/s^2: it
+    // never ends on settling, pushes back left, and stays within 5 cm of its start
+    // on both axes for 10 s. A plain 0 m leg in the same water ends REACHED.
+    auto hold_in_current = [](bool hold, Status& last, float& worst, float& push) {
+        fused_distance::Leg leg;
+        vision_speed_bench::Receiver cam;
+        float f = 0, r = 0, vx = 0, vy = 0, x = 0, y = 0;
+        for (uint64_t now = 200000; now <= 500000; now += 10000) leg.observePose(pose(now));
+        assert(cam.observe(true, 500000, 480000, 0, 0, .0004f, .0004f));
+        assert(hold ? leg.startHold(.2f, 500000, cam) : leg.start(0, .2f, false, 500000, cam));
+        assert(leg.holding() == hold);
+        last = Status::RUNNING; worst = 0; push = 0;
+        for (uint64_t now = 502000; now <= 10500000 && last == Status::RUNNING; now += 2000) {
+            const float dt = .002f;
+            vx += (f * 1.0f - .5f * vx) * dt;               // a full demand gives 1 m/s^2
+            vy += (r * 1.0f + .1f - .5f * vy) * dt;
+            x += vx * dt; y += vy * dt;
+            leg.observePose(pose(now));
+            if (now % 20000 == 0) assert(cam.observe(true, now, now - 20000, vx, vy, .0004f, .0004f));
+            last = leg.update(now, cam, dt, .2f, f, r);
+            if (now > 3000000) { worst = std::fmax(worst, std::hypot(x, y)); push += r * dt; }
+        }
+    };
+    float worst = 0, push = 0;
+    hold_in_current(true, s, worst, push);
+    assert(s == Status::RUNNING);           // a hold runs for as long as the verb does
+    assert(worst < .05f);                   // and keeps its point against the current
+    assert(push < 0);                       // by pushing back against it
+    hold_in_current(false, s, worst, push);
+    assert(s == Status::REACHED);           // a 0 m leg is not a hold: it ends when settled
+    puts("Fused HOLD keeps its point in a current and never ends on settling PASS");
 }

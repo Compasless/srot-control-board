@@ -1004,7 +1004,11 @@
 // the axis's measured disturbance level and a drag doubt capped at its speed. On
 // forward legs and turns the sway axis is never pushed, so rev 21 carried no gap.
 // VM_STAT now packs source_x + 8 * source_y + 64 * flags (rev 21: 4 and 16).
-#define SROT_FW_BEHAVIOUR_REV   22
+// Revision 23 adds POS_HOLD (custom_mode 16, ArduSub's POSHOLD number): DEPTH_HOLD
+// plus the point over the floor, held on the downward camera (control/pos_hold.h),
+// refused without fresh flow. The HOLD move holds its point on flow too, where it
+// used to hold depth and heading only and drift.
+#define SROT_FW_BEHAVIOUR_REV   23
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

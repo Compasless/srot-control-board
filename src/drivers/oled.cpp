@@ -30,6 +30,7 @@ static const char* modeName(uint8_t m) {
         case FlightMode::STABILIZE:    return "STAB";
         case FlightMode::ACRO:         return "ACRO";
         case FlightMode::DEPTH_HOLD:   return "DEPTH";
+        case FlightMode::POS_HOLD:     return "POSH";
         case FlightMode::SURFACE:      return "SURF";
         case FlightMode::MANUAL:       return "MANUAL";
         case FlightMode::MOTOR_DETECT: return "MOTDET";

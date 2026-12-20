@@ -15,7 +15,11 @@ namespace depth_carry {
 inline bool keepsController(FlightMode prev, FlightMode next, bool armed, bool depth_ok,
                             bool completed_move_handoff) {
     if (!armed || !depth_ok) return false;
-    if (prev == FlightMode::DEPTH_HOLD && next == FlightMode::AUTO) return true;
+    // POS_HOLD is DEPTH_HOLD with the point held too: the same depth controller.
+    const bool held = prev == FlightMode::DEPTH_HOLD || prev == FlightMode::POS_HOLD;
+    if (held && (next == FlightMode::AUTO || next == FlightMode::DEPTH_HOLD ||
+                 next == FlightMode::POS_HOLD)) return true;
+    if (prev == FlightMode::AUTO && next == FlightMode::POS_HOLD) return true;
     if (prev == FlightMode::AUTO && next == FlightMode::DEPTH_HOLD) return completed_move_handoff;
     return false;
 }

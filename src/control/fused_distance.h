@@ -57,6 +57,34 @@ public:
         last_heading_us_ = pose.attitude_us;
     }
 
+    // Station-keeping: a leg with no distance that never ends on settling, so the
+    // hull is held on the point it started on, along and across, for as long as
+    // the caller runs it (the HOLD verb's duration).
+    bool startHold(float speed, uint64_t now, const vision_speed_bench::Receiver& sample) {
+        if (!start(0.0f, speed, false, now, sample)) return false;
+        hold_ = true;
+        return true;
+    }
+    bool holding() const { return hold_; }
+    // Hold the point the hull is at now (braking: the anchor follows until it stops).
+    void reanchor() { controller_.reanchor(estimator_); }
+    float speed() const { return std::hypot(estimator_.vx(), estimator_.vy()); }
+    float heading() const { return reference_yaw_; }
+    // The current-cancelling integrals, as an earth-frame pair, so a new hold at
+    // another heading starts with them instead of from zero.
+    void integralsEarth(float& north, float& east) const {
+        float a, c;
+        controller_.integrals(a, c);
+        rotate(reference_yaw_, a, c, north, east);
+    }
+    void setIntegralsEarth(float north, float east) {
+        float a, c;
+        rotate(-reference_yaw_, north, east, a, c);
+        controller_.setIntegrals(a, c);
+    }
+    float crossTrack() const { return controller_.crossTrack(); }
+    float travelled() const { return controller_.travelled(); }
+
     bool start(float metres, float speed, bool sway, uint64_t now,
                const vision_speed_bench::Receiver& sample) {
         if (!poseValid(now) || !sample.fresh(now) || now - sample.capture_us > settle_age_us)
@@ -76,6 +104,7 @@ public:
         if (!controller.start(metres, speed, sway, candidate)) return false;
         estimator_ = candidate;
         controller_ = controller;
+        hold_ = false;
         reference_yaw_ = pose_.yaw;
         leg_generation_ = pose_.generation;
         last_capture_us_ = sample.capture_us;
@@ -139,7 +168,7 @@ public:
         }
 
         float along = 0, cross = 0;
-        const auto status = controller_.update(estimator_, dt, cap, along, cross, camera_fresh);
+        const auto status = controller_.update(estimator_, dt, cap, along, cross, camera_fresh && !hold_);
         if (status == Status::RUNNING) {
             const float leg_x = controller_.sway() ? cross : along;
             const float leg_y = controller_.sway() ? along : cross;
@@ -189,6 +218,7 @@ private:
     uint64_t last_heading_us_ = 0, last_capture_us_ = 0, last_predict_us_ = 0;
     uint32_t leg_generation_ = 0;
     float reference_yaw_ = 0, camera_gap_travel_ = 0;
+    bool hold_ = false;
     velocity_estimator::Estimator estimator_;
     estimated_leg::Controller controller_;
 

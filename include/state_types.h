@@ -42,6 +42,7 @@ enum class FlightMode : uint8_t {
     ACRO          = 1,   // ArduSub ACRO — rate-only (inner loop) control
     DEPTH_HOLD    = 2,   // ArduSub ALT_HOLD — STABILIZE + barometric depth hold
     SURFACE       = 9,   // ArduSub SURFACE — ascend to surface (simple)
+    POS_HOLD      = 16,  // ArduSub POSHOLD — DEPTH_HOLD + the point over the floor, on the camera
     MANUAL        = 19,  // ArduSub MANUAL — direct pilot passthrough
     MOTOR_DETECT  = 20,  // ArduSub MOTORDETECT — thruster direction/test
     AUTOTUNE      = 21,  // SROT — safety-monitored relay tune of all flight-loop PIDs
