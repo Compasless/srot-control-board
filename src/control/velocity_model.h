@@ -139,17 +139,9 @@ public:
     float processNoise2() const { return q2_; }
     float coefficient(int i) const { return theta_[i]; }
     int excited() const { return excited_; }
-    void setCoefficients(const float t[N], int excited, float q2) {
-        for (int i = 0; i < N; ++i) {
-            theta_[i] = t[i];
-            for (int j = 0; j < N; ++j) P_[i][j] = (i == j) ? P_RESTORED * (t[i] * t[i] + 1e-4f) : 0.0f;
-        }
-        excited_ = excited; q2_ = q2_avg_ = q2;
-    }
 
 private:
     static constexpr float P0 = 100.0f;
-    static constexpr float P_RESTORED = 0.04f;    // a stored value is believed to 20 %
     static constexpr float LAMBDA = 0.998f;
     static constexpr float EXCITE_U = 0.05f;
     static constexpr float EXCITE_V = 0.05f;      // m/s
@@ -185,9 +177,13 @@ private:
 class Model {
 public:
     enum Input : uint8_t { INPUT_RPM = 0, INPUT_DEMAND = 1, INPUTS = 2 };
-    // What carries an axis now, best first. NONE: nothing does; the velocity is
-    // held and its variance grows fast.
-    enum Source : uint8_t { SOURCE_NONE = 0, SOURCE_CAMERA = 1, SOURCE_RPM = 2, SOURCE_DEMAND = 3 };
+    // What carries an axis now, best first. COAST: nothing pushes the axis and no
+    // thrust model is learnt, so the velocity is held, because drag can only slow
+    // the hull. NONE: the axis is pushed by an input nothing has learnt; the
+    // velocity is held and its variance grows fast.
+    enum Source : uint8_t {
+        SOURCE_NONE = 0, SOURCE_CAMERA = 1, SOURCE_RPM = 2, SOURCE_DEMAND = 3, SOURCE_COAST = 4,
+    };
     static constexpr int HISTORY_LEN = 64;
     static constexpr uint32_t HISTORY_STEP_US = 10000;
     static constexpr float MIN_INTERVAL_S = 0.2f;   // camera pairs closer than this teach noise
@@ -248,14 +244,31 @@ public:
                 a.v += (l.accel(u, v0[k]) + turn[k]) * dt;
                 a.var = stepVar(a.var, l.damping(v0[k]), a.q2, dt);
                 a.carried = true;
+            } else if (unforced(k, rpm_ok, u_rpm[k], u_dem[k])) {
+                // Nothing pushes this axis. Drag only slows a hull, so the held
+                // velocity is wrong by at most what drag takes off it: sigma grows
+                // by D_MAX |v| per second, for 1/D_MAX seconds, at most |v| in all.
+                // The disturbance (current, turn coupling, cross-flow) is q2_coast,
+                // measured by this axis's own innovations while the camera saw it.
+                a.v += turn[k] * dt;
+                if (!a.coasting) a.coast_t = 0.0f;
+                float s = std::sqrt(a.var);
+                if (a.coast_t * D_MAX < 1.0f) s += D_MAX * std::fabs(a.v) * dt;
+                a.var = s * s + a.q2_coast * dt;
+                a.coast_t += dt;
+                a.coasting = true;
+                a.carried = false;
             } else {
                 a.v += turn[k] * dt;
                 a.var += UNKNOWN_Q2 * dt;
                 a.carried = false;
+                a.coasting = false;
             }
+            if (in != INPUTS) a.coasting = false;
             if (a.var > UNANCHORED_VAR) a.var = UNANCHORED_VAR;
             if (blind_now)
-                a.source = in == INPUT_RPM ? SOURCE_RPM : in == INPUT_DEMAND ? SOURCE_DEMAND : SOURCE_NONE;
+                a.source = in == INPUT_RPM ? SOURCE_RPM : in == INPUT_DEMAND ? SOURCE_DEMAND
+                         : a.coasting ? SOURCE_COAST : SOURCE_NONE;
         }
         guard();
         if (now_us - history_[newest()].t_us >= HISTORY_STEP_US) push(now_us);
@@ -297,9 +310,11 @@ public:
     float blindSeconds(uint64_t now_us) const {
         return last_camera_us_ ? (now_us - last_camera_us_) * 1e-6f : 1e9f;
     }
-    // Whether the model can carry this axis now, from either input.
+    // Whether the model can carry this axis now: a learnt input, or nothing
+    // pushing an axis the camera has measured.
     bool carries(int axis, bool rpm_ok, float u_rpm, float u_demand) const {
-        return (rpm_ok && learn_[axis][INPUT_RPM].known(u_rpm)) || learn_[axis][INPUT_DEMAND].known(u_demand);
+        return (rpm_ok && learn_[axis][INPUT_RPM].known(u_rpm)) || learn_[axis][INPUT_DEMAND].known(u_demand) ||
+               unforced(axis, rpm_ok, u_rpm, u_demand);
     }
     const Learner& learner(int axis, Input in) const { return learn_[axis][in]; }
     Learner& learner(int axis, Input in) { return learn_[axis][in]; }
@@ -313,13 +328,18 @@ private:
     static constexpr float Q2_PROP_START = 0.01f;
     static constexpr float Q2_PROP_MIN = 1e-5f, Q2_PROP_MAX = 0.25f;
     static constexpr float Q2_PROP_RATE = 0.02f;
+    static constexpr float U_IDLE = 0.05f;      // an input below this pushes nothing
+    static constexpr float D_MAX = 1.0f;        // 1/s: the fastest drag slows a coasting hull
 
     // q2: the model's propagation noise on this axis, (m/s)^2 per s, adapted so its
     // own innovations at each camera sample are as large as it says they are.
     struct AxisState {
         float v = 0.0f, var = UNANCHORED_VAR, q2 = Q2_PROP_START;
+        float q2_coast = Q2_PROP_START;   // the same, while the axis coasts
+        float coast_t = 0.0f;             // s since the drag doubt began
         Source source = SOURCE_NONE;
         bool carried = false;   // a known model carried the axis since the last sample
+        bool coasting = false;  // nothing pushed it since the last sample
     };
     struct Integrals { float up[2] = {0, 0}, un[2] = {0, 0}; };
     struct Snapshot {
@@ -367,6 +387,10 @@ private:
         return learn_[k][INPUT_RPM].excited() >= learn_[k][INPUT_DEMAND].excited()
              ? learn_[k][INPUT_RPM] : learn_[k][INPUT_DEMAND];
     }
+    bool unforced(int k, bool rpm_ok, float u_rpm, float u_demand) const {
+        return anchored_once_[k] && std::fabs(u_demand) < U_IDLE && (!rpm_ok || std::fabs(u_rpm) < U_IDLE);
+    }
+
     float decay(int k, float v, float age) const {
         const Learner& l = carrier(k);
         return l.known(0.0f) ? std::exp(-l.damping(v) * age) : 1.0f;
@@ -382,17 +406,19 @@ private:
             const float innov = v[k] - then.v[k];
             const float S = then.var[k] + var[k];
             // Adapt the propagation noise from what the model just predicted.
-            if (a.carried && anchored_once_[k]) {
-                a.q2 *= 1.0f + Q2_PROP_RATE * (innov * innov / S - 1.0f);
-                if (a.q2 < Q2_PROP_MIN) a.q2 = Q2_PROP_MIN;
-                if (a.q2 > Q2_PROP_MAX) a.q2 = Q2_PROP_MAX;
+            float& q2a = a.carried ? a.q2 : a.q2_coast;
+            if ((a.carried || a.coasting) && anchored_once_[k]) {
+                q2a *= 1.0f + Q2_PROP_RATE * (innov * innov / S - 1.0f);
+                if (q2a < Q2_PROP_MIN) q2a = Q2_PROP_MIN;
+                if (q2a > Q2_PROP_MAX) q2a = Q2_PROP_MAX;
             }
             anchored_once_[k] = true;
             const float gain = then.var[k] / S;
             const float delta = gain * innov;
             const float after = (1.0f - gain) * then.var[k];
             const float g = decay(k, v[k], age);
-            const float q2 = a.carried ? a.q2 : UNKNOWN_Q2;
+            const float q2 = a.carried ? a.q2 : a.coasting ? a.q2_coast : UNKNOWN_Q2;
+            a.coast_t = 0.0f;           // re-measured: the drag doubt starts again
             a.v += delta * g;
             a.var = after * g * g + q2 * age;
             a.source = SOURCE_CAMERA;

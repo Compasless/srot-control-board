@@ -999,7 +999,12 @@
 // from measured RPM through the frame, learnt from the downward camera, streamed as
 // VM_V / VM_STAT; a fused DIST leg carried by it through a camera gap of up to 3 s
 // where it used to end VELOCITY_LOST 400 ms after the last capture.
-#define SROT_FW_BEHAVIOUR_REV   21
+// Revision 22 carries an axis nothing pushes without a learnt model (source COAST,
+// 4): drag can only slow the hull, so the velocity is held and its sigma grows by
+// the axis's measured disturbance level and a drag doubt capped at its speed. On
+// forward legs and turns the sway axis is never pushed, so rev 21 carried no gap.
+// VM_STAT now packs source_x + 8 * source_y + 64 * flags (rev 21: 4 and 16).
+#define SROT_FW_BEHAVIOUR_REV   22
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

@@ -37,7 +37,7 @@ struct Published {
     uint64_t t_us = 0;                 // board time the velocity is about
     float vx = 0, vy = 0;              // body velocity, m/s, x forward, y starboard
     float sigma_x = 1, sigma_y = 1;    // 1 sigma, m/s
-    uint8_t source_x = 0, source_y = 0;  // velocity_model::Model::Source
+    uint8_t source_x = 0, source_y = 0;  // velocity_model::Model::Source, 0..4
     uint8_t flags = 0;
     float blind_s = 1e9f;              // since the last camera sample
 };
