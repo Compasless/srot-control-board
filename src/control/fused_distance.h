@@ -140,12 +140,14 @@ public:
         const bool acceleration_valid = accelerationInLegFrame(now, ax, ay);
         // Model coefficients are unavailable until the installed hull is measured.
         estimator_.predict(now, acceleration_valid, ax, ay, 0, 0, 0);
+        bool observed = false;
         if (sample.capture_us > last_capture_us_) {
             float vx, vy, vx_variance, vy_variance;
             if (cameraInLegFrame(sample, now, reference_yaw_, vx, vy, vx_variance, vy_variance) &&
                 estimator_.correct(sample.capture_us, vx, vy, vx_variance, vy_variance)) {
                 last_capture_us_ = sample.capture_us;
                 camera_gap_travel_ = 0;
+                observed = true;
             }
         }
         const uint64_t capture_age = now - last_capture_us_;
@@ -182,7 +184,7 @@ public:
         }
 
         float along = 0, cross = 0;
-        const auto status = controller_.update(estimator_, dt, cap, along, cross, camera_fresh && !hold_);
+        const auto status = controller_.update(estimator_, dt, cap, along, cross, !hold_, camera_fresh, observed);
         if (status == Status::RUNNING) {
             const float leg_x = controller_.sway() ? cross : along;
             const float leg_y = controller_.sway() ? along : cross;

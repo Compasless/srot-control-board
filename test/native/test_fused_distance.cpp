@@ -12,6 +12,7 @@ static void warmup(fused_distance::Leg& leg, uint32_t generation = 0) {
 }
 
 int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);   // a failed bar still shows its number
     using Status = fused_distance::Leg::Status;
     fused_distance::Leg leg;
     vision_speed_bench::Receiver flow;
@@ -54,6 +55,61 @@ int main() {
         assert(push.update(502000, flow, .002f, 1.f, pf, pr) == Status::RUNNING);   // unsaturated, so the integral moves
         push.integralsEarth(north, east);
         assert(east > 0 && std::fabs(north) < 1e-6f);
+    }
+
+    // Arrival with a slow camera: a hull at rest on its goal, an observation every
+    // B ms stamped at its interval's midpoint and delivered 20 ms after it. The
+    // capture age at the controller climbs to about 1.5 B + 20 ms between
+    // observations; above 250 ms that reset the dwell on every interval, so from
+    // B = 160 ms the leg reported RUNNING for ever (measured: 6 s). Bar, written
+    // before the fix: REACHED within 2 s for B = 120..240 ms, after at least
+    // three distinct observations, and not before the 0.4 s dwell.
+    for (uint64_t B = 120000; B <= 240000; B += 20000) {
+        fused_distance::Leg leg;
+        vision_speed_bench::Receiver cam;
+        warmup(leg);
+        uint64_t now = 500000;
+        assert(cam.observe(true, now, now - 20000 - B / 2, 0, 0, .0004f, .0004f));
+        assert(leg.start(0.0f, .2f, false, now, cam));
+        uint64_t next_capture_end = now + B;
+        Status st = Status::RUNNING;
+        uint64_t reached_at = 0;
+        int observations = 0;
+        for (; now < 6500000; now += 2000) {
+            leg.observePose(pose(now));
+            if (now >= next_capture_end + 20000) {             // delivered 20 ms after
+                assert(cam.observe(true, now, next_capture_end - B / 2, 0, 0, .0004f, .0004f));
+                next_capture_end += B;
+                ++observations;
+            }
+            float f = 0, r = 0;
+            st = leg.update(now, cam, .002f, .2f, f, r);
+            if (st != Status::RUNNING) { reached_at = now; break; }
+        }
+        printf("camera every %3u ms: %s after %.3f s, %d observations\n", (unsigned)(B / 1000),
+               st == Status::REACHED ? "REACHED" : st == Status::RUNNING ? "RUNNING" : "LOST",
+               (double)((reached_at ? reached_at : now) - 500000) * 1e-6, observations);
+        assert(st == Status::REACHED);
+        assert(reached_at - 500000 <= 2000000 && reached_at - 500000 >= 390000);
+        assert(observations >= 3);
+    }
+
+    {   // The camera stops at the goal: a named failure in bounded time, not RUNNING.
+        fused_distance::Leg leg;
+        vision_speed_bench::Receiver cam;
+        warmup(leg);
+        uint64_t now = 500000;
+        assert(cam.observe(true, now, now - 80000, 0, 0, .0004f, .0004f));
+        assert(leg.start(0.0f, .2f, false, now, cam));
+        Status st = Status::RUNNING;
+        for (; now < 6500000 && st == Status::RUNNING; now += 2000) {
+            leg.observePose(pose(now));
+            float f = 0, r = 0;
+            st = leg.update(now, cam, .002f, .2f, f, r);
+        }
+        printf("camera stopped at the goal: %s after %.3f s\n",
+               st == Status::LOST_VELOCITY ? "LOST_VELOCITY" : "other", (double)(now - 500000) * 1e-6);
+        assert(st == Status::LOST_VELOCITY && now - 500000 < 3500000);
     }
 
     fused_distance::Leg gap;

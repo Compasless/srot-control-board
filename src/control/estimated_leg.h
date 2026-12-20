@@ -22,7 +22,9 @@ struct Limits {
     float tolerance_m    = 0.01f;   // REACHED inside this...
     float cross_tolerance_m = 0.0f; // positive when cross-track settlement is required
     float settle_speed   = 0.03f;   // ...below this speed...
-    float settle_s       = 0.40f;   // ...for this long
+    float settle_s       = 0.40f;   // ...for this long, of fresh camera...
+    unsigned min_dwell_observations = 3;  // ...with this many distinct observations in it
+    float starved_max_s  = 2.0f;    // at the goal with a stale camera this long: a named failure
     float blind_after_s  = 0.25f;   // no sample for this long counts as blind
     float sigma_budget_m = 0.05f;   // how uncertain the distance covered may become
     // The loops, in physical units so they mean the same on any hull whose
@@ -50,14 +52,22 @@ public:
         est.zeroDisplacement();
         goal_ = metres; cap_ = cap_mps; sway_ = sway;
         position_ = 0; cross_ = 0; integral_ = 0; cross_integral_ = 0; settled_s_ = 0;
+        starved_s_ = 0; dwell_observations_ = 0;
         sigma_m_ = 0; blind_travel_m_ = 0;
         return true;
     }
 
     // One control tick. `demand_along` drives the commanded axis, `demand_cross`
     // the other; both are zero on any status but RUNNING.
+    // `allow_settle` false: never REACHED (a hold). `camera_fresh`: the newest
+    // camera observation is young enough to vouch for the hull at rest; a stale
+    // one pauses the dwell rather than restarting it, because between two
+    // observations the age always climbs (to about 1.5 x the camera period plus
+    // its latency), and a restart there meant a slow camera never arrived.
+    // `observed`: a new camera observation was taken this tick.
     Status update(const velocity_estimator::Estimator& est, float dt, float output_cap,
-                  float& demand_along, float& demand_cross, bool allow_settle = true) {
+                  float& demand_along, float& demand_cross, bool allow_settle = true,
+                  bool camera_fresh = true, bool observed = true) {
         demand_along = 0; demand_cross = 0;
         if (!(dt > 0.0f)) return Status::RUNNING;
         const float va = sway_ ? est.vy() : est.vx();
@@ -80,10 +90,19 @@ public:
             (std::fabs(cross_) < lim_.cross_tolerance_m && std::fabs(vc) < lim_.settle_speed);
         if (allow_settle && cross_settled && magnitude < lim_.tolerance_m &&
             std::fabs(va) < lim_.settle_speed) {
-            settled_s_ += dt;
-            if (settled_s_ >= lim_.settle_s) return Status::REACHED;
+            if (observed) ++dwell_observations_;
+            if (camera_fresh) {
+                settled_s_ += dt;
+                starved_s_ = 0;
+            } else if ((starved_s_ += dt) > lim_.starved_max_s) {
+                return Status::LOST_VELOCITY;      // at the goal, but nothing to vouch for it
+            }
+            if (settled_s_ >= lim_.settle_s && dwell_observations_ >= lim_.min_dwell_observations)
+                return Status::REACHED;
         } else {
             settled_s_ = 0;
+            starved_s_ = 0;
+            dwell_observations_ = 0;
         }
 
         // The approach: no faster than the cap, than a deceleration it can make,
@@ -123,6 +142,7 @@ public:
     void reanchor(velocity_estimator::Estimator& est) {
         est.zeroDisplacement();
         goal_ = 0; position_ = 0; cross_ = 0; settled_s_ = 0;
+        starved_s_ = 0; dwell_observations_ = 0;
     }
     // The integrals along and across, for carrying across a restarted leg.
     void integrals(float& along, float& across) const { along = integral_; across = cross_integral_; }
@@ -152,7 +172,8 @@ private:
 
     Limits lim_;
     float goal_ = 0, cap_ = 0, position_ = 0, cross_ = 0, integral_ = 0, cross_integral_ = 0;
-    float settled_s_ = 0;
+    float settled_s_ = 0, starved_s_ = 0;
+    unsigned dwell_observations_ = 0;
     float sigma_m_ = 0, blind_travel_m_ = 0;
     bool sway_ = false;
 };
