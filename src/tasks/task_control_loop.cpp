@@ -368,6 +368,20 @@ static void computeDemands(const LoopIn& in, float dt,
             break;
         }
 
+#if defined(SROT_DISTANCE_CONTROL) && defined(SROT_FUSED_DISTANCE)
+        case FlightMode::POS_HOLD: {
+            // DEPTH_HOLD, and the point over the floor held on the camera (pos_hold.h).
+            attitude::stabilize(in.sp_roll, in.sp_pitch, in.sp_yaw,
+                                in.roll, in.pitch, in.yaw, gx, gy, gz, dt,
+                                roll, pitch, yaw);
+            float tgt;
+            thr = depth::update(in.sp_throttle, in.depth, dt, tgt);
+            movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
+            movement::posHoldStep(in.sp_forward, in.sp_lateral, in.sp_yaw, dt, fwd, lat);
+            break;
+        }
+#endif
+
         case FlightMode::SURFACE: {
             // Hold attitude and drive depth target to the surface (0 m).
             //
@@ -461,7 +475,8 @@ static void computeDemands(const LoopIn& in, float dt,
 #ifdef SROT_ICM_CONTROL
 static bool usesSharedFlightRates(FlightMode mode) {
     return mode == FlightMode::STABILIZE || mode == FlightMode::ACRO ||
-           mode == FlightMode::DEPTH_HOLD || mode == FlightMode::AUTO;
+           mode == FlightMode::DEPTH_HOLD || mode == FlightMode::AUTO ||
+           mode == FlightMode::POS_HOLD;
 }
 #endif
 
@@ -823,7 +838,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
         // way — a message the pilot can act on instead of a disarm they have to diagnose.
         if (!in.depth_ok &&
             (in.mode == FlightMode::DEPTH_HOLD || in.mode == FlightMode::AUTO ||
-             in.mode == FlightMode::PATTERN)) {
+             in.mode == FlightMode::PATTERN || in.mode == FlightMode::POS_HOLD)) {
             static uint32_t s_last_warn = 0;
             if (millis() - s_last_warn > 3000) {
                 s_last_warn = millis();
@@ -929,6 +944,22 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             } else if (in.mode == FlightMode::PATTERN) {
                 float hr = (in.pattern_headroom > 0) ? in.pattern_headroom : g_params.headroom_depth;
                 pattern::start(hr, in.depth, in.yaw);
+#if defined(SROT_DISTANCE_CONTROL) && defined(SROT_FUSED_DISTANCE)
+            } else if (in.mode == FlightMode::POS_HOLD) {
+                // ArduSub refuses POSHOLD without a position; so do we, with the reason,
+                // and fall back to DEPTH_HOLD, which the depth gate above already allows.
+                movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
+                if (movement::posHoldEnter()) {
+                    mav_stream::queueStatusText(MAV_SEVERITY_INFO, "POS_HOLD: holding position on flow");
+                } else {
+                    mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
+                        "POS_HOLD refused: no fresh flow or pose; DEPTH_HOLD");
+                    in.mode = FlightMode::DEPTH_HOLD;
+                    StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2), 30);
+                    if (lk.ok() && g_state.control.mode == FlightMode::POS_HOLD)
+                        g_state.control.mode = FlightMode::DEPTH_HOLD;
+                }
+#endif
             } else if (in.mode == FlightMode::AUTO) {
                 // Latch the depth setpoint, idle station-keep. From DEPTH_HOLD that is the
                 // held target, not the depth of the moment (depth_carry.h).
@@ -1317,7 +1348,8 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             // Only commands owned by the companion depend on its dedicated heartbeat.
             const bool companion_pilot_mode = in.companion_pilot && !in.test_override &&
                 (in.mode == FlightMode::MANUAL || in.mode == FlightMode::STABILIZE ||
-                 in.mode == FlightMode::ACRO || in.mode == FlightMode::DEPTH_HOLD);
+                 in.mode == FlightMode::ACRO || in.mode == FlightMode::DEPTH_HOLD ||
+                 in.mode == FlightMode::POS_HOLD);
             const bool companion_move = in.mode == FlightMode::AUTO && in.companion_move;
             const bool companion_fault = g_params.fs_gcs_enable > 0 && in.armed &&
                 (companion_move || companion_pilot_mode) && mav_commands::companionLost();
@@ -1854,7 +1886,11 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                         control.mv_done_seq = prev_mv_seq;
                         control.mv_done_outcome = outcome;
                         if (handoff) {
-                            control.mode = in.depth_ok ? FlightMode::DEPTH_HOLD : FlightMode::STABILIZE;
+                            // POS_HOLD's own entry check runs on the next tick and falls
+                            // to DEPTH_HOLD, with the reason, if flow is gone.
+                            control.mode = !in.depth_ok ? FlightMode::STABILIZE
+                                : control.mv_return_pos_hold ? FlightMode::POS_HOLD
+                                : FlightMode::DEPTH_HOLD;
                             // Only an input received after the handoff can take over.
                             control.sp_stamp_ms = 0;
                             control.pilot_source_valid = false;

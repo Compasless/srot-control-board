@@ -8,6 +8,8 @@
 #include "control/stunt.h"
 #include "control/attitude_control.h"
 #include "comms/params.h"
+#include "comms/mav_stream.h"
+#include "comms/mavlink_bridge.h"   // MAV_SEVERITY_*
 #include <math.h>
 #ifdef SROT_DISTANCE_CONTROL
 #include "control/distance_leg.h"
@@ -18,6 +20,9 @@
 #include "control/estimated_leg.h"
 #ifdef SROT_FUSED_DISTANCE
 #include "control/dead_reckoning.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "control/pos_hold.h"
+#endif
 #endif
 #endif
 #endif
@@ -66,6 +71,21 @@ static bool     s_yaw_lock_pending = false;
 #ifdef SROT_DISTANCE_CONTROL
 #ifdef SROT_FUSED_DISTANCE
 static fused_distance::Leg s_fused_leg;
+static bool s_hold_on_flow = false;   // this HOLD keeps position on the camera, not just depth and heading
+static constexpr float HOLD_SPEED_CAP_M_S = 0.2f;
+
+// The board's model velocity, for a leg (or a hold) to lean on in a camera gap.
+static void feedModel() {
+    dead_reckoning::Published vm;
+    if (!dead_reckoning::latest(vm)) return;
+    fused_distance::Leg::ModelSample sample;
+    sample.t_us = vm.t_us;
+    sample.vx = vm.vx;
+    sample.vy = vm.vy;
+    sample.sigma = vm.sigma_x > vm.sigma_y ? vm.sigma_x : vm.sigma_y;
+    sample.carried = (vm.flags & dead_reckoning::FLAG_CARRIED) != 0;
+    s_fused_leg.observeModel(sample);
+}
 void setDistancePose(const fused_distance::Pose& pose) { s_fused_leg.observePose(pose); }
 #else
 static distance_leg::Controller s_distance;
@@ -77,6 +97,27 @@ void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_
     s_velocity = sample;
     s_velocity_now = now_us;
 }
+#ifdef SROT_FUSED_DISTANCE
+static pos_hold::Hold s_pos_hold;
+
+bool posHoldEnter() {
+    feedModel();
+    return s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity);
+}
+
+void posHoldStep(float stick_fwd, float stick_lat, float stick_yaw, float dt,
+                 float& fwd, float& lat) {
+    feedModel();
+    const float pilot_fwd = fwd, pilot_lat = lat;
+    const pos_hold::Event ev = s_pos_hold.step(s_fused_leg, s_velocity_now, s_velocity, dt,
+        constrain(g_params.move_cruise_max, 0.0f, 1.0f), stick_fwd, stick_lat, stick_yaw,
+        pilot_fwd, pilot_lat, fwd, lat);
+    if (ev.lost)
+        mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "POS_HOLD lost flow: sticks, depth and heading only");
+    if (ev.regained)
+        mav_stream::queueStatusText(MAV_SEVERITY_INFO, "POS_HOLD flow back: holding position");
+}
+#endif
 #endif
 
 static float wrapPi(float e) {
@@ -254,6 +295,14 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
             s_dur_ms = (uint32_t)(primary * 1000.0f);
             s_cur_speed = 0;
             s_phase = PH_HOLD;
+#ifdef SROT_FUSED_DISTANCE
+            // With fresh flow the hold keeps its position too, as a DVL vehicle
+            // does; without it, depth and heading only, as before.
+            s_hold_on_flow = s_fused_leg.startHold(HOLD_SPEED_CAP_M_S, s_velocity_now, s_velocity);
+            mav_stream::queueStatusText(s_hold_on_flow ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING,
+                s_hold_on_flow ? "HOLD on flow: position held"
+                               : "HOLD without flow: depth and heading only");
+#endif
             return;
         default:          s_type = Type::NONE; s_phase = PH_IDLE; s_running = false; return;
     }
@@ -336,19 +385,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
 #ifdef SROT_DISTANCE_CONTROL
             if (s_type == Type::DIST) {
 #ifdef SROT_FUSED_DISTANCE
-                {
-                    // The board's model velocity, for the leg to lean on in a camera gap.
-                    dead_reckoning::Published vm;
-                    if (dead_reckoning::latest(vm)) {
-                        fused_distance::Leg::ModelSample sample;
-                        sample.t_us = vm.t_us;
-                        sample.vx = vm.vx;
-                        sample.vy = vm.vy;
-                        sample.sigma = vm.sigma_x > vm.sigma_y ? vm.sigma_x : vm.sigma_y;
-                        sample.carried = (vm.flags & dead_reckoning::FLAG_CARRIED) != 0;
-                        s_fused_leg.observeModel(sample);
-                    }
-                }
+                feedModel();
                 const auto status = s_fused_leg.update(s_velocity_now, s_velocity, dt,
                     constrain(g_params.move_cruise_max, 0.0f, 1.0f), d.fwd, d.lat);
                 s_remain = fabsf(s_fused_leg.remaining());
@@ -459,9 +496,23 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             break;
         }
         case PH_HOLD:
-            // Everything stays zero: d.fwd/lat/yaw default to 0, so the attitude loop
-            // holds heading and the depth ramp holds the latched depth. A 0-second hold
-            // runs until the global timeout brakes it out.
+            // d.yaw stays zero, so the attitude loop holds heading and the depth ramp
+            // the latched depth. On flow, the leg holds the start point; when it loses
+            // the velocity the hold carries on without it rather than ending the verb.
+            // A 0-second hold runs until the global timeout brakes it out.
+#ifdef SROT_FUSED_DISTANCE
+            if (s_hold_on_flow) {
+                feedModel();
+                const auto status = s_fused_leg.update(s_velocity_now, s_velocity, dt,
+                    constrain(g_params.move_cruise_max, 0.0f, 1.0f), d.fwd, d.lat);
+                if (status != fused_distance::Leg::Status::RUNNING) {
+                    d.fwd = d.lat = 0;
+                    s_hold_on_flow = false;
+                    mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
+                                                "HOLD lost flow: depth and heading only");
+                }
+            }
+#endif
             if (s_dur_ms && (now - s_start_ms) >= s_dur_ms) {
                 s_phase = PH_DONE; s_outcome = MoveOutcome::REACHED;
             }

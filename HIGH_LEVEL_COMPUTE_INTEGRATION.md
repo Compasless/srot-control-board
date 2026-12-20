@@ -212,6 +212,7 @@ of these, so map exhaustively or your state publisher will hit an unknown value.
 | 1 | ACRO | `ACRO` | yes |
 | 2 | DEPTH_HOLD | `ALT_HOLD` | yes |
 | 9 | SURFACE | `SURFACE` | yes |
+| 16 | POS_HOLD | `POS_HOLD` | yes, measured-distance builds; refused without fresh flow |
 | 19 | MANUAL | `MANUAL` | yes |
 | 20 | MOTOR_DETECT | — | yes (bench only, props off) |
 | 21 | AUTOTUNE | — | yes |

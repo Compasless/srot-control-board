@@ -319,6 +319,10 @@ static bool isSupportedMode(uint8_t m) {
         case (uint8_t)FlightMode::MOTOR_TUNE:
         case (uint8_t)FlightMode::AUTO:
             return true;
+#ifdef SROT_FUSED_DISTANCE
+        case (uint8_t)FlightMode::POS_HOLD:   // flow is checked at entry on the control core
+            return true;
+#endif
         default:
             return false;
     }
@@ -337,6 +341,16 @@ static uint8_t setMode(uint32_t mode) {
     auto& control = g_state.control;
     const auto requested = static_cast<FlightMode>(mode);
     if (control.failsafe_surface && requested != FlightMode::SURFACE) return MAV_RESULT_DENIED;
+#ifdef SROT_FUSED_DISTANCE
+    // ArduSub refuses POSHOLD without a position; this refuses it without flow,
+    // here, so the sender hears DENIED at once. The control core checks again at
+    // entry (pose and the leg's own admission) and falls to DEPTH_HOLD if it fails.
+    if (requested == FlightMode::POS_HOLD && control.mode != FlightMode::POS_HOLD &&
+        !control.companion_velocity.fresh(esp_timer_get_time())) {
+        mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "POS_HOLD refused: no fresh downward flow");
+        return MAV_RESULT_DENIED;
+    }
+#endif
     if (requested != FlightMode::AUTOTUNE) control.autotune_active = false;
     if (control.mode != requested) control.mv_retired_seq = control.mv_seq;
     if (control.mode != requested)
@@ -651,7 +665,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                         tracking_busy = true;
                     } else
 #ifdef SROT_DISTANCE_CONTROL
-                    if (measured && (c.mode != FlightMode::DEPTH_HOLD ||
+                    if (measured && ((c.mode != FlightMode::DEPTH_HOLD &&
+                                      c.mode != FlightMode::POS_HOLD) ||
                                      !c.companion_velocity.fresh(now_us))) {
                         waiting_for_distance = true;
                     } else
@@ -663,6 +678,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                         c.mv_displaced_outcome = c.mv_done_seq == c.mv_seq
                             ? c.mv_done_outcome : MoveOutcome::CANCELLED;
                         c.manoeuvre.finish(MoveOutcome::CANCELLED, ManoeuvreReason::MODE_CHANGE);
+                        if (c.mode != FlightMode::AUTO) c.mv_return_pos_hold = c.mode == FlightMode::POS_HOLD;
                         c.mode        = FlightMode::AUTO;
                         c.mv_type     = (uint8_t)(wire + 1);
                         c.mv_primary  = p[1];

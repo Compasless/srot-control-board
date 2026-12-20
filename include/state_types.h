@@ -42,6 +42,7 @@ enum class FlightMode : uint8_t {
     ACRO          = 1,   // ArduSub ACRO — rate-only (inner loop) control
     DEPTH_HOLD    = 2,   // ArduSub ALT_HOLD — STABILIZE + barometric depth hold
     SURFACE       = 9,   // ArduSub SURFACE — ascend to surface (simple)
+    POS_HOLD      = 16,  // ArduSub POSHOLD — DEPTH_HOLD + the point over the floor, on the camera
     MANUAL        = 19,  // ArduSub MANUAL — direct pilot passthrough
     MOTOR_DETECT  = 20,  // ArduSub MOTORDETECT — thruster direction/test
     AUTOTUNE      = 21,  // SROT — safety-monitored relay tune of all flight-loop PIDs
@@ -286,6 +287,10 @@ struct ControlState {
     uint32_t    mv_running_seq = 0;  // active control-loop request, even during handover
     uint32_t    mv_displaced_seq = 0;
     MoveOutcome mv_displaced_outcome = MoveOutcome::NONE;
+    // Moves started from POS_HOLD hand back to POS_HOLD, so a run of verbs keeps its
+    // point between them instead of drifting in DEPTH_HOLD. Set at admission from a
+    // mode other than AUTO; a move admitted in AUTO keeps the run's choice.
+    bool mv_return_pos_hold = false;
 };
 
 // -----------------------------------------------------------------------------

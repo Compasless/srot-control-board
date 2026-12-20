@@ -54,6 +54,14 @@ void enter(float cur_depth);
 void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_us);
 #ifdef SROT_FUSED_DISTANCE
 void setDistancePose(const fused_distance::Pose& pose);
+// POS_HOLD: hold the point in 3-D with the camera, the depth and heading loops doing
+// the rest. Entry is refused without fresh flow. Sticks drive the hull; on release it
+// brakes and holds where it stopped. Without flow it gives the sticks back, as
+// DEPTH_HOLD does, and holds again when flow returns.
+bool posHoldEnter();
+// `fwd`/`lat` go in as the pilot's demand and come back as the demand to fly.
+void posHoldStep(float stick_fwd, float stick_lat, float stick_yaw, float dt,
+                 float& fwd, float& lat);
 #endif
 #endif
 

@@ -389,6 +389,7 @@ modes can command motion. Choose the mode before arming:
 | ACRO (1) | none (rate-only) | none | Zero thrust; no self-levelling |
 | DEPTH_HOLD / "Alt Hold" (2) | level + heading | **holds captured depth** | Holds attitude **and** the depth it was at on entry |
 | SURFACE (9, failsafe) | level + heading | → 0 m | Ascends to the surface |
+| POS_HOLD (16, ArduSub POSHOLD) | level + heading | **holds captured depth** | DEPTH_HOLD plus the point over the floor, held on the downward camera (`control/pos_hold.h`). Sticks drive; released, it brakes and holds where it stopped. Refused without fresh flow (falls to DEPTH_HOLD); a camera gap is carried by the velocity model up to 3 s, then the sticks are the pilot's until flow returns. Measured-distance builds only |
 | MOTOR_DETECT (20) | — | — | Pulses each thruster to detect direction |
 | AUTOTUNE (21) | relay excitation | optional tune phase | Safety-monitored control-loop tuning |
 | MOTOR_TUNE (22) | tuning routine | monitored | Per-thruster characterization/tuning |
