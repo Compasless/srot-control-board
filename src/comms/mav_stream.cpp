@@ -1544,7 +1544,7 @@ static void sendControlTrace() {
 #ifdef SROT_FUSED_DISTANCE
 // VM_V: x, y the body velocity (forward, starboard, m/s), z the larger of the two
 // axis sigmas. VM_STAT packs what carries each axis and what is known:
-// source_x + 4 * source_y + 16 * flags (dead_reckoning.h).
+// source_x + 8 * source_y + 64 * flags (dead_reckoning.h); at most 16383, exact in a float.
 static bool sendVelocityModel() {
     dead_reckoning::Published p;
     if (!dead_reckoning::latest(p)) return false;
@@ -1771,7 +1771,7 @@ void update(uint32_t now) {
         {
             dead_reckoning::Published vm;
             if (dead_reckoning::latest(vm))
-                diagnostic("VM_STAT", float(vm.source_x + 4 * vm.source_y + 16 * vm.flags));
+                diagnostic("VM_STAT", float(vm.source_x + 8 * vm.source_y + 64 * vm.flags));
         }
 #endif
         diagnostic("DEM_FWD", controlDemandFwd());

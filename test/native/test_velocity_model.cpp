@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 
 namespace {
 
@@ -55,12 +56,13 @@ struct AxisPlant {
     float a_fwd, a_rev, d1, d2, lag;
     float inflow_loss = 0.25f;      // fraction of thrust lost per m/s of speed along the axis
     float out = 0, v = 0, pos = 0, current = 0;
+    float current_noise = 0.01f;    // 0: still water
     void step(float output, float turn, float cross_speed, float cross_loss, Rng& rng) {
         out += (output - out) * DT / lag;
         float thrust = out > 0 ? a_fwd * out : a_rev * out;
         thrust *= 1.0f - inflow_loss * std::fabs(v);
         thrust /= 1.0f + cross_loss * std::fabs(cross_speed);
-        current += 0.01f * std::sqrt(DT) * rng.normal() - 0.05f * current * DT;
+        current += current_noise * std::sqrt(DT) * rng.normal() - 0.05f * current * DT;
         v += (thrust - d1 * v - d2 * v * std::fabs(v) + current + turn) * DT;
         pos += v * DT;
     }
@@ -364,6 +366,139 @@ void test_recovers_on_the_first_sample() {
 
 }  // namespace
 
+
+// The 2026-12-15 mission shape: forward legs, holds, 180 degree turns; no sway.
+const Leg kForwardMission[] = {
+    {0.6f, 0, 0, 6}, {0, 0, 0, 2}, {0, 0, 0.8f, 4}, {0, 0, 0, 2},
+    {0.6f, 0, 0, 6}, {0, 0, 0, 2}, {0, 0, -0.8f, 4}, {0, 0, 0, 2},
+};
+
+struct CoastScore { float worst, nees, worst_sigma; int beyond3; bool both, coast; };
+
+CoastScore coast_gaps(bool still, float gap_s = 3.0f) {
+    using M = velocity_model::Model;
+    CoastScore r{0, 0, 0, 0, true, true};
+    int n = 0;
+    for (uint32_t seed = 1; seed <= 8; ++seed) {
+        Run run(seed);
+        if (still) run.hull.surge.current_noise = run.hull.sway.current_noise = 0.0f;
+        for (int lap = 0; lap < 3; ++lap) for (const Leg& leg : kForwardMission) run.fly(leg);
+        for (int i = 0; i < int(1.0f / DT); ++i) run.tick(0.6f, 0, 0);
+        run.camera_on = false;
+        for (int i = 0; i < int(gap_s / DT); ++i) {
+            run.tick(0.6f, 0, 0);
+            const float e = std::fabs(run.model.vy() - run.hull.sway.v);
+            r.nees += e * e / (run.model.sigmaY() * run.model.sigmaY()); ++n;
+            if (e > r.worst) r.worst = e;
+            if (e > 3.0f * run.model.sigmaY()) ++r.beyond3;
+            if (run.model.sigmaY() > r.worst_sigma) r.worst_sigma = run.model.sigmaY();
+            if (i == int(1.5f / DT)) {
+                r.both = r.both && run.model.carries(0, true, 0.6f, 0.6f) && run.model.carries(1, true, 0.0f, 0.0f);
+                // Coasting, or a learnt model where a current taught one.
+                const int src = run.model.source(1);
+                r.coast = r.coast && (still ? src == M::SOURCE_COAST : src == M::SOURCE_COAST || src == M::SOURCE_RPM);
+            }
+        }
+    }
+    r.nees /= n;
+    return r;
+}
+
+void test_an_unpushed_axis_coasts() {
+    std::printf("forward legs and turns: sway is never pushed\n");
+    for (bool still : {true, false}) {
+        const CoastScore r = coast_gaps(still);
+        std::printf("    %s, sway in eight 3 s gaps: worst |v err| %.3f m/s, mean NEES %.2f, largest sigma %.3f m/s\n",
+                    still ? "still water" : "a slow current", r.worst, r.nees, r.worst_sigma);
+        check(r.coast, still ? "sway's source is COAST in the gap" : "sway is carried by COAST or a learnt model");
+        check(r.both, "so both axes are carried");
+        check(r.beyond3 == 0, "every sample inside 3 sigma");
+        // Never overconfident, and cautious in both: in still water a disturbance
+        // this small cannot be seen from 0.1 s innovations of a 2 cm/s camera
+        // (NEES 0.07); in a current the drag doubt assumes a drift the current
+        // holds could decay (0.09). An error is the current's own random walk.
+        check(r.nees < 5.0f, "the sigma covers the error (NEES under 5)");
+        if (still) check(r.worst < 0.03f, "still water: sway within 3 cm/s");
+    }
+    // Ten seconds blind in a current: its random walk outgrows a drag doubt that
+    // is capped at the speed, so the disturbance term must carry the sigma.
+    const CoastScore r = coast_gaps(false, 10.0f);
+    std::printf("    a slow current, 10 s gaps: worst |v err| %.3f m/s, mean NEES %.2f, %d samples beyond 3 sigma\n",
+                r.worst, r.nees, r.beyond3);
+    check(r.beyond3 == 0 && r.nees < 5.0f, "a 10 s gap in a current stays inside its sigma");
+}
+
+// Turbulence on an axis that drags hard: the hull's sway speed stays near zero,
+// so the drag doubt (capped at that speed) is small, and only the disturbance
+// level this axis measured while the camera saw it can cover the gap.
+void test_turbulence_on_a_coasting_axis_is_covered() {
+    std::printf("turbulence on a coasting axis\n");
+    int over = 0, n = 0;
+    float worst = 0;
+    for (uint32_t seed = 1; seed <= 8; ++seed) {
+        Run run(seed);
+        run.hull.sway.d1 = 3.0f;
+        run.hull.sway.current_noise = 0.08f;
+        run.hull.surge.current_noise = 0.0f;
+        for (int lap = 0; lap < 3; ++lap) for (const Leg& leg : kForwardMission) run.fly(leg);
+        run.camera_on = false;
+        for (int i = 0; i < int(3.0f / DT); ++i) {
+            run.tick(0.6f, 0, 0);
+            const float e = std::fabs(run.model.vy() - run.hull.sway.v);
+            if (e > worst) worst = e;
+            ++n;
+            if (e > 3.0f * run.model.sigmaY()) ++over;
+        }
+    }
+    std::printf("    worst |v err| %.3f m/s, %d of %d samples beyond 3 sigma\n", worst, over, n);
+    check(over == 0, "the measured disturbance level covers it");
+    // However still the hull was, a coasting axis never becomes more certain
+    // the longer the camera is away: its sigma keeps growing through a long gap.
+    Run still(4);
+    still.hull.surge.current_noise = still.hull.sway.current_noise = 0.0f;
+    for (int lap = 0; lap < 3; ++lap) for (const Leg& leg : kForwardMission) still.fly(leg);
+    still.camera_on = false;
+    float s5 = 0;
+    for (int i = 0; i < int(60.0f / DT); ++i) {
+        still.tick(0, 0, 0);
+        if (i == int(5.0f / DT)) s5 = still.model.sigmaY();
+    }
+    std::printf("    a still hull blind: sway sigma %.3f m/s after 5 s, %.3f m/s after 60 s\n", s5, still.model.sigmaY());
+    check(still.model.sigmaY() > 2.0f * s5, "a coasting axis's sigma keeps growing in a long gap");
+}
+
+void test_a_coast_right_after_a_sway_leg_is_covered() {
+    std::printf("the camera drops as a short sway push ends, nothing learnt for sway\n");
+    using M = velocity_model::Model;
+    int over = 0, n = 0;
+    float v0 = 0;
+    for (uint32_t seed = 1; seed <= 8; ++seed) {
+        Run run(seed);
+        run.rpm_on = false;
+        run.hull.surge.current_noise = run.hull.sway.current_noise = 0.0f;
+        // Forward legs first: sway coasts with the camera on, so its disturbance
+        // level has settled to still water's before the push.
+        for (int lap = 0; lap < 3; ++lap) for (const Leg& leg : kForwardMission) run.fly(leg);
+        run.camera_on = false;
+        for (int i = 0; i < int(1.0f / DT); ++i) run.tick(0, 0.6f, 0);
+        check(run.model.source(1) == M::SOURCE_NONE, "pushed by an unlearnt demand: NONE, not COAST");
+        run.camera_on = true;
+        for (int i = 0; i < int(0.5f / DT); ++i) run.tick(0, 0.6f, 0);   // the camera sees the push
+        // and then watches the release long enough to tighten the sigma, while
+        // the hull is still sliding: the decay is what the gap cannot see.
+        for (int i = 0; i < int(0.4f / DT); ++i) run.tick(0, 0, 0);
+        v0 += run.hull.sway.v / 8;
+        run.camera_on = false;
+        for (int i = 0; i < int(3.0f / DT); ++i) {
+            run.tick(0, 0, 0);
+            ++n;
+            if (std::fabs(run.model.vy() - run.hull.sway.v) > 3.0f * run.model.sigmaY()) ++over;
+        }
+    }
+    std::printf("    from %.2f m/s: %d of %d samples beyond 3 sigma\n", v0, over, n);
+    check(over == 0, "the drag doubt covers the decay it cannot model");
+}
+
 int main() {
     test_frame_inputs();
     test_learns_and_carries_a_gap();
@@ -374,6 +509,9 @@ int main() {
     test_thrust_loss_refuses_then_relearns();
     test_still_hull_is_unknown();
     test_recovers_on_the_first_sample();
+    test_an_unpushed_axis_coasts();
+    test_a_coast_right_after_a_sway_leg_is_covered();
+    test_turbulence_on_a_coasting_axis_is_covered();
     std::printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);
     return failures ? 1 : 0;
 }
