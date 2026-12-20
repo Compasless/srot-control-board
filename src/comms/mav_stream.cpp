@@ -4,6 +4,7 @@
 
 #ifdef SROT_FUSED_DISTANCE
 #include "control/dead_reckoning.h"
+#include "control/movement.h"
 #endif
 #include "comms/mav_stream.h"
 #include "comms/manual_axes.h"
@@ -1639,6 +1640,20 @@ void update(uint32_t now) {
     // the velocity the companion's filter falls back on in a camera gap.
     static uint32_t t_vm = 0;
     if (now - t_vm >= 100 && sendVelocityModel()) t_vm = now;
+    // Which point a flow hold is holding, 10 Hz while one runs. PH_V: x the
+    // anchor ID (one per origin), y the reacquisitions (origins taken after a
+    // loss), z the displacement sigma (m), time the last camera capture the
+    // hold took. PH_STAT: kind + 4 * state + 16 * loss (movement::HoldReport).
+    static uint32_t t_ph = 0;
+    movement::HoldReport hr;
+    if (now - t_ph >= 100 && movement::holdReport(hr)) {
+        t_ph = now;
+        mavlink_message_t m;
+        mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, "PH_V", hr.capture_us,
+                                    float(hr.anchor), float(hr.reacquisitions), hr.sigma_m);
+        mav::tx(m);
+        sendNamed(now, "PH_STAT", float(hr.kind + 4 * hr.state + 16 * hr.loss));
+    }
 #endif
 #ifdef SROT_ICM42605
     static NamedBatch batch;

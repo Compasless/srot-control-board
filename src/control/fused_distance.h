@@ -115,6 +115,7 @@ public:
         estimator_ = candidate;
         controller_ = controller;
         hold_ = false;
+        loss_ = Loss::NONE;
         reference_yaw_ = pose_.yaw;
         leg_generation_ = pose_.generation;
         last_capture_us_ = sample.capture_us;
@@ -132,8 +133,8 @@ public:
         // move refuses a heading that wandered off; a hold keeps its point
         // through a pilot's turn.
         if (pose_.generation != leg_generation_ || !poseValid(now) || !last_capture_us_ || now < last_predict_us_ ||
-            now - last_predict_us_ > 30000 ||
-            (!hold_ && std::fabs(angle(pose_.yaw - reference_yaw_)) > 0.17f)) return Status::LOST_VELOCITY;
+            now - last_predict_us_ > 30000) return lost(Loss::POSE);
+        if (!hold_ && std::fabs(angle(pose_.yaw - reference_yaw_)) > 0.17f) return lost(Loss::HEADING);
         last_predict_us_ = now;
 
         float ax = 0, ay = 0;
@@ -174,17 +175,17 @@ public:
             }
         }
         const uint64_t blind_limit = model_carries ? model_blind_max_us : vision_speed_bench::Receiver::maxAgeUs;
-        if (capture_age >= blind_limit ||
-            estimator_.displacementSigma(!controller_.sway()) > 0.05f)
-            return Status::LOST_VELOCITY;
+        if (capture_age >= blind_limit) return lost(Loss::CAMERA_GAP);
+        if (estimator_.displacementSigma(!controller_.sway()) > 0.05f) return lost(Loss::UNCERTAINTY);
         if (!camera_fresh) {
             camera_gap_travel_ += std::hypot(estimator_.vx(), estimator_.vy()) * dt;
             if (!model_carries && (!acceleration_valid || camera_gap_travel_ > 0.05f))
-                return Status::LOST_VELOCITY;
+                return lost(Loss::CAMERA_GAP);
         }
 
         float along = 0, cross = 0;
         const auto status = controller_.update(estimator_, dt, cap, along, cross, !hold_, camera_fresh, observed);
+        if (status == Status::LOST_VELOCITY) loss_ = Loss::CONTROLLER;
         if (status == Status::RUNNING) {
             const float leg_x = controller_.sway() ? cross : along;
             const float leg_y = controller_.sway() ? along : cross;
@@ -195,7 +196,19 @@ public:
 
     float remaining() const { return controller_.remaining(); }
 
+    // Why the last update ended the leg, for whoever must say which point is held.
+    enum class Loss : uint8_t { NONE = 0, POSE, HEADING, CAMERA_GAP, UNCERTAINTY, CONTROLLER };
+    Loss loss() const { return loss_; }
+    // How well the point is known now (1 sigma, metres, the larger axis), and the
+    // capture time of the last camera observation the leg took.
+    float displacementSigma() const {
+        return std::fmax(estimator_.displacementSigma(false), estimator_.displacementSigma(true));
+    }
+    uint64_t lastCaptureUs() const { return last_capture_us_; }
+
 private:
+    Loss loss_ = Loss::NONE;
+    Status lost(Loss why) { loss_ = why; return Status::LOST_VELOCITY; }
     static constexpr uint64_t settle_age_us = 250000;
     static constexpr unsigned history_capacity = 64;
     // Model aid: at most every 50 ms, never newer than 200 ms (or the camera's own

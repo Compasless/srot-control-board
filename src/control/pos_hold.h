@@ -26,7 +26,11 @@
 //    hands over its own. ArduSub re-initialises its controller, so the hull
 //    drifts until they rebuild.
 //  - A leg that ends with flow still fresh (an attitude reset, the distance
-//    budget spent on a long hold) is re-taken in the same tick, silently.
+//    budget spent on a long hold) is re-taken in the same tick, with no gap in
+//    the demand. It is a new point all the same: anchor() counts every origin,
+//    reacquisitions() every one taken after a loss, lastLoss() why the last leg
+//    ended, so a mission can tell a held point from a re-taken one (mav_stream
+//    PH_V, PH_STAT).
 //  - In a camera gap the board's learnt model carries the hold (up to 3 s, the
 //    leg's own limit). Past that, the sticks are given back as in DEPTH_HOLD,
 //    as FlowHold does below its quality floor, and the hold is taken again by
@@ -55,7 +59,13 @@ public:
     static constexpr float NUDGE_FLOOR = 0.01f;    // below this a demand is noise
     static constexpr float NUDGE_SPEED = 0.05f;    // m/s the point moves at the deadband's edge
 
-    bool enter(fused_distance::Leg& leg, uint64_t now, const vision_speed_bench::Receiver& flow) {
+    // `brake` false: hold the point the hull is at now, as a path's endpoint,
+    // instead of letting it ride the braking (the pilot's release, the default).
+    bool enter(fused_distance::Leg& leg, uint64_t now, const vision_speed_bench::Receiver& flow,
+               bool brake = true) {
+        brake_ = brake;
+        reacquisitions_ = 0;
+        last_loss_ = fused_distance::Leg::Loss::NONE;
         if (!restart(leg, now, flow)) {
             state_ = State::NO_FLOW;
             return false;
@@ -70,6 +80,9 @@ public:
     }
 
     State state() const { return state_; }
+    uint32_t anchor() const { return anchor_; }
+    uint32_t reacquisitions() const { return reacquisitions_; }
+    fused_distance::Leg::Loss lastLoss() const { return last_loss_; }
 
     // `pilot_fwd`/`pilot_lat` are the sticks as demand (expo and PILOT_SPEED applied);
     // `stick_*` the raw sticks, to tell held from centred. `fwd`/`lat` come back as
@@ -85,9 +98,11 @@ public:
                             std::fabs(stick_lat) > STICK_DEADBAND;
         if (state_ == State::NO_FLOW) {
             if (sticks || !restart(leg, now, flow)) return ev;
+            ++reacquisitions_;
             ev.regained = true;
         } else if (sticks) {
             state_ = State::PILOT;
+            brake_ = true;                     // a pilot's release rides the braking
             return ev;
         } else if (state_ == State::PILOT) {
             if (!restart(leg, now, flow)) {
@@ -108,7 +123,7 @@ public:
         }
         float f = 0, r = 0;
         if (leg.update(now, flow, dt, cap, f, r) != fused_distance::Leg::Status::RUNNING &&
-            !(restart(leg, now, flow) &&
+            !(note_loss(leg) && restart(leg, now, flow) && ++reacquisitions_ &&
               leg.update(now, flow, dt, cap, f, r) == fused_distance::Leg::Status::RUNNING)) {
             state_ = State::NO_FLOW;
             ev.lost = true;
@@ -127,12 +142,21 @@ private:
     State state_ = State::NO_FLOW;
     float north_ = 0, east_ = 0, brake_s_ = 0;
     uint64_t carried_us_ = 0;
+    bool brake_ = true;
+    uint32_t anchor_ = 0, reacquisitions_ = 0;
+    fused_distance::Leg::Loss last_loss_ = fused_distance::Leg::Loss::NONE;
+
+    bool note_loss(const fused_distance::Leg& leg) {
+        last_loss_ = leg.loss();
+        return true;
+    }
 
     bool restart(fused_distance::Leg& leg, uint64_t now, const vision_speed_bench::Receiver& flow) {
         if (!leg.startHold(SPEED_CAP, now, flow)) return false;
+        ++anchor_;
         if (carried_us_ && now >= carried_us_ && now - carried_us_ <= CARRY_US)
             leg.setIntegralsEarth(north_, east_);
-        state_ = State::BRAKING;
+        state_ = brake_ ? State::BRAKING : State::HOLDING;
         brake_s_ = 0;
         return true;
     }
