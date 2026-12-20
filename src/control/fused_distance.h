@@ -69,18 +69,28 @@ public:
     // Hold the point the hull is at now (braking: the anchor follows until it stops).
     void reanchor() { controller_.reanchor(estimator_); }
     float speed() const { return std::hypot(estimator_.vx(), estimator_.vy()); }
+    // Move the held point by a body-frame step (metres): the hull is then that
+    // far short of it, and the leg's own loop carries it there.
+    void nudge(float forward, float right) {
+        float x, y;
+        rotate(pose_.yaw - reference_yaw_, forward, right, x, y);
+        estimator_.shiftDisplacement(-x, -y);
+    }
     float heading() const { return reference_yaw_; }
     // The current-cancelling integrals, as an earth-frame pair, so a new hold at
     // another heading starts with them instead of from zero.
+    // A sway leg's along axis is the leg frame's y.
     void integralsEarth(float& north, float& east) const {
         float a, c;
         controller_.integrals(a, c);
-        rotate(reference_yaw_, a, c, north, east);
+        const bool sway = controller_.sway();
+        rotate(reference_yaw_, sway ? c : a, sway ? a : c, north, east);
     }
     void setIntegralsEarth(float north, float east) {
-        float a, c;
-        rotate(-reference_yaw_, north, east, a, c);
-        controller_.setIntegrals(a, c);
+        float x, y;
+        rotate(-reference_yaw_, north, east, x, y);
+        const bool sway = controller_.sway();
+        controller_.setIntegrals(sway ? y : x, sway ? x : y);
     }
     float crossTrack() const { return controller_.crossTrack(); }
     float travelled() const { return controller_.travelled(); }
@@ -117,9 +127,13 @@ public:
     Status update(uint64_t now, const vision_speed_bench::Receiver& sample, float dt,
                   float cap, float& forward, float& right) {
         forward = right = 0;
+        // The leg frame is fixed to the earth at the reference heading: samples
+        // come in by their own heading and demands go out by the heading now. A
+        // move refuses a heading that wandered off; a hold keeps its point
+        // through a pilot's turn.
         if (pose_.generation != leg_generation_ || !poseValid(now) || !last_capture_us_ || now < last_predict_us_ ||
             now - last_predict_us_ > 30000 ||
-            std::fabs(angle(pose_.yaw - reference_yaw_)) > 0.17f) return Status::LOST_VELOCITY;
+            (!hold_ && std::fabs(angle(pose_.yaw - reference_yaw_)) > 0.17f)) return Status::LOST_VELOCITY;
         last_predict_us_ = now;
 
         float ax = 0, ay = 0;
