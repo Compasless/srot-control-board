@@ -796,8 +796,8 @@ count admitted named-value and other bytes. `TX_DROP` counts rejected frames,
 including `TX_HB_DRP` heartbeats. Reliable command replies use a separate path.
 ICM builds pace bulk named diagnostics at up to four frames per 10 ms pass
 with a 512-byte reserve. Values retain their snapshot time and expire after
-400 ms or on replacement. KILL, KILL_FAULT, ICM_CTRL, ICM_REF and FRAME_ACT
-remain immediate.
+400 ms or on replacement. KILL, KILL_FAULT, KILL_ST, KILL_INH, ICM_CTRL, ICM_REF and
+FRAME_ACT remain immediate.
 
 After bias seeding, each new aligned BNO reference is classified once.
 `REF_OLD` counts ages above 35 ms, `REF_HIST` missing alignment history,
@@ -1056,6 +1056,12 @@ selector to a different actuator.
   packet without that reason, and NaN when the auxiliary link is invalid. Existing
   `KILL` Boolean meaning is unchanged. See
   [`docs/SECOND_BOARD_FAULTS.md`](docs/SECOND_BOARD_FAULTS.md).
+- `KILL_ST` is the kill state the control loop acts on, sent whether or not the power
+  board is in reach: 0 clear by the power board, 1 cut, 2 unknown, 3 clear witnessed by
+  the ESCs (`KILL_ESC_WIT`, the power board's ESP-NOW silenced underwater). `KILL` goes
+  silent with that link; `KILL_ST` does not. Absent before the control loop's first
+  tick. `KILL_INH` is 1 while the output inhibit those states latch is set (cleared only
+  by disarming).
 - Mission upload requests and all mission replies target the actual requester's
   MAVLink system/component. Items from a different upload peer cannot advance
   the active upload. Mission execution remains unimplemented (upstream #38).
