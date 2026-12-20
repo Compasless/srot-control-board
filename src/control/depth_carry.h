@@ -19,8 +19,8 @@ inline bool keepsController(FlightMode prev, FlightMode next, bool armed, bool d
     const bool held = prev == FlightMode::DEPTH_HOLD || prev == FlightMode::POS_HOLD;
     if (held && (next == FlightMode::AUTO || next == FlightMode::DEPTH_HOLD ||
                  next == FlightMode::POS_HOLD)) return true;
-    if (prev == FlightMode::AUTO && next == FlightMode::POS_HOLD) return true;
-    if (prev == FlightMode::AUTO && next == FlightMode::DEPTH_HOLD) return completed_move_handoff;
+    if (prev == FlightMode::AUTO && (next == FlightMode::DEPTH_HOLD || next == FlightMode::POS_HOLD))
+        return completed_move_handoff;
     return false;
 }
 

@@ -1886,7 +1886,11 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                         control.mv_done_seq = prev_mv_seq;
                         control.mv_done_outcome = outcome;
                         if (handoff) {
-                            control.mode = in.depth_ok ? FlightMode::DEPTH_HOLD : FlightMode::STABILIZE;
+                            // POS_HOLD's own entry check runs on the next tick and falls
+                            // to DEPTH_HOLD, with the reason, if flow is gone.
+                            control.mode = !in.depth_ok ? FlightMode::STABILIZE
+                                : control.mv_return_pos_hold ? FlightMode::POS_HOLD
+                                : FlightMode::DEPTH_HOLD;
                             // Only an input received after the handoff can take over.
                             control.sp_stamp_ms = 0;
                             control.pilot_source_valid = false;

@@ -287,6 +287,10 @@ struct ControlState {
     uint32_t    mv_running_seq = 0;  // active control-loop request, even during handover
     uint32_t    mv_displaced_seq = 0;
     MoveOutcome mv_displaced_outcome = MoveOutcome::NONE;
+    // Moves started from POS_HOLD hand back to POS_HOLD, so a run of verbs keeps its
+    // point between them instead of drifting in DEPTH_HOLD. Set at admission from a
+    // mode other than AUTO; a move admitted in AUTO keeps the run's choice.
+    bool mv_return_pos_hold = false;
 };
 
 // -----------------------------------------------------------------------------
