@@ -80,6 +80,9 @@ static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
 }
 
 bool begin() {
+#ifdef SROT_QEMU_BOOT
+    return false;          // QEMU has no Wi-Fi PHY: the no-link path, as with no second board
+#endif
     // The delayed Arduino STA_START event reapplies this cached sleep setting.
     WiFi.setSleep(false);
     if (!WiFi.mode(WIFI_STA)) return false;

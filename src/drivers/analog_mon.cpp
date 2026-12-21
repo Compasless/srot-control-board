@@ -31,6 +31,9 @@ void begin() {
 // after a battery divider is easily several hundred millivolts. Scaling calibrated millivolts
 // by the divider ratio fixes the cause instead of tuning around it.
 static float readAvgMv(uint8_t pin) {
+#ifdef SROT_QEMU_BOOT
+    (void)pin; return 0.0f;     // QEMU has no SAR ADC: a conversion never completes
+#endif
     uint32_t sum = 0;
     for (uint8_t i = 0; i < OVERSAMPLE; ++i) sum += analogReadMilliVolts(pin);
     return (float)sum / OVERSAMPLE;
@@ -59,7 +62,9 @@ void read(Sample& out, float volt_mult, float curr_mult, bool leak_enable) {
     // Current is left on raw counts: its multiplier is sensor-specific and uncalibrated
     // either way, and CURR is display-only (no failsafe consumes it).
     uint32_t csum = 0;
+#ifndef SROT_QEMU_BOOT
     for (uint8_t i = 0; i < OVERSAMPLE; ++i) csum += analogRead(s_curr_pin);
+#endif
     out.curr = ((float)csum / OVERSAMPLE) * curr_mult;
     out.leak = leak_enable && (digitalRead(s_leak_pin) == (LEAK_ACTIVE_HIGH ? HIGH : LOW));
 }

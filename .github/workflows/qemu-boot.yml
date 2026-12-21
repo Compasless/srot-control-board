@@ -1,0 +1,62 @@
+name: QEMU boot smoke test
+
+# Free and quota-less: Espressif's own QEMU on the runner, no account or token.
+# test/qemu/boot.sh is the check; a person runs the same script at a desk.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    name: esp32-icm-mongla boots in QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      QEMU_TAG: esp-develop-9.2.2-20261109
+      QEMU_ASSET: qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+      QEMU_SHA256: fbc3bffa9fa71192847969a627a584aabe2e86d85bed4902a096ff06c2b8a815
+    steps:
+      - name: Check out the proposed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the vehicle image and its QEMU twin without flashing
+        run: |
+          set -o pipefail
+          python3 -m venv "$RUNNER_TEMP/pio-venv"
+          "$RUNNER_TEMP/pio-venv/bin/python" -m pip install --disable-pip-version-check 'platformio==6.2.0'
+          "$RUNNER_TEMP/pio-venv/bin/python" -m platformio run -e esp32-icm-mongla -e esp32-icm-mongla-qemu -j 2
+      - name: Install the pinned emulator, checksum verified
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libslirp0 libpixman-1-0 libsdl2-2.0-0 libgcrypt20 zlib1g
+          curl -fsSL -o "$RUNNER_TEMP/qemu.tar.xz" \
+            "https://github.com/espressif/qemu/releases/download/${QEMU_TAG}/${QEMU_ASSET}"
+          echo "${QEMU_SHA256}  $RUNNER_TEMP/qemu.tar.xz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/qemu.tar.xz"
+          "$RUNNER_TEMP/qemu/bin/qemu-system-xtensa" --version
+      - name: The vehicle image boots to its banner; only the radio PHY QEMU lacks may panic
+        run: |
+          mkdir -p "$RUNNER_TEMP/radio"
+          QEMU="$RUNNER_TEMP/qemu/bin/qemu-system-xtensa" BOOT_OUT="$RUNNER_TEMP/radio" \
+            bash test/qemu/boot.sh esp32-icm-mongla 90 radio
+      - name: Every task runs past the banner with no panic, reset or stall
+        run: |
+          mkdir -p "$RUNNER_TEMP/no-radio"
+          QEMU="$RUNNER_TEMP/qemu/bin/qemu-system-xtensa" BOOT_OUT="$RUNNER_TEMP/no-radio" \
+            bash test/qemu/boot.sh esp32-icm-mongla-qemu 120 no-radio
+      - name: Keep the serial logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qemu-serial-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/radio/serial.log
+            ${{ runner.temp }}/no-radio/serial.log
+          if-no-files-found: ignore
