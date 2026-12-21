@@ -1552,7 +1552,16 @@ static bool sendVelocityModel() {
     mavlink_message_t m;
     mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, "VM_V", p.t_us,
                                 p.vx, p.vy, p.sigma_x > p.sigma_y ? p.sigma_x : p.sigma_y);
-    return mav::tx(m);
+    if (!mav::tx(m)) return false;
+    // VM_C, the current the model estimates, on the same board time as VM_V so
+    // the companion joins them exactly: x, y body m/s^2, z the sigma. Only once
+    // a fit predicts; before that nothing is sent, never a zero.
+    if (std::isfinite(p.current_x)) {
+        mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, "VM_C", p.t_us,
+                                    p.current_x, p.current_y, p.current_sigma);
+        mav::tx(m);
+    }
+    return true;
 }
 #endif
 
