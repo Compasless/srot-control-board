@@ -29,44 +29,46 @@ int main() {
     g_params.fs_gcs_sysid = 255;
     g_params.fs_gcs_compid = 191;
     host_millis = 1000;
+    auto& control = g_state.control.companion_velocity;
 
+    // A busy lock at acceptance leaves the sample pending. The telemetry report
+    // no longer delivers it (srot #226: it is skipped for a whole parameter
+    // download); the delivery step on the next task pass does.
     g_state.mtx_control->fail_next = 1;
     sample(900000);
     assert(s_speed_bench.accepted == 1 && s_speed_bench.rejected == 0);
+    assert(control.capture_us == 0 && s_velocity_mailbox.pending());
     reportBenchVelocity(host_millis);
-    assert(g_state.control.companion_velocity.capture_us == 0);
-    host_millis += 10;
-    reportBenchVelocity(host_millis);
-    assert(g_state.control.companion_velocity.capture_us == 900000);
+    assert(control.capture_us == 0);
+    deliverBenchVelocity();
+    assert(control.capture_us == 900000 && s_velocity_mailbox.delivered() == 1);
 
-    // Publication retries also run inside the telemetry report's 200 ms rate limit.
+    // With the lock free a sample reaches control on acceptance, armed or not.
     g_state.control.armed = true;
     sample(950000);
-    sample(2000000);
-    g_state.mtx_control->fail_next = 1;
-    reportBenchVelocity(++host_millis);
-    assert(g_state.control.companion_velocity.capture_us == 900000);
-    reportBenchVelocity(++host_millis);
-    assert(g_state.control.companion_velocity.capture_us == 950000);
-    assert(g_state.control.companion_velocity.accepted == 2);
-    assert(g_state.control.companion_velocity.rejected == 1);
+    assert(control.capture_us == 950000);
+    sample(2000000);                                   // from the future: refused
+    assert(control.capture_us == 950000);
+    assert(s_speed_bench.accepted == 2 && s_speed_bench.rejected == 1);
 
-    // A burst keeps every admission count and hands the latest sample to control.
+    // A burst behind a busy lock: the newest replaces the pending one, counted,
+    // and every admission is still counted by the receiver.
+    g_state.mtx_control->fail_next = 1;
     for (uint64_t stamp = 951000; stamp <= 960000; stamp += 1000) sample(stamp);
-    sample(970000, 191);
-    sample(980000, MAV_COMP_ID_CAMERA, NAN);
-    reportBenchVelocity(++host_millis);
-    assert(g_state.control.companion_velocity.capture_us == 960000);
-    assert(g_state.control.companion_velocity.accepted == 12);
-    assert(g_state.control.companion_velocity.rejected == 3);
+    sample(970000, 191);                               // wrong component
+    sample(980000, MAV_COMP_ID_CAMERA, NAN);           // invalid variance
+    assert(control.capture_us == 960000);
+    assert(s_speed_bench.accepted == 12 && s_speed_bench.rejected == 3);
+    assert(s_velocity_mailbox.replaced() == 1 && s_velocity_mailbox.delivered() == 11);
+    deliverBenchVelocity();                            // nothing new: nothing re-delivered
+    assert(s_velocity_mailbox.delivered() == 11);
 
+    // Freshness is judged on the original capture time, not on delivery.
     sample(990000);
-    g_state.mtx_control->fail_next = 1;
-    reportBenchVelocity(++host_millis);
     host_millis = 1500;
-    reportBenchVelocity(host_millis);
-    assert(g_state.control.companion_velocity.capture_us == 990000);
-    assert(!g_state.control.companion_velocity.fresh(esp_timer_get_time()));
-    assert(g_state.mtx_control->misses == 3);
-    puts("velocity receiver: mutex retry, armed/disarmed admissions, bursts and original capture freshness PASS");
+    deliverBenchVelocity();
+    assert(control.capture_us == 990000);
+    assert(!control.fresh(esp_timer_get_time()));
+    assert(g_state.mtx_control->misses == 2);
+    puts("velocity receiver: delivery outside telemetry, lock retry, newest-wins bursts, counts and original capture freshness PASS");
 }

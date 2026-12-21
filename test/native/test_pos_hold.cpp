@@ -25,6 +25,7 @@
 //     within 15 cm, and a 1 s gap within 3 cm;
 //   - the model's current comes within 0.03 m/s^2 of the true 0.1.
 #include "control/pos_hold.h"
+#include "control/hold_record.h"
 #include "control/velocity_model.h"
 #include <cassert>
 #include <cmath>
@@ -352,6 +353,54 @@ int main() {
         printf("path endpoint at 0.05 m/s: %.3f m off without braking, %.3f m with\n",
                (double)back[0], (double)back[1]);
         assert(back[0] < .01f && back[1] > back[0]);
+    }
+    {   // The hold's record says when the point is only predicted (srot #227):
+        // camera every 133 ms (7.5 Hz) staggered against 10 Hz reports, then
+        // frozen for 1 s, then back. Every invocation is counted.
+        Rig r; r.period_us = 132000; r.age_us = 40000;
+        r.now = 528000;                        // on the camera's grid
+        r.warm();
+        assert(r.hold.enter(r.leg, r.now, r.cam, false));
+        const uint32_t inv = r.hold.invocation();
+        auto snap = [&] {
+            hold_record::Snapshot s;
+            s.kind = 2; s.invocation = r.hold.invocation(); s.anchor = r.hold.anchor();
+            s.state = uint8_t(r.hold.state());
+            s.holding = r.hold.state() == State::BRAKING || r.hold.state() == State::HOLDING;
+            s.capture_us = r.leg.lastCaptureUs();
+            return hold_record::evidence(s, r.now);
+        };
+        int observed = 0, predicted = 0;
+        for (int i = 0; i < 1500; ++i) {       // 3 s with the camera
+            r.tick();
+            if (i % 50 == 0) (snap() == hold_record::Evidence::OBSERVED ? observed : predicted)++;
+        }
+        assert(observed == 30 && predicted == 0);
+        r.camera = false;
+        // Frozen: observed until the newest capture passes the settle age,
+        // predicted while the leg runs on, unavailable once the hold is lost;
+        // never observed again, and in that order.
+        int phase = 0;                         // 0 observed, 1 predicted, 2 unavailable
+        double predicted_s = 0;
+        bool ordered = true;
+        for (int i = 0; i < 500; ++i) {        // 1 s frozen
+            r.tick();
+            const auto e = snap();
+            const int p = e == hold_record::Evidence::OBSERVED ? 0
+                        : e == hold_record::Evidence::PREDICTED ? 1 : 2;
+            if (p < phase) ordered = false;
+            phase = p;
+            if (p == 1) predicted_s += .002;
+        }
+        r.camera = true;
+        for (int i = 0; i < 1500; ++i) r.tick();
+        printf("record evidence: %d observed with the camera; frozen: predicted for %.3f s, then %s; %s after it returns\n",
+               observed, predicted_s, phase == 2 ? "unavailable" : "NOT unavailable",
+               snap() == hold_record::Evidence::OBSERVED ? "observed" : "NOT observed");
+        assert(ordered && phase == 2 && predicted_s > .05);
+        assert(snap() == hold_record::Evidence::OBSERVED);
+        assert(r.hold.invocation() == inv);
+        assert(r.hold.enter(r.leg, r.now, r.cam) && r.hold.invocation() == inv + 1);
     }
     {   // The velocity model carries a camera gap in a current (Q_DIST's sweep).
         bool lost; double lost_at;

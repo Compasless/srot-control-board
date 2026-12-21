@@ -1649,19 +1649,40 @@ void update(uint32_t now) {
     // the velocity the companion's filter falls back on in a camera gap.
     static uint32_t t_vm = 0;
     if (now - t_vm >= 100 && sendVelocityModel()) t_vm = now;
-    // Which point a flow hold is holding, 10 Hz while one runs. PH_V: x the
-    // anchor ID (one per origin), y the reacquisitions (origins taken after a
-    // loss), z the displacement sigma (m), time the last camera capture the
-    // hold took. PH_STAT: kind + 4 * state + 16 * loss (movement::HoldReport).
+    // Which point a flow hold is holding, 10 Hz while one runs, as ONE record
+    // (hold_record.h: DEBUG_FLOAT_ARRAY PH_REC), and one exit record when it
+    // stops. PH_V and PH_STAT stay for older companions: PH_V x the anchor ID,
+    // y the reacquisitions, z the displacement sigma (m), time the last camera
+    // capture; PH_STAT kind + 4 * state + 16 * loss.
     static uint32_t t_ph = 0;
-    movement::HoldReport hr;
-    if (now - t_ph >= 100 && movement::holdReport(hr)) {
+    static uint16_t ph_seq = 0;
+    static bool ph_active = false;
+    static hold_record::Snapshot ph_last;
+    static const uint32_t ph_session = esp_random() & 0xFFFFFFu;
+    hold_record::Snapshot hr;
+    const bool active = movement::holdSnapshot(hr);
+    if ((active && now - t_ph >= 100) || (!active && ph_active)) {
         t_ph = now;
+        if (!active) {                     // the exit record: kind NONE, last anchor kept
+            hr = ph_last;
+            hr.kind = 0;
+            hr.holding = false;
+        }
+        const uint64_t now_us = esp_timer_get_time();
+        float data[58] = {};
+        hold_record::pack(hr, now_us, ph_session, data);
         mavlink_message_t m;
-        mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, "PH_V", hr.capture_us,
-                                    float(hr.anchor), float(hr.reacquisitions), hr.sigma_m);
+        mavlink_msg_debug_float_array_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, now_us, "PH_REC",
+                                           ph_seq++, data);
         mav::tx(m);
-        sendNamed(now, "PH_STAT", float(hr.kind + 4 * hr.state + 16 * hr.loss));
+        if (active) {
+            mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, "PH_V", hr.capture_us,
+                                        float(hr.anchor), float(hr.reacquisitions), hr.sigma_m);
+            mav::tx(m);
+            sendNamed(now, "PH_STAT", float(hr.kind + 4 * hr.state + 16 * hr.loss));
+            ph_last = hr;
+        }
+        ph_active = active;
     }
 #endif
 #ifdef SROT_ICM42605

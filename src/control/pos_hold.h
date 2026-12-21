@@ -64,6 +64,7 @@ public:
     bool enter(fused_distance::Leg& leg, uint64_t now, const vision_speed_bench::Receiver& flow,
                bool brake = true) {
         brake_ = brake;
+        ++invocation_;
         reacquisitions_ = 0;
         last_loss_ = fused_distance::Leg::Loss::NONE;
         if (!restart(leg, now, flow)) {
@@ -81,6 +82,9 @@ public:
 
     State state() const { return state_; }
     uint32_t anchor() const { return anchor_; }
+    // One per enter(): a timed HOLD and the pilot's POS_HOLD entered later are
+    // different invocations even when their anchor numbers line up.
+    uint32_t invocation() const { return invocation_; }
     uint32_t reacquisitions() const { return reacquisitions_; }
     fused_distance::Leg::Loss lastLoss() const { return last_loss_; }
 
@@ -143,7 +147,7 @@ private:
     float north_ = 0, east_ = 0, brake_s_ = 0;
     uint64_t carried_us_ = 0;
     bool brake_ = true;
-    uint32_t anchor_ = 0, reacquisitions_ = 0;
+    uint32_t anchor_ = 0, reacquisitions_ = 0, invocation_ = 0;
     fused_distance::Leg::Loss last_loss_ = fused_distance::Leg::Loss::NONE;
 
     bool note_loss(const fused_distance::Leg& leg) {
