@@ -205,11 +205,13 @@ public:
         return std::fmax(estimator_.displacementSigma(false), estimator_.displacementSigma(true));
     }
     uint64_t lastCaptureUs() const { return last_capture_us_; }
+    // A camera observation younger than this vouches for the hull now; older,
+    // the leg runs on its prediction (hold_record evidence, the dwell's gate).
+    static constexpr uint64_t settle_age_us = 250000;
 
 private:
     Loss loss_ = Loss::NONE;
     Status lost(Loss why) { loss_ = why; return Status::LOST_VELOCITY; }
-    static constexpr uint64_t settle_age_us = 250000;
     static constexpr unsigned history_capacity = 64;
     // Model aid: at most every 50 ms, never newer than 200 ms (or the camera's own
     // latency plus 50 ms), and a gap no longer than 3 s even with a model.
