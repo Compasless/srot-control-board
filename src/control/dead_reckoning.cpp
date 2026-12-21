@@ -55,10 +55,10 @@ void step(const Inputs& in, const vision_speed_bench::Receiver& camera) {
     p.blind_s = s_model.blindSeconds(in.now_us);
     const auto& rx = s_model.learner(0, M::INPUT_RPM);
     const auto& ry = s_model.learner(1, M::INPUT_RPM);
-    if (rx.known(0.0f)) p.flags |= FLAG_RPM_KNOWN_X;
-    if (ry.known(0.0f)) p.flags |= FLAG_RPM_KNOWN_Y;
-    if (s_model.learner(0, M::INPUT_DEMAND).known(0.0f)) p.flags |= FLAG_DEMAND_KNOWN_X;
-    if (s_model.learner(1, M::INPUT_DEMAND).known(0.0f)) p.flags |= FLAG_DEMAND_KNOWN_Y;
+    if (s_model.known(0, M::INPUT_RPM, 0.0f)) p.flags |= FLAG_RPM_KNOWN_X;
+    if (s_model.known(1, M::INPUT_RPM, 0.0f)) p.flags |= FLAG_RPM_KNOWN_Y;
+    if (s_model.known(0, M::INPUT_DEMAND, 0.0f)) p.flags |= FLAG_DEMAND_KNOWN_X;
+    if (s_model.known(1, M::INPUT_DEMAND, 0.0f)) p.flags |= FLAG_DEMAND_KNOWN_Y;
     if (rx.reversed() || ry.reversed()) p.flags |= FLAG_REVERSED;
     if (rpm_ok) p.flags |= FLAG_RPM_INPUT;
     if (s_model.carries(0, rpm_ok, u_fwd, in.demand_fwd) && s_model.carries(1, rpm_ok, u_right, in.demand_lat))
