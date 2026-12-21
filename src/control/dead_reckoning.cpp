@@ -63,6 +63,10 @@ void step(const Inputs& in, const vision_speed_bench::Receiver& camera) {
     if (rpm_ok) p.flags |= FLAG_RPM_INPUT;
     if (s_model.carries(0, rpm_ok, u_fwd, in.demand_fwd) && s_model.carries(1, rpm_ok, u_right, in.demand_lat))
         p.flags |= FLAG_CARRIED;
+    float bx, by, sx, sy;
+    if (s_model.currentOf(0, bx, sx) && s_model.currentOf(1, by, sy)) {
+        p.current_x = bx; p.current_y = by; p.current_sigma = sx > sy ? sx : sy;
+    }
     portENTER_CRITICAL(&s_mux);
     s_published = p;
     s_have = true;

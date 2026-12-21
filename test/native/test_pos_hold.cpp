@@ -410,7 +410,8 @@ int main() {
         assert(lost && lost_at < .4);
         ModelRig r; r.learn(); r.hull.cn = .1f;
         const float w29 = r.gap(2.9f, lost, lost_at);
-        const float b = r.vm.learner(0, velocity_model::Model::INPUT_DEMAND).current();
+        float b = NAN, b_sigma = NAN;            // what VM_C sends
+        assert(r.vm.currentOf(0, b, b_sigma) && b_sigma > 0.0f && b_sigma < .05f);
         printf("model, 0.1 m/s^2 current: 2.9 s gap %s, worst %.3f m; current estimate %.3f m/s^2\n",
                lost ? "LOST" : "held", w29, b);
         assert(!lost && w29 < .15f && std::fabs(b - .1f) < .03f);

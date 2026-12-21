@@ -40,6 +40,9 @@ struct Published {
     uint8_t source_x = 0, source_y = 0;  // velocity_model::Model::Source, 0..4
     uint8_t flags = 0;
     float blind_s = 1e9f;              // since the last camera sample
+    // The current the fit in use estimates, body frame, m/s^2, and the larger
+    // axis's sigma (velocity_model.h, the b term); NaN before any fit predicts.
+    float current_x = NAN, current_y = NAN, current_sigma = NAN;
 };
 
 void step(const Inputs& in, const vision_speed_bench::Receiver& camera);

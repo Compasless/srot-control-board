@@ -385,6 +385,14 @@ public:
                unforced(axis, rpm_ok, u_rpm, u_demand);
     }
     const Learner& learner(int axis, Input in) const { return learn_[axis][in]; }
+    // The current on an axis from the fit that carries it, if that fit predicts.
+    bool currentOf(int k, float& b, float& sigma) const {
+        const Learner& l = learn_[k][learn_[k][INPUT_RPM].excited() >= learn_[k][INPUT_DEMAND].excited() ? INPUT_RPM : INPUT_DEMAND];
+        if (!l.fitted()) return false;
+        b = l.current();
+        sigma = std::sqrt(l.currentVar() > 0.0f ? l.currentVar() : 0.0f);
+        return true;
+    }
     // Trusted to carry an input of this sign: the fit with the current and the
     // witness without it both honest (a fault fails the witness; a current the
     // witness tolerates is carried by the better fit).
