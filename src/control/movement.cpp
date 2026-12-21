@@ -100,19 +100,31 @@ void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_
     s_velocity_now = now_us;
 }
 #ifdef SROT_FUSED_DISTANCE
-static uint32_t s_hold_stepped_ms = 0;
-static uint8_t s_hold_kind = 0;
+static hold_record::Published s_hold_published;
+static uint64_t stepClockUs() { return uint64_t(millis()) * 1000u; }
 
-bool holdReport(HoldReport& out) {
-    if (!s_hold_kind || millis() - s_hold_stepped_ms > 100) return false;
-    out.anchor = s_pos_hold.anchor();
-    out.reacquisitions = s_pos_hold.reacquisitions();
-    out.kind = s_hold_kind;
-    out.state = uint8_t(s_pos_hold.state());
-    out.loss = uint8_t(s_pos_hold.lastLoss());
-    out.sigma_m = s_fused_leg.displacementSigma();
-    out.capture_us = s_fused_leg.lastCaptureUs();
-    return true;
+// Called by the control task after each hold step: the whole record at once.
+static void publishHold(uint8_t kind, uint64_t now_us) {
+    hold_record::Snapshot s;
+    s.step_us = now_us;
+    s.kind = kind;
+    s.invocation = s_pos_hold.invocation();
+    s.anchor = s_pos_hold.anchor();
+    s.reacquisitions = s_pos_hold.reacquisitions();
+    s.state = uint8_t(s_pos_hold.state());
+    s.loss = uint8_t(s_pos_hold.lastLoss());
+    s.holding = s_pos_hold.state() == pos_hold::State::BRAKING ||
+                s_pos_hold.state() == pos_hold::State::HOLDING;
+    s.sigma_m = s_fused_leg.displacementSigma();
+    s.capture_us = s_fused_leg.lastCaptureUs();
+    s_hold_published.write(s);
+}
+
+bool holdSnapshot(hold_record::Snapshot& out) {
+    if (!s_hold_published.read(out) || !out.kind) return false;
+    // step_us is on the millis() clock (stepClockUs): only its staleness is read here.
+    const uint64_t now = stepClockUs();
+    return now >= out.step_us && now - out.step_us <= 100000;   // no step for 100 ms: none runs
 }
 
 bool posHoldEnter() {
@@ -127,8 +139,7 @@ void posHoldStep(float stick_fwd, float stick_lat, float stick_yaw, float dt,
     const pos_hold::Event ev = s_pos_hold.step(s_fused_leg, s_velocity_now, s_velocity, dt,
         constrain(g_params.move_cruise_max, 0.0f, 1.0f), stick_fwd, stick_lat, stick_yaw,
         pilot_fwd, pilot_lat, fwd, lat);
-    s_hold_kind = 1;
-    s_hold_stepped_ms = millis();
+    publishHold(1, stepClockUs());
     if (ev.lost)
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "POS_HOLD lost flow: sticks, depth and heading only");
     if (ev.regained)
@@ -529,8 +540,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
                 float fwd = 0, lat = 0;
                 const pos_hold::Event ev = s_pos_hold.step(s_fused_leg, s_velocity_now, s_velocity, dt,
                     constrain(g_params.move_cruise_max, 0.0f, 1.0f), 0, 0, 0, 0, 0, fwd, lat);
-                s_hold_kind = 2;
-                s_hold_stepped_ms = millis();
+                publishHold(2, stepClockUs());
                 d.fwd = fwd;
                 d.lat = lat;
                 if (ev.lost)
