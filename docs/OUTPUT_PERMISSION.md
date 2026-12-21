@@ -12,7 +12,7 @@ state. Reading a demand, transmitting it to the Pico or receiving telemetry neve
 refreshes this producer timestamp. The timestamp may legitimately be zero at boot;
 the separate validity flag distinguishes an unpublished value.
 
-The calibration follow-up for Mongla issue #525 also requires a complete valid
+The calibration follow-up for Arati issue #525 also requires a complete valid
 motor-direction snapshot. A calibration-mutex miss retains the prior complete
 snapshot, including every negative sign; it never invents positive polarity.
 Before the first successful snapshot, or after a successful read of an invalid

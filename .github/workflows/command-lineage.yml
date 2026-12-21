@@ -21,12 +21,12 @@ jobs:
         environment:
           - esp32doit-devkit-v1
           - esp32-rmt
-          - esp32-mongla7-fused-distance
+          - esp32-arati7-fused-distance
           - esp32-icm-bench
           - esp32-icm-control-check
           - esp32-icm-usb-check
-          - esp32-icm-mongla
-          - esp32-icm-mongla-usb-check
+          - esp32-icm-arati
+          - esp32-icm-arati-usb-check
           - pico
     env:
       PLATFORMIO_SETTING_ENABLE_TELEMETRY: 'no'
@@ -55,7 +55,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_icm_mount.py
           PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_icm_timing.py
       - name: Run native estimator and allocator regressions
-        if: matrix.environment == 'esp32-mongla7-fused-distance'
+        if: matrix.environment == 'esp32-arati7-fused-distance'
         run: |
           set -o pipefail
           python3 test/output_permission/run.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/output-permission.log"
@@ -78,7 +78,7 @@ jobs:
           sha256sum ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.elf" ".pio/build/$FIRMWARE_ENVIRONMENT/firmware.bin" ".pio/build/$FIRMWARE_ENVIRONMENT/$extra_image" > "$RUNNER_TEMP/command-evidence/image-sha256.txt"
           PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/pio-venv/bin/python" tools/build_manifest.py --profile "$FIRMWARE_ENVIRONMENT" --evidence "$RUNNER_TEMP/command-evidence" --core-dir "$PLATFORMIO_CORE_DIR"
       - name: Replay shared-port NACKs in the generated IDF completion handler
-        if: matrix.environment == 'esp32-icm-mongla'
+        if: matrix.environment == 'esp32-icm-arati'
         run: python3 test/host/test_i2c_recovery.py ".pio/build/$FIRMWARE_ENVIRONMENT/bounded-i2c-source/i2c.c"
       - name: Verify offline ICM vibration and rate analysis
         if: matrix.environment == 'esp32-icm-control-check'
@@ -112,8 +112,8 @@ jobs:
                       'esp32-icm-bench': ('thruster_link::send(', 'Task_IcmRead(void*)'),
                       'esp32-icm-control-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'Task_ControlLoop(void*)::notch', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'icm_control_sample::publish(', 'icm_control_sample::take(', 'sd_log::queueIcmFilter(', 'sd_log::writeIcmBatch('),
                       'esp32-icm-usb-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'sd_log::queueIcm(', 'sd_log::queueIcmControl(', 'icm_control_sample::publish(', 'icm_control_sample::take(', 'sd_log::queueIcmFilter(', 'sd_log::drainIcmUsb('),
-                      'esp32-icm-mongla': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'arming::canArm(', 'icm_control_sample::take(', 'sd_log::writeIcmBatch('),
-                      'esp32-icm-mongla-usb-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'arming::canArm(', 'icm_control_sample::take(', 'sd_log::drainIcmUsb('),
+                      'esp32-icm-arati': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'arming::canArm(', 'icm_control_sample::take(', 'sd_log::writeIcmBatch('),
+                      'esp32-icm-arati-usb-check': ('thruster_link::send(', 'Task_IcmRead(void*)', 'attitude::AxisTurn::update(', 'arming::canArm(', 'icm_control_sample::take(', 'sd_log::drainIcmUsb('),
                       'esp32-rmt': ('dshot_out::begin()', 'rmt_write_items')}.get(sys.argv[2], ('thruster_link::send(',))
           missing = [symbol for symbol in required if symbol not in symbols]
           if missing:

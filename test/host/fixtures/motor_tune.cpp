@@ -44,7 +44,7 @@ int main() {
     assert(dshot[0] == 0);
 
 #if SROT_ENABLE_GEOMETRIC_FRAMES
-    mixer::selectFrame(frames::CLASS_MONGLA7);
+    mixer::selectFrame(frames::CLASS_ARATI7);
     const int expected_motors = 7;
 #else
     const int expected_motors = 8;

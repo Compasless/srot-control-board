@@ -17,7 +17,7 @@ static void check(bool ok, const char* what) {
     if (!ok) g_fail = 1;
 }
 
-// Mongla.step, sha256 8ca3353b...30275b0, metres from the hull axis at
+// Arati.step, sha256 8ca3353b...30275b0, metres from the hull axis at
 // mid-length, in the STEP's own axes. Order: this frame's output order.
 // `flip` is -1 where frames.h states the thrust axis opposite to the STEP's
 // positive direction (the laterals: +X starboard here is -x there).
@@ -77,8 +77,8 @@ static int rankWithout(int skip) {
 }
 
 int main() {
-    std::printf("FRAME 3 (mongla7): the final hull\n");
-    check(begin(frames::CLASS_MONGLA7), "begin(CLASS_MONGLA7) succeeds");
+    std::printf("FRAME 3 (arati7): the final hull\n");
+    check(begin(frames::CLASS_ARATI7), "begin(CLASS_ARATI7) succeeds");
     check(thrusterCount() == 7, "seven thrusters");
     check(unactuatedMask() == 0, "all six axes actuated");
     check(frames::selectable(3.0f) && !frames::selectable(3.5f) && frames::selectable(4.0f)

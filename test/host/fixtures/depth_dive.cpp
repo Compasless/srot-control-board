@@ -12,7 +12,7 @@
 // in 9.5 s, and a sweep of DEPTH_POS_P, DEPTH_VEL_P and DEPTH_VEL_I found no setting
 // that cured it without worse cases elsewhere (the noise walks the hull across the band).
 // The rebound bar and the five noise seeds came later, from a drawing of this case
-// (tools/site/fig_dive.py in mongla_ws): with DEPTH_VEL_P 1.2 the hull reached the goal
+// (tools/site/fig_dive.py in arati_ws): with DEPTH_VEL_P 1.2 the hull reached the goal
 // and floated 6.5 cm back up, which the overshoot bar cannot see, and on other noise
 // draws it missed the 10 s settle bar it passed on this one (10.5 s). Swept over POS_P
 // 0.6-1.5, VEL_P 1.2-3.0, VEL_I 0.2-0.8 and five seeds, VEL_P 2.0 with VEL_I 0.8 is the

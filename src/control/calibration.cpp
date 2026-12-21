@@ -67,7 +67,7 @@ bool saveToNVS() {
     putF("lvl_r", c.level_roll_off);  putF("lvl_p", c.level_pitch_off);
     char key[8];
     for (int i = 0; i < NUM_THRUSTERS; ++i) {
-        snprintf(key, sizeof(key), c.motor_dir_frame == frames::CLASS_MONGLA ? "f4dir%d" : "mdir%d", i);
+        snprintf(key, sizeof(key), c.motor_dir_frame == frames::CLASS_ARATI ? "f4dir%d" : "mdir%d", i);
         if (p.putChar(key, c.motor_dir[i]) == 0) { fails++; if (!first_fail) first_fail = "mdir"; }
     }
     p.end();
@@ -114,9 +114,9 @@ void loadFromNVS() {
         c.level_roll_off = p.getFloat("lvl_r", 0);
         c.level_pitch_off = p.getFloat("lvl_p", 0);
         char key[8];
-        c.motor_dir_frame = g_params.frame_class == frames::CLASS_MONGLA ? frames::CLASS_MONGLA : 0;
+        c.motor_dir_frame = g_params.frame_class == frames::CLASS_ARATI ? frames::CLASS_ARATI : 0;
         for (int i = 0; i < NUM_THRUSTERS; ++i) {
-            snprintf(key, sizeof(key), c.motor_dir_frame == frames::CLASS_MONGLA ? "f4dir%d" : "mdir%d", i);
+            snprintf(key, sizeof(key), c.motor_dir_frame == frames::CLASS_ARATI ? "f4dir%d" : "mdir%d", i);
             c.motor_dir[i] = p.getChar(key, 1);
         }
         c.loaded_from_nvs = true;

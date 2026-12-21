@@ -21,7 +21,7 @@ static struct {
     int availableForWrite() const { return room; }
     void write(const uint8_t* data, size_t count) { bytes.assign(data, data + count); }
 } s_uart;
-#include "mongla_send.inc"
+#include "arati_send.inc"
 }
 static uint32_t s_nospin_ms[8]{};
 static float s_integ[8]{}, s_prev_lvl[8]{};
@@ -35,7 +35,7 @@ static bool radioRpm() {
     LoraTelem t{};
     LoraSlow slow{};
     const bool slow_slot = true;
-#include "mongla_radio.inc"
+#include "arati_radio.inc"
     assert(slow.rpm[7] == 0);
     return (t.flags & LT_FLAG_THR_LINK) != 0;
 }
@@ -43,7 +43,7 @@ static bool radioRpm() {
 static void picoOutput(bool armed, bool rpm_mode, bool beeping, bool starting, uint8_t active_mask) {
     int16_t cmd[8] = {1500,1048,1500,1500,1500,1500,1500,0};
     for (int m = 0; m < 8; ++m) { s_integ[m] = .4f; s_prev_lvl[m] = .3f; }
-#include "mongla_pico.inc"
+#include "arati_pico.inc"
     assert(rv[7] == 0 && dr[7] == 0 && s_integ[7] == 0 && s_prev_lvl[7] == 0);
     if (active_mask == 0) for (int v : rv) assert(v == 0);
     else {
@@ -54,7 +54,7 @@ static void picoOutput(bool armed, bool rpm_mode, bool beeping, bool starting, u
 
 int main() {
     g_state.initMutexes();
-    mixer::selectFrame(frames::CLASS_MONGLA);
+    mixer::selectFrame(frames::CLASS_ARATI);
     assert(mixer::activeFrameClass() == 4 && mixer::activeOutputMask() == 0x7f);
     host_millis = 100;
     auto& thr = g_state.thrusters;
@@ -108,7 +108,7 @@ int main() {
         bool testing = true;
         float nrm[8];
         for (int m = 0; m < 8; ++m) { out[m] = 1500; nrm[m] = .5f; }
-#include "mongla_backend.inc"
+#include "arati_backend.inc"
         assert(testing && out[0] == 1500 && out[7] == 0 && nrm[7] == 0);
     }
     for (bool armed : {false,true}) for (bool rpm : {false,true})
@@ -145,5 +145,5 @@ int main() {
     calibration::loadFromNVS(); assert(g_state.cal.motor_dir[0] == -1);
     g_params.frame_class = 3; calibration::loadFromNVS(); assert(g_state.cal.motor_dir[0] == 1);
     mixer::selectFrame(0); assert(mixer::activeOutputMask() == 0xff);
-    puts("mongla: actual mixer signs, DShot idle exclusion, Pico raw/RPM/beep/startup mask, CRC, frame-scoped NVS PASS");
+    puts("arati: actual mixer signs, DShot idle exclusion, Pico raw/RPM/beep/startup mask, CRC, frame-scoped NVS PASS");
 }

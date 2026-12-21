@@ -2,13 +2,13 @@
 
 See the [companion communications reference](COMPANION_COMMS.md).
 
-For the Mongla ICM propulsion build use 115200 baud on the direct companion
+For the Arati ICM propulsion build use 115200 baud on the direct companion
 serial port or on the router's SROT UART endpoint. The separate LoRa
 bridge and standard ESP32 profile remain at 115200.
 
 Use the active frame mask when evaluating ESC counters. Inactive pins
 contribute unavailable slots to `ESC_NONE` and have no valid RPM evidence.
-The seven-output Mongla frame uses M1 through M7 on GP6 through GP12.
+The seven-output Arati frame uses M1 through M7 on GP6 through GP12.
 
 Optional Pico EDT observations are USB NAMED_VALUE_FLOAT fields `ESC_V1`,
 `ESC_TEMP1` and `ESC_STAT1` through output 8. Preserve missing data and
@@ -16,18 +16,18 @@ expire by observation window as specified in
 [ESC reply diagnostics](COMPANION_COMMS.md#esc-reply-diagnostics).
 
 Hengla reports behaviour revision 20. Signed ARC support begins at revision 16,
-which remains the minimum for Mongla PR #619's `move_arc` entry point.
+which remains the minimum for Arati PR #619's `move_arc` entry point.
 The firmware mirror and source pin advance with this integration.
 
 The optional BME280 hull-pressure frame from `srot_power_subsystem` is
 local to SROT's OLED. The Bar30 depth source and the companion's MAVLink
 depth and battery fields retain their existing meanings.
 
-## Revision 20 Mongla drive contract
+## Revision 20 Arati drive contract
 
-Use `mongla` for class 4 and `esp32-icm-mongla` for its CI profile.
-The output-isolated profile is `esp32-icm-mongla-usb-check`. Class 3
-retains its distinct `mongla7` name and output order. The name change
+Use `arati` for class 4 and `esp32-icm-arati` for its CI profile.
+The output-isolated profile is `esp32-icm-arati-usb-check`. Class 3
+retains its distinct `arati7` name and output order. The name change
 preserves frame IDs, calibration keys, output assignments and wire values.
 
 `FRAME_CLASS=4` adds the owner's seven-output stern-pusher layout. Output order
@@ -71,7 +71,7 @@ directions and PID gains require physical qualification with the new hull.
 Axial thrust polarity, centre of mass and propeller reaction torque coefficients
 require hardware measurements. See [the physical map](docs/THRUSTER_MAP.md).
 
-The paired Mongla battery-health consumer receives `BAT_COMP`, the filtered pack
+The paired Arati battery-health consumer receives `BAT_COMP`, the filtered pack
 fraction used by allocation. Missing or non-finite voltage retains a valid fraction
 while armed and clears it while disarmed. Invalid compensation voltage bounds
 disable compensation. Existing tuning units apply.
@@ -85,7 +85,7 @@ COMMAND_LONG, COMMAND_INT and PARAM_SET accept target system 0/1 and component
 0/1. Foreign targets are ignored, including queued command expiry/cancellation
 replies. SET_MODE accepts target system 0/1. Every immediate COMMAND_ACK now
 names the requester's system/component, including token-less commands and reboot.
-Mongla and Bondor consumers must match ACK command and requester identity.
+Arati and Bondor consumers must match ACK command and requester identity.
 A foreign component's DISARM cannot evict queued pilot intent. Payload constants,
 parameter values and tuning units retain their current meanings.
 
@@ -153,7 +153,7 @@ and loaded response qualification remain part of commissioning.
 
 Production builds now include the geometry selector. FRAME_CLASS retains its
 stored value and takes effect after reboot. A stored class 3 activates the
-Mongla-7 CAD allocation after this firmware update, including on a board that
+Arati-7 CAD allocation after this firmware update, including on a board that
 previously used the legacy matrix because the selector was compiled out.
 FRAME_ACT reports the active class periodically. DEF_FRAME_CLASS stays 0 and
 NVS defaults are retained. Verify output mapping and each MOT_n_DIRECTION for
@@ -167,7 +167,7 @@ the interval. Wire status bits, raw command mapping and tuning units retain
 their current definitions. Physical loaded-stall/reversal qualification remains
 in the ESC and release hardware issues.
 
-Motor calibration latches the active frame's output count. Mongla-7 routines use
+Motor calibration latches the active frame's output count. Arati-7 routines use
 seven outputs, with the existing eight-slot direction representation. Inactive
 outputs are excluded from success masks and progress. Output-state write failure
 ends calibration with an output failure and queued operator feedback. Successful
@@ -184,7 +184,7 @@ Positive Ki updates preserve existing effort, and zero Ki clears it. Zero IMAX
 disables integral effort. Depth uses a fixed normalized heave ceiling of 1.0.
 Stored parameter values and protocol IDs survive the upgrade. Earlier firmware
 limited raw error-time, giving a ceiling of Ki times IMAX, so existing tunes need
-wet requalification. Bondor labels the corrected units. Mongla commissioning
+wet requalification. Bondor labels the corrected units. Arati commissioning
 must record this firmware change alongside its gain snapshot.
 
 ICM firmware paces bulk named values while preserving snapshot timestamps.
@@ -257,7 +257,7 @@ can restart SURFACE propulsion under this policy. It cannot resume the displaced
 AUTO move. Allocation authority is zero while recovery is pending, preventing
 integrator growth against withheld output. SYS_STATUS motor-output health and
 critical notices expose the path state. Deploy the paired Hengla/Pico artifacts
-and update Mongla's protocol mirror. Installed fault/recovery tests remain pending.
+and update Arati's protocol mirror. Installed fault/recovery tests remain pending.
 
 ## Companion-optional control
 
@@ -318,7 +318,7 @@ or reboot with power permission retains the selected SURFACE recovery policy.
 The December 9 direct capture reproduced CUT immediately after a neutral-only
 MANUAL run while Pico communication and build identity remained fresh.
 
-### Per-output RPM validity (mongla_ws #720 D)
+### Per-output RPM validity (arati_ws #720 D)
 
 On direct MAVLink, each unsigned ESC_TELEMETRY_1_TO_4 / ESC_TELEMETRY_5_TO_8
 pair is followed by NAMED_VALUE_FLOAT `RPM_VALID` (bit 0 = M1 through bit 7 = M8).

@@ -1,6 +1,6 @@
 # SROT failsafes and mode changes
 
-This inventory covers the installed **ESP32 esp32-icm-mongla** at [c7e4c0d](https://github.com/Compasless/srot-control-board/tree/c7e4c0d) (behaviour 20, build `254c661d1d55b4daf9b6c4f22dc25209`) and **Pico** at [bfe145d](https://github.com/Compasless/srot-control-board/tree/bfe145d) (protocol 3, build `38cb45fdf0a13250406cad9fa9cab093`). Source paths are relative to `src/` at those revisions. Use the Pico revision for `pico/main.cpp`.
+This inventory covers the installed **ESP32 esp32-icm-arati** at [c7e4c0d](https://github.com/Compasless/srot-control-board/tree/c7e4c0d) (behaviour 20, build `254c661d1d55b4daf9b6c4f22dc25209`) and **Pico** at [bfe145d](https://github.com/Compasless/srot-control-board/tree/bfe145d) (protocol 3, build `38cb45fdf0a13250406cad9fa9cab093`). Source paths are relative to `src/` at those revisions. Use the Pico revision for `pico/main.cpp`.
 
 **Board** records configuration from Kutum on 2026-12-14 at 11:22:40 UTC+06 (251/251 parameters). On means the rule applies when its trigger and mode conditions hold. It does not mean a fault was active. Fixed timers are compiled into the images. Values are rounded for display. Defaults come from `comms/params.cpp:147-276` and `../include/config.h:482-760`.
 
@@ -34,7 +34,7 @@ AUTOTUNE selected | Mode AUTOTUNE | Refuse | Select a pilot mode | On | On | `co
 MOTOR_TUNE selected | Mode MOTOR_TUNE | Refuse | Select a pilot mode | On | On | `control/arming.cpp:27`
 MOTOR_DETECT selected | Mode MOTOR_DETECT | Refuse | Select a pilot mode | On | On | `control/arming.cpp:28`
 Pending autotune | Autotune latch active | Refuse | Clear ATUNE and confirm idle | On, ATUNE 0 | On, 0 | `control/arming.cpp:31`
-Wrong active frame | Mongla mount requires FRAME_ACT 4 | Refuse | Verify FRAME_CLASS 4 and reboot to apply | On, class 0 | On, class 4 | `control/arming.cpp:57`
+Wrong active frame | Arati mount requires FRAME_ACT 4 | Refuse | Verify FRAME_CLASS 4 and reboot to apply | On, class 0 | On, class 4 | `control/arming.cpp:57`
 Thruster state busy | Lock unavailable for 5 ms | Refuse | Wait for thruster state | On | On | `control/arming.cpp:66`
 Pico link down | No valid telemetry or age >=500 ms | Refuse | Restore fresh link | On | On | `control/arming.cpp:69`
 Pico identity missing or stale | No ID or age >=2500 ms | Refuse | Wait for fresh identity | On | On | `control/arming.cpp:74`

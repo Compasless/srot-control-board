@@ -630,8 +630,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #ifdef SROT_DISTANCE_CONTROL
             const bool measured = wire == SROT_MOVE_DIST_WIRE;
 #ifdef SROT_FUSED_DISTANCE
-            if (measured && mixer::activeFrameClass() != frames::CLASS_MONGLA7 &&
-                mixer::activeFrameClass() != frames::CLASS_MONGLA) {
+            if (measured && mixer::activeFrameClass() != frames::CLASS_ARATI7 &&
+                mixer::activeFrameClass() != frames::CLASS_ARATI) {
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "DIST needs seven-thruster frame 3 or 4");
                 return MAV_RESULT_DENIED;
             }

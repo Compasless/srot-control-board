@@ -53,9 +53,9 @@ bool canArm(const char** reason) {
         if (why) { if (reason) *reason = why; return false; }
     }
 
-#ifdef SROT_ICM_MONGLA_MOUNT
-    if (mixer::activeFrameClass() != frames::CLASS_MONGLA) {
-        if (reason) *reason = "ICM Mongla profile requires active frame 4";
+#ifdef SROT_ICM_ARATI_MOUNT
+    if (mixer::activeFrameClass() != frames::CLASS_ARATI) {
+        if (reason) *reason = "ICM Arati profile requires active frame 4";
         return false;
     }
 #endif

@@ -83,7 +83,7 @@ int main() {
     g_state.thrusters.pico_identity.schema = TL_ID_SCHEMA;
     g_state.thrusters.pico_identity.protocol_rev = TL_PROTOCOL_REV;
     g_state.thrusters.esc_present = 0x7F;
-    active_frame = frames::CLASS_MONGLA7;
+    active_frame = frames::CLASS_ARATI7;
     g_params.dshot_bidir = 1;
     auto motor_health = [&]() {
         assert(command(MAVLINK_MSG_ID_SYS_STATUS) == MAV_RESULT_ACCEPTED);

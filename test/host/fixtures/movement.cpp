@@ -10,7 +10,7 @@
 #include "move_token.h"
 #include "control/frames.h"
 namespace mixer {
-int activeFrameClass() { return frames::CLASS_MONGLA7; }
+int activeFrameClass() { return frames::CLASS_ARATI7; }
 uint8_t activeOutputMask() { return 0x7f; }
 }
 SystemState g_state;

@@ -20,7 +20,7 @@ and may not compile against an older API.
 | attitude_frame | Actual BNO attitude decoder compared with an independent matrix basis transform across combined and large angles. Invalid quaternions retain the last attitude, and scaled/sign-reversed quaternions give the same orientation. |
 | baro_zero | Actual sensor-task auto-zero block. Armed and contended snapshots defer, the committed zero rebases the existing sample without a second conversion, and the unsaved zero occurs once per boot. |
 | autotune, autotune_icm | Actual relay state machine and controllers. Hysteresis, depth D ceiling, axis selection, dependent skips, partial acceptance, terminal zero output and rollback after cancellation or depth loss. |
-| motor_tune / motor_tune_mongla7 | Actual tuning state machine and flight output line, including direct duty, break-away confirmation without a rising stimulus, successful-result averages, per-cycle Pico integral units, frame output count and abort. |
+| motor_tune / motor_tune_arati7 | Actual tuning state machine and flight output line, including direct duty, break-away confirmation without a rising stimulus, successful-result averages, per-cycle Pico integral units, frame output count and abort. |
 | rpm_freshness | Actual UART poll and RPM publication blocks. Fresh eRPM flags survive a burst of telemetry, held values retain their sample stamp, and corrupt frames provide no sample. |
 | velocity_receiver | Actual MAVLink camera receiver and publication blocks. Busy locks retain accepted samples, publication retries between reports, bursts coalesce to the latest sample and delayed publication preserves capture-time expiry. |
 | pico_usb | Actual Pico diagnostic block. A full transmit FIFO causes no write, available capacity bounds every chunk, short writes retry and the complete eight-motor line survives backpressure. |
@@ -39,7 +39,7 @@ and may not compile against an older API.
 | mission | Actual mission module and MAVLink: requester addressing, upload retries/order/peer/target checks, download, clear and errors. |
 | second_board | Actual setup/loop: read faults, latched ON recovery, OFF-then-ON reset and unreadable boot under both output polarities. |
 | espnow | Actual startup and decoder. WiFi/channel/power-save/init/callback errors fail admission, callback failure cleans up, delayed STA startup retains disabled sleep, and kill reasons and link expiry stay observable. |
-| calibration_reports / calibration_reports_mongla7 | Actual calibration/mixer/trim and report blocks. Active output counts, missing/failed writes, bounded lock budgets, completion output-clear retries, held terminal/start markers, sensor input guards, partial results and eight-slot direction reporting. |
+| calibration_reports / calibration_reports_arati7 | Actual calibration/mixer/trim and report blocks. Active output counts, missing/failed writes, bounded lock budgets, completion output-clear retries, held terminal/start markers, sensor input guards, partial results and eight-slot direction reporting. |
 | inbox | Actual inbox, dispatch block and params::set: bounded FIFO/full/expiry behavior and request arrival during an NVS transaction. |
 | persistence | Actual parameter save and comms-service blocks with the calibration module. Armed requests perform no NVS I/O, latest per-key intent survives live tuning, busy locks retain requests, reset supersedes queued values and attempted write failures are reported. |
 | movement | Actual movement and complete command/snapshot/publication/report blocks. Heartbeat lock lifetime, outcome/sequence correlation, depth timeout, retries, signed full relative turns across yaw wrap and shortest-path absolute turns. |
@@ -51,7 +51,7 @@ and may not compile against an older API.
 | named_value | The actual `sendNamed`: a name shorter than ten characters is zero-padded on the wire and nothing after its terminator is read; ten characters use every byte; a longer one is cut at ten. |
 | esc_diagnostics | Actual ESC-response reporting logic: idle channels are not called missing; only sustained commanded outputs are checked, the seen mask is sticky, and a later response loss is reported once. |
 | pico_stall | Actual Pico stall logic. Both DShot bands and boundaries, equal full-direction demands, continuous fresh RPM, expiry/recovery, warning duration, disarm, absent ESC and invalid measurement. |
-| authority / authority_mongla7 | Actual mixer, rate/depth controllers and flight mix lines. Delivered authority feeds anti-windup, low-pack limits preserve wrench direction in legacy and both Mongla-7 priority policies, vertical previews follow legacy and CAD-frame signs/counts, missing/non-finite voltage holds while armed and clears while disarmed, and finite recovery stays filtered. |
+| authority / authority_arati7 | Actual mixer, rate/depth controllers and flight mix lines. Delivered authority feeds anti-windup, low-pack limits preserve wrench direction in legacy and both Arati-7 priority policies, vertical previews follow legacy and CAD-frame signs/counts, missing/non-finite voltage holds while armed and clears while disarmed, and finite recovery stays filtered. |
 | manual_control | Actual MANUAL_CONTROL admission and LoRa telemetry. System targets, single-sender expiry, held-button handover, lock misses, reordered/stale/future receipts, clock wrap, AUTO handoff and reported source identity. |
 | manual_axes | The actual `MANUAL_CONTROL` mapping, through pack and decode: stick axes and gain unchanged, pitch (`s`) and roll (`t`) only when their extension bit is set, never scaled by the gain, clamped. |
 
@@ -74,7 +74,7 @@ commit/tree, resolved packages, raw logs and image hashes, and retains ELF/BIN/m
 artifacts. It verifies the selected backend's linked symbols and never flashes.
 That workflow does not build the Pico or second-board images.
 
-The Mongla-7 motor-tune and authority variants exercise the production geometry
+The Arati-7 motor-tune and authority variants exercise the production geometry
 selector default and assert it is enabled. The authority variant checks the
 legacy class-0 path before selecting class 3. Other legacy fixtures compile with
 SROT_ENABLE_GEOMETRIC_FRAMES=0 explicitly.

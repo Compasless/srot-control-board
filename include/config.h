@@ -86,7 +86,7 @@
 #define SROT_MOVE_CAP_TOKEN            1
 #define SROT_MOVE_MAX_STANDARD_WIRE    9
 #define SROT_MOVE_DIST_WIRE            10
-// Match Mongla's one-command envelope; these bounds are admission limits.
+// Match Arati's one-command envelope; these bounds are admission limits.
 #define SROT_MOVE_MAX_DURATION_S       600.0f
 #define SROT_MOVE_MAX_DEPTH_M          10.0f
 #define SROT_MOVE_MAX_TURN_DEG         360.0f
@@ -552,7 +552,7 @@
 #define DEF_ATC_ACC_Y_MAX       90.0f
 #define ATC_ACC_MIN             10.0f
 #define ATC_ACC_MAX             720.0f
-// Mongla, frame 4, as flown untethered for the SAUVC video on 2026-12-18 (mongla_ws
+// Arati, frame 4, as flown untethered for the SAUVC video on 2026-12-18 (arati_ws
 // srot-integration.md, Third water; measured-bars 129; the bringup_check water set). Roll and
 // pitch P 0.035 / 0.045 flew on 2026-12-15; once the depth loop's 1.7 Hz heave buzz was taken
 // out (DEPTH_VEL_P, DEPTH_SLEW below), 0.13 / 0.12 held +-0.9 / +-0.7 deg at 0.3 m.
@@ -650,17 +650,17 @@
 // FRAME_CLASS / ALLOC_PRIO — geometric thrust allocation (control/allocator).
 // 0 keeps the compiled +-1 vectored-8 matrix in mixer.cpp, bit for bit: the old
 // eight-thruster vehicle, and the default until a hull's output order and
-// per-motor directions are recorded on the vehicle (issue #82). 1 is the mongla-5
+// per-motor directions are recorded on the vehicle (issue #82). 1 is the arati-5
 // hull, whose roll axis is unactuated. 3 retains the historical proposed order.
-// 4 is the owner's seven-thruster Mongla order, with the axial unit at the stern.
+// 4 is the owner's seven-thruster Arati order, with the axial unit at the stern.
 // See src/control/frames.h and docs/THRUSTER_MAP.md.
 // The selector is compiled into every build. -DSROT_ENABLE_GEOMETRIC_FRAMES=0
 // builds without it, and then every stored class flies the legacy matrix.
 #ifndef SROT_ENABLE_GEOMETRIC_FRAMES
 #define SROT_ENABLE_GEOMETRIC_FRAMES 1
 #endif
-#if defined(SROT_ICM_MONGLA_MOUNT) && (!defined(SROT_ICM_CONTROL) || !SROT_ENABLE_GEOMETRIC_FRAMES)
-#error "The measured Mongla ICM mount requires ICM control and geometric frames"
+#if defined(SROT_ICM_ARATI_MOUNT) && (!defined(SROT_ICM_CONTROL) || !SROT_ENABLE_GEOMETRIC_FRAMES)
+#error "The measured Arati ICM mount requires ICM control and geometric frames"
 #endif
 #define DEF_FRAME_CLASS         0.0f
 #define DEF_ALLOC_PRIO          0.0f
@@ -744,7 +744,7 @@
 
 // Depth hold maps metre error to normalized heave. D damps the filtered
 // vertical rate from timestamped pressure samples.
-// Mongla 60-case simulation (fh1m/mongla_ws#720, 20 Hz Bar30) reported
+// Arati 60-case simulation (Compasless/arati_ws#720, 20 Hz Bar30) reported
 // worst overshoot of 0.04-0.21 m across ramp/step and lag cases, down
 // from 0.38-0.66 m. Confirm in water before treating this as a wet tune.
 // Rollback to the earlier water-test gains of P=0.5, I=0.1 and D=0.01.
@@ -986,7 +986,7 @@
 // See docs/BEHAVIOUR_REV_15.md for compatibility and remaining validation limits.
 // Rev 16: signed ARC selector, full signed relative TURN, AUTOTUNE rollback,
 // disarmed persistence, camera handoff retry and fresh Hall-cut pre-arm refusal.
-// Paired with mongla_ws #619's native ARC revision gate. See COMPANION_COMMS.md.
+// Paired with arati_ws #619's native ARC revision gate. See COMPANION_COMMS.md.
 // Rev 17 stores PID integral effort in output units and honors zero IMAX.
 // Positive Ki changes retain effort. Existing tuning requires wet requalification.
 // Rev 18 identifies the propulsion pack in SYS_STATUS and battery functions.

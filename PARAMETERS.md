@@ -201,7 +201,7 @@ tuned, treat "duration × speed" as repeatable only at a **constant** state of c
 
 ### Depth hold (real depth loop)
 
-The defaults follow the [Mongla control bench](https://github.com/fh1m/mongla_ws/issues/720).
+The defaults follow the [Arati control bench](https://github.com/Compasless/arati_ws/issues/720).
 Confirm depth overshoot and settling in water. Existing saved gains survive
 firmware updates. To roll back, set `DEPTH_P=0.5`, `DEPTH_I=0.1` and `DEPTH_D=0.01`.
 
@@ -426,7 +426,7 @@ live above: battery = `PM1_*`/`PM2_*`; failsafes = `FS_GCS_ENABLE`/`FS_BAT_*`; l
 Every build carries the geometry selector. `FRAME_CLASS` defaults to 0, the
 legacy eight-thruster matrix of the old vehicle, bit for bit, until a hull's
 output order and per-motor directions are recorded on the vehicle (#82). Set 4
-for the owner's stern-pusher Mongla numbering and set `FRAME_REVERSE=0`.
+for the owner's stern-pusher Arati numbering and set `FRAME_REVERSE=0`.
 Class 4 orders M1 bow depth CCW, M2 bow sway CW, M3 stern sway CCW, M4 stern
 depth CW, M5 stern axial CCW, M6 starboard roll CCW, M7 port roll CW. M8 is
 disabled through both processors, including idle. It requires paired Pico protocol 3.
@@ -450,7 +450,7 @@ Its outputs are 1 `lat_aft`, 2 `lat_fwd`, 3 `vert_aft`, 4 `vert_fwd`, 5 `axial`,
 
 Surge has one thruster and no reserve; losing a lateral or the axial unit loses
 an axis, while any one vertical or roll unit can be lost and all six remain
-(`test/native/test_mongla7.cpp`).
+(`test/native/test_arati7.cpp`).
 
 `FRAME_CLASS` takes effect after reboot. Check motor output mapping and direction
 for the installed hull before arming. `FRAME_ACT` reports the allocation that is

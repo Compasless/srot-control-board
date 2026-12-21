@@ -45,10 +45,10 @@ using namespace allocator;
 //   axial         at y = +0.3306, z = +0.00012, axis +Y -> Fy = 1, Mx = -0.00012
 // reduced determinant = (1*-0.175 - 1*0.175) * 0.519 = -0.18165
 static void test_geometry() {
-    printf("\nFRAME 1 (mongla-5): geometry -> wrench matrix\n");
-    check(begin(frames::CLASS_MONGLA5), "begin(CLASS_MONGLA5) succeeds");
+    printf("\nFRAME 1 (arati-5): geometry -> wrench matrix\n");
+    check(begin(frames::CLASS_ARATI5), "begin(CLASS_ARATI5) succeeds");
     check(thrusterCount() == 5, "five thrusters");
-    check(strcmp(frameName(), "mongla5") == 0, "frame name");
+    check(strcmp(frameName(), "arati5") == 0, "frame name");
 
     float w[AX_COUNT];
     thrusterWrench(0, w);   // lat_aft at y = -0.1750
@@ -69,7 +69,7 @@ static void test_geometry() {
 // WARNING: ROLL. Unactuated must be COMPUTED, and a roll demand must be REFUSED.
 static void test_roll_is_refused() {
     printf("\nROLL is unactuated, and that is computed from the table\n");
-    check(begin(frames::CLASS_MONGLA5), "begin");
+    check(begin(frames::CLASS_ARATI5), "begin");
     check((unactuatedMask() & (1u << AX_ROLL)) != 0, "roll flagged unactuated");
     check((unactuatedMask() & ~(1u << AX_ROLL)) == 0, "and nothing else is");
     near(authority(AX_ROLL), 0.0f, 1e-9f, "roll authority is exactly zero");
@@ -90,7 +90,7 @@ static void test_roll_is_refused() {
 //   pitch 1/(1/0.519) -> 0.519 yaw   1/(1/0.35) -> 0.350
 static void test_authority() {
     printf("\nAUTHORITY per axis -- the 5.71x the +-1 mixer hid\n");
-    check(begin(frames::CLASS_MONGLA5), "begin");
+    check(begin(frames::CLASS_ARATI5), "begin");
     near(authority(AX_SWAY),  2.0f,   1e-5f, "sway");
     near(authority(AX_SURGE), 1.0f,   1e-5f, "surge");
     near(authority(AX_HEAVE), 2.0f,   1e-5f, "heave");
@@ -107,7 +107,7 @@ static void test_authority() {
 // authority normalisation exists to create.
 static void test_unit_demand_is_exactly_full() {
     printf("\nA demand of 1.0 on one axis uses exactly all of that axis\n");
-    check(begin(frames::CLASS_MONGLA5), "begin");
+    check(begin(frames::CLASS_ARATI5), "begin");
     const int axes[5] = { AX_SWAY, AX_SURGE, AX_HEAVE, AX_PITCH, AX_YAW };
     for (int a = 0; a < 5; ++a) {
         float d[AX_COUNT] = {0}, out[ALLOC_MAX_THRUSTERS];
@@ -135,7 +135,7 @@ static void test_unit_demand_is_exactly_full() {
 // moment was simply left on the vehicle.
 static void test_surge_pitch_coupling() {
     printf("\nPure SURGE needs a pitch correction the +-1 mixer never made\n");
-    check(begin(frames::CLASS_MONGLA5), "begin");
+    check(begin(frames::CLASS_ARATI5), "begin");
     float d[AX_COUNT] = {0}, out[ALLOC_MAX_THRUSTERS];
     d[AX_SURGE] = 1.0f;
     allocate(d, PRIO_UNIFORM, out);
@@ -153,7 +153,7 @@ static void test_surge_pitch_coupling() {
 // give the attitude loop the whole pair when it asks for it.
 static void test_priority_modes() {
     printf("\nSATURATION: uniform vs attitude-first\n");
-    check(begin(frames::CLASS_MONGLA5), "begin");
+    check(begin(frames::CLASS_ARATI5), "begin");
     float d[AX_COUNT] = {0}, out[ALLOC_MAX_THRUSTERS];
     d[AX_SWAY] = 1.0f; d[AX_YAW] = 1.0f;   // the lateral pair, asked for twice over
 
@@ -180,7 +180,7 @@ static void test_priority_modes() {
 // asserting the lateral outputs are bit-identical.
 static void test_groups_stay_independent() {
     printf("\nA saturating SURGE must not cost any YAW authority\n");
-    check(begin(frames::CLASS_MONGLA5), "begin");
+    check(begin(frames::CLASS_ARATI5), "begin");
     float d1[AX_COUNT] = {0}, o1[ALLOC_MAX_THRUSTERS];
     d1[AX_YAW] = 0.6f;
     allocate(d1, PRIO_UNIFORM, o1);
@@ -246,8 +246,8 @@ static int rank_without(int skip, int n) {
 }
 
 static void test_no_redundancy_is_a_property_of_the_geometry() {
-    printf("\nREDUNDANCY: mongla-5 has none, and the 8-thruster frame does\n");
-    check(begin(frames::CLASS_MONGLA5), "begin(mongla5)");
+    printf("\nREDUNDANCY: arati-5 has none, and the 8-thruster frame does\n");
+    check(begin(frames::CLASS_ARATI5), "begin(arati5)");
     const int full5 = rank_without(-1, 5);
     printf("        full rank = %d of 6 (roll unactuated)\n", full5);
     check(full5 == 5, "all five thrusters -> rank 5");
@@ -267,7 +267,7 @@ static void test_no_redundancy_is_a_property_of_the_geometry() {
     bool survives_any_loss = true;
     for (int j = 0; j < 8; ++j) if (rank_without(j, 8) < full8) survives_any_loss = false;
     check(survives_any_loss, "Key point: and it keeps all six axes after ANY single loss");
-    printf("        ^ THAT is what redundancy buys. mongla-5 has none of it, so a\n"
+    printf("        ^ THAT is what redundancy buys. arati-5 has none of it, so a\n"
            "          thruster failure is a surface-now event, not a degrade-and-continue one.\n");
 }
 
@@ -293,7 +293,7 @@ static void test_no_redundancy_is_a_property_of_the_geometry() {
 // ship behind it.
 static void test_no_axis_is_ever_driven_backwards() {
     printf("\nNO AXIS IS EVER DRIVEN BACKWARDS, in either priority mode\n");
-    check(begin(frames::CLASS_MONGLA5), "begin");
+    check(begin(frames::CLASS_ARATI5), "begin");
     const float V[4] = { -1.0f, -0.5f, 0.5f, 1.0f };
     int infeasible = 0, reversals = 0;
     float worst_ratio = 0.0f;
@@ -340,7 +340,7 @@ static void test_no_axis_is_ever_driven_backwards() {
 // Whatever the demand, no output may leave [-1, 1]. Swept rather than argued.
 static void test_bounds_sweep() {
     printf("\nBOUNDS: no demand, however hostile, can command past the rail\n");
-    check(begin(frames::CLASS_MONGLA5), "begin");
+    check(begin(frames::CLASS_ARATI5), "begin");
     float worst = 0.0f;
     long n = 0;
     const float V[5] = { -1.0f, -0.37f, 0.0f, 0.61f, 1.0f };

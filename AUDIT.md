@@ -51,7 +51,7 @@ enable or Pico epoch transitions reseed measurement feedback. Duplicate,
 older and expired edges do not advance it.
 
 A native replay used 5,499 recorded stationary ICM samples from the
-output-isolated Mongla capture and simulated a late control tick on
+output-isolated Arati capture and simulated a late control tick on
 481 scored updates. Using only the newest sample differed from per-edge
 feedback by 0.00239 RMS normalized torque at those late updates and
 0.01156 peak across all scored updates. Replaying the earlier sample
@@ -67,8 +67,8 @@ a fast ascent, downward damping can briefly reverse the net heave demand
 even though the depth error still asks for ascent. The previous positive
 clip keeps that integral from growing until there is authority.
 
-The geometric feedback reports roll unavailable on Mongla 5 while its
-pitch, yaw and heave remain available. Mongla retains full roll and
+The geometric feedback reports roll unavailable on Arati 5 while its
+pitch, yaw and heave remain available. Arati retains full roll and
 heave when the allocation fits. Actual-source host tests exercise both
 behaviours, saturation, frame reversal and an invalid direction snapshot.
 
@@ -86,7 +86,7 @@ tone, and injected 40.4 Hz vibration, the rate RMS error fell from
 0.107 m/s to 0.079 m/s. Without a pressure noise tone the error fell
 from 0.073 to 0.013 m/s. A replay of 6,021 stationary ICM samples
 at fixed simulated pressure yielded 0.00049 m/s RMS of added rate.
-In Mongla's simulated plant, the 2 m depth
+In Arati's simulated plant, the 2 m depth
 step at the shipped D gain changed peak overshoot by less than 2 mm
 for 8 kg and 13.6 kg variants. At the trial D gain of 0.10 it increased
 overshoot by about 2 cm. These response differences make in-water
@@ -112,7 +112,7 @@ gain. The plant and noise model do not establish an in-water tune.
 ## 2026-12-10 — Measured ICM accelerometer offset
 
 Fitting the equal-gravity planes of the six stationary poses gave a chip
-offset of (−0.01665, 0.00386, 0.36354) m/s². The Mongla ICM builds
+offset of (−0.01665, 0.00386, 0.36354) m/s². The Arati ICM builds
 subtract this vector from specific force before the mounting rotation.
 The gravity-magnitude RMS error across the six pose means fell from
 0.213 to 0.041 m/s². Applying the same calibration offline to the separate
@@ -123,7 +123,7 @@ checks.
 
 ## 2026-12-10 — ICM mount and estimator startup
 
-The installed Mongla mount fit all six stationary directions with a
+The installed Arati mount fit all six stationary directions with a
 worst residual of 2.82 degrees. The measured transform is roll −179.6515°,
 pitch −0.7837°, yaw −178.6830° in Z-Y-X order from chip to body. The
 initial measured-angle bench run received 5,119 ICM edges and 255 BNO
@@ -144,7 +144,7 @@ The migration to output-unit PID ceilings left depth with full heave
 authority from its integral alone. The depth controller now converts
 the original 1 m·s error bound using the live integral gain and caps
 the result at full heave. The default integral effort ceiling is 0.1.
-On Mongla's simulated hull with the same gains and thrust model,
+On Arati's simulated hull with the same gains and thrust model,
 2 m overshoot fell from 0.649 m to 0.306 m and 5 m overshoot fell
 from 0.598 m to 0.305 m. These figures are simulated travel.
 [Depth regression #154](https://github.com/Compasless/srot-control-board/issues/154)

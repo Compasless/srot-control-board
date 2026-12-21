@@ -83,7 +83,7 @@ struct Frame {
         : name(name_), n(count), t(thrusters), yaw_sign(yaw) {}
 };
 
-// ── FRAME 1: MONGLA-5 — the hull in fabrication ──────────────────────────────
+// ── FRAME 1: ARATI-5 — the hull in fabrication ──────────────────────────────
 //
 // Four free-flooding ⌀84 mm tunnels on the centreline plus one axial unit in the
 // nose. Five thrusters, and the geometry gives 5 of 6 DOF: ROLL IS UNACTUATED,
@@ -109,8 +109,8 @@ struct Frame {
 //
 // The prop hub in this older CAD is 0.12 mm above the axis. The 8.06 mm
 // bounding-box offset included the mounting bracket, as corrected in
-// mongla_ws issue #9. The current seven-thruster hull is a separate layout.
-static const Thruster MONGLA5_T[5] = {
+// arati_ws issue #9. The current seven-thruster hull is a separate layout.
+static const Thruster ARATI5_T[5] = {
     // name        position (m)                 axis (unit)
     { "lat_aft",  { 0.0f, -0.17500f,  0.0f     }, { 1.0f, 0.0f, 0.0f } },
     { "lat_fwd",  { 0.0f,  0.17500f,  0.0f     }, { 1.0f, 0.0f, 0.0f } },
@@ -145,15 +145,15 @@ static const Thruster VECTORED8_T[8] = {
     { "v_RL", { -0.150f, -0.150f, 0.0f }, {  0.0f, 0.0f, 1.0f } },
 };
 
-// ── FRAME 3: MONGLA-7 — the final hull ───────────────────────────────────────
+// ── FRAME 3: ARATI-7 — the final hull ───────────────────────────────────────
 //
-// The mongla-5 tunnels and axial unit, plus a roll pair in pods either side of
+// The arati-5 tunnels and axial unit, plus a roll pair in pods either side of
 // the body. Seven thrusters on six axes: every axis is actuated and there is one
 // redundant direction (four vertical-axis thrusters span heave, pitch and roll).
 //
-// PROVENANCE. Mongla.step, exported from Onshape 2026-11-30T14:51:34Z, sha256
+// PROVENANCE. Arati.step, exported from Onshape 2026-11-30T14:51:34Z, sha256
 // 8ca3353b13bc8c8e222f825bc54e07870ecb40ce0f708237940b1337530275b0, read with
-// OpenCascade by mongla_ws `tools/site/step_to_glb.py --thrusters`. Each position
+// OpenCascade by arati_ws `tools/site/step_to_glb.py --thrusters`. Each position
 // is a PROPELLER HUB, in metres from the hull axis at the middle of the 702.0 mm
 // length. That origin is a construction datum, NOT the centre of mass, which is
 // unknown: Onshape assigns no material to any part.
@@ -161,7 +161,7 @@ static const Thruster VECTORED8_T[8] = {
 // The STEP's axes are x across, y up, z along the hull with the axial unit at
 // +z. This file's are +X starboard, +Y forward, +Z up, so
 //        X = -x_step      Y = z_step      Z = y_step
-// which is a rotation, not a mirror. `test/native/test_mongla7.cpp` holds the
+// which is a rotation, not a mirror. `test/native/test_arati7.cpp` holds the
 // STEP numbers as exported and checks this table against them through that map.
 //
 // What the CAD says and a symmetric table would not: the lateral hubs sit
@@ -169,7 +169,7 @@ static const Thruster VECTORED8_T[8] = {
 // pair is 353.057 mm apart and not centred (177.358 / 175.699 mm); the roll
 // hubs differ by 0.370 mm across and 0.839 mm along. None is rounded away.
 //
-// Caution: THE ORDER IS THE OUTPUT CHANNEL ORDER. Rows 1 to 5 keep mongla-5's
+// Caution: THE ORDER IS THE OUTPUT CHANNEL ORDER. Rows 1 to 5 keep arati-5's
 // order, so a hull wired for that frame keeps its first five channels; the roll
 // pair takes outputs 6 and 7 and output 8 is unused. If the vehicle is wired
 // otherwise, the table is reordered to match the vehicle, not the reverse.
@@ -177,7 +177,7 @@ static const Thruster VECTORED8_T[8] = {
 // Caution: WHICH END IS THE BOW IS NOT SETTLED BY THE CAD. The axial unit is at
 // +Y here; whether it is a tractor at the bow or a pusher at the stern is fixed
 // against the vehicle. So is every sign: MOT_n_DIRECTION, one output at a time.
-static const Thruster MONGLA7_T[7] = {
+static const Thruster ARATI7_T[7] = {
     // name          position (m)                          axis (unit)
     { "lat_aft",   { -0.008350f, -0.175699f, -0.001061f }, { 1.0f, 0.0f, 0.0f } },
     { "lat_fwd",   { -0.008350f,  0.177358f, -0.001061f }, { 1.0f, 0.0f, 0.0f } },
@@ -188,14 +188,14 @@ static const Thruster MONGLA7_T[7] = {
     { "roll_port", { -0.115571f,  0.002222f,  0.005802f }, { 0.0f, 0.0f, 1.0f } },
 };
 
-// FRAME 4: owner-numbered Mongla, axial pusher at the stern.
+// FRAME 4: owner-numbered Arati, axial pusher at the stern.
 // Assembly 1, Onshape 7254e77ceff30ba82f72f408 / e4c81c36dfb8afe512895138,
 // STEP export 2026-12-09, SHA256 f947be434bc84200dd214a625ea2cc0a1c96b466654cc0ec1afe4819da369d26.
 // Native STEP is Z-up. Body axes match STEP axes, translated by the hull
 // construction datum (-19.693, -3.822, 21.668) mm. COM remains to be measured.
 // Positive outputs push right / forward / up. CW/CCW describe prop handedness,
 // and never substitute for a measured MOT_n_DIRECTION.
-static const Thruster MONGLA_T[7] = {
+static const Thruster ARATI_T[7] = {
     { "bow_depth_CCW",  { 0.0f,       0.260500f,  0.007450f }, { 0, 0, 1 } },
     { "bow_sway_CW",    { 0.008350f,  0.175699f, -0.001061f }, { 1, 0, 0 } },
     { "stern_sway_CCW", { 0.008350f, -0.177358f, -0.001061f }, { 1, 0, 0 } },
@@ -211,24 +211,24 @@ static const Thruster MONGLA_T[7] = {
 // working vehicle stops working.
 enum Class : int {
     CLASS_LEGACY_VECTORED8 = 0,   // mixer.cpp's +-1 matrix, unchanged
-    CLASS_MONGLA5          = 1,
+    CLASS_ARATI5          = 1,
     CLASS_VECTORED8_GEOM   = 2,   // needs measured arms — see above
-    CLASS_MONGLA7          = 3,   // historical seven-output order
-    CLASS_MONGLA           = 4,   // owner numbering, bow opposite the stern axial unit
+    CLASS_ARATI7          = 3,   // historical seven-output order
+    CLASS_ARATI           = 4,   // owner numbering, bow opposite the stern axial unit
 };
 
 // Keep frame descriptors in the same translation unit as their static tables.
 // Otherwise Xtensa -O2 can discard the table a caller still references.
 static inline const Frame* get(int cls) {
-    static const Frame f1 = { "mongla5",       5, MONGLA5_T   };
+    static const Frame f1 = { "arati5",       5, ARATI5_T   };
     static const Frame f2 = { "vectored8_geom", 8, VECTORED8_T };
-    static const Frame f3 = { "mongla7",        7, MONGLA7_T   };
-    static const Frame f4 = { "mongla",         7, MONGLA_T, -1.0f };
+    static const Frame f3 = { "arati7",        7, ARATI7_T   };
+    static const Frame f4 = { "arati",         7, ARATI_T, -1.0f };
     switch (cls) {
-        case CLASS_MONGLA5:        return &f1;
+        case CLASS_ARATI5:        return &f1;
         case CLASS_VECTORED8_GEOM: return &f2;
-        case CLASS_MONGLA7:        return &f3;
-        case CLASS_MONGLA:         return &f4;
+        case CLASS_ARATI7:        return &f3;
+        case CLASS_ARATI:         return &f4;
         default:                   return nullptr;   // 0 = legacy, handled elsewhere
     }
 }
@@ -237,7 +237,7 @@ static inline const Frame* get(int cls) {
 // The one test `params::set` and boot both apply, so a class added to the table
 // above is selectable without a second list to forget. Only whole numbers.
 inline bool selectable(float value) {
-    if (!isfinite(value) || value < 1.0f || value > CLASS_MONGLA) return false;
+    if (!isfinite(value) || value < 1.0f || value > CLASS_ARATI) return false;
     const int cls = static_cast<int>(value);
     return static_cast<float>(cls) == value && get(cls) != nullptr;
 }

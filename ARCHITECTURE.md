@@ -181,16 +181,16 @@ For an assisted capture, hold one position and run
 Repeat for each distinct pose and pass all six JSON files to `fit`.
 Add `--baud 1000000` when capturing from the direct USB check profile.
 
-The current Mongla hull's measured rotation is built into
-`esp32-icm-mongla` and its disarmed USB companion
-`esp32-icm-mongla-usb-check`. The six-pose fit used eight stationary samples
+The current Arati hull's measured rotation is built into
+`esp32-icm-arati` and its disarmed USB companion
+`esp32-icm-arati-usb-check`. The six-pose fit used eight stationary samples
 per direction and had a worst residual of 2.82 degrees. The angles apply to
 this mounting. Repeat the fit and the motion checks after moving the sensor.
 The propulsion commissioning profile requires active frame 4 at arming,
 uses 115200 baud USB, and records ICM rate and ESC evidence to SD when
 available. It sends open-loop DShot demand. The first runs under load provide
 the motor-harmonic evidence for selecting RPM notch sources.
-Both Mongla profiles use DIO flash at 80 MHz and compile with -O2.
+Both Arati profiles use DIO flash at 80 MHz and compile with -O2.
 Install the matching bootloader at 0x1000 when upgrading the flash clock
 and the application at 0x10000. Preserve the partition table and NVS.
 Both profiles subtract the measured chip-axis acceleration offset before
@@ -305,8 +305,8 @@ pressure conversion following a CRC-checked calibration load. Depth freshness
 and the controller's pressure derivative use the pressure conversion midpoint
 on the ESP32 clock. The standard
 profile retains OSR 256 at a wall-clock 20 Hz.
-The ICM Mongla profile, its USB check and `esp32-bar30-osr8192` use
-continuous OSR 8192 conversions. On the Mongla bench, OSR 256 gave
+The ICM Arati profile, its USB check and `esp32-bar30-osr8192` use
+continuous OSR 8192 conversions. On the Arati bench, OSR 256 gave
 26–35 mbar spikes with the hull stationary, causing repeated pressure
 withdrawals. The jitter gate and freshness checks stay in effect.
 In ICM builds the I2C0 callback distinguishes a transfer refused before
@@ -412,7 +412,7 @@ require healthy, fresh depth data; refusal falls back to STABILIZE and reports
 `Depth refused: baro not initialised`. SURFACE retains an open-loop ascent fallback.
 
 ### The mixer & thrust shaping — `control/mixer.cpp`
-Frame 4 selects the owner-numbered seven-thruster Mongla geometry. M1/M4 provide
+Frame 4 selects the owner-numbered seven-thruster Arati geometry. M1/M4 provide
 depth and pitch, M2/M3 sway and yaw, M5 surge, and M6/M7 roll with shared heave.
 The geometric allocator retains CAD offsets, redundant vertical allocation and
 delivered-authority feedback. Positive yaw maps to negative body Mz. M8 is
