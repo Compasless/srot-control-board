@@ -141,6 +141,24 @@ static void reportBenchVelocity(uint32_t now_ms) {
                                      now_ms, replaced_name, s_velocity_mailbox.replaced());
     mav::tx(msg);
 #endif
+    // The classified record, once a second: which cause each rejection had and
+    // which capture control last took (#226). One frame, not five named values.
+    static uint32_t last_record_ms = 0;
+    if (now_ms - last_record_ms >= 1000) {
+        last_record_ms = now_ms;
+        float data[58] = {};
+#ifdef SROT_DISTANCE_CONTROL
+        vision_speed_bench::packRecord(s_speed_bench, s_velocity_mailbox.delivered(),
+                                       s_velocity_mailbox.replaced(), data);
+#else
+        vision_speed_bench::packRecord(s_speed_bench, 0, 0, data);
+        data[2] = data[3] = NAN;                        // this build delivers nothing
+#endif
+        static uint16_t rec_seq = 0;
+        mavlink_msg_debug_float_array_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
+                                           uint64_t(now_ms) * 1000u, "VEL_REC", rec_seq++, data);
+        mav::tx(msg);
+    }
     if (s_speed_bench.accepted != last_reported_sample &&
         s_speed_bench.fresh(esp_timer_get_time())) {
         mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
