@@ -101,6 +101,7 @@ void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_
 }
 #ifdef SROT_FUSED_DISTANCE
 static hold_record::Published s_hold_published;
+static uint64_t stepClockUs() { return uint64_t(millis()) * 1000u; }
 
 // Called by the control task after each hold step: the whole record at once.
 static void publishHold(uint8_t kind, uint64_t now_us) {
@@ -121,7 +122,8 @@ static void publishHold(uint8_t kind, uint64_t now_us) {
 
 bool holdSnapshot(hold_record::Snapshot& out) {
     if (!s_hold_published.read(out) || !out.kind) return false;
-    const uint64_t now = esp_timer_get_time();
+    // step_us is on the millis() clock (stepClockUs): only its staleness is read here.
+    const uint64_t now = stepClockUs();
     return now >= out.step_us && now - out.step_us <= 100000;   // no step for 100 ms: none runs
 }
 
@@ -137,7 +139,7 @@ void posHoldStep(float stick_fwd, float stick_lat, float stick_yaw, float dt,
     const pos_hold::Event ev = s_pos_hold.step(s_fused_leg, s_velocity_now, s_velocity, dt,
         constrain(g_params.move_cruise_max, 0.0f, 1.0f), stick_fwd, stick_lat, stick_yaw,
         pilot_fwd, pilot_lat, fwd, lat);
-    publishHold(1, esp_timer_get_time());
+    publishHold(1, stepClockUs());
     if (ev.lost)
         mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "POS_HOLD lost flow: sticks, depth and heading only");
     if (ev.regained)
@@ -538,7 +540,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
                 float fwd = 0, lat = 0;
                 const pos_hold::Event ev = s_pos_hold.step(s_fused_leg, s_velocity_now, s_velocity, dt,
                     constrain(g_params.move_cruise_max, 0.0f, 1.0f), 0, 0, 0, 0, 0, fwd, lat);
-                publishHold(2, esp_timer_get_time());
+                publishHold(2, stepClockUs());
                 d.fwd = fwd;
                 d.lat = lat;
                 if (ev.lost)
