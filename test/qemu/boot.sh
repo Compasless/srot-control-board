@@ -8,6 +8,11 @@
 # radio:    the vehicle image as built. It must print "<version> ready"; the one
 #           panic allowed is the radio PHY bring-up, which QEMU does not emulate,
 #           decoded from the ELF so a different crash still fails.
+#
+# QEMU runs with -no-reboot, so it judges one boot, power-on to the first reset.
+# After the PHY panic a rebooted image hangs in setup under QEMU (the half-made
+# radio survives the reset there); the bench board comes back from the same
+# software reset in 1.3 s (srot #233).
 # no-radio: ENV built with SROT_QEMU_BOOT (no Wi-Fi PHY, no SAR ADC: QEMU has
 #           neither). It must print the banner, stream telemetry and run SECONDS
 #           with no panic and no reset.
@@ -33,17 +38,21 @@ log=$out/serial.log
 rc=0
 timeout "$seconds" "${qemu[@]}" "${qemu_args[@]}" -nographic -machine esp32 -m 4M \
     -drive "file=$out/flash.bin,if=mtd,format=raw" -nic none \
-    -serial "file:$log" -monitor none >/dev/null 2>&1 &
+    -serial "file:$log" -monitor none -no-reboot >/dev/null 2>&1 &
 pid=$!
 # The log's size 10 s before the end: a task that stops streaming shows as no growth.
-sleep $((seconds - 10)); before=$(wc -c < "$log" 2>/dev/null || echo 0)
+end=$((SECONDS + seconds - 10))
+while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do sleep 1; done
+before=$(wc -c < "$log" 2>/dev/null || echo 0)
 wait "$pid" || rc=$?
-# timeout's 124 is the run ending on time; anything else is QEMU itself failing.
-if [ "$rc" -ne 124 ]; then echo "FAIL: QEMU exited $rc before ${seconds}s"; exit 1; fi
+# 124: the run ended on time. 0: the guest reset (-no-reboot), judged below.
+# Anything else is QEMU itself failing.
+if [ "$rc" -ne 124 ] && [ "$rc" -ne 0 ]; then echo "FAIL: QEMU exited $rc"; exit 1; fi
 echo "serial log: $log ($(wc -c < "$log") bytes)"
 
 grep -aq "$version ready" "$log" || { echo "FAIL: no '$version ready' banner"; exit 1; }
 resets=$(grep -ac 'rst:0xc\|rst:0x8\|rst:0x7\|rst:0x10' "$log" || true)
+[ "$rc" -eq 0 ] && resets=$((resets + 1))      # -no-reboot: QEMU left at the reset
 panics=$(grep -ac 'Guru Meditation\|abort() was called\|Backtrace:' "$log" || true)
 if [ "$mode" = no-radio ]; then
     if [ "$panics" -ne 0 ] || [ "$resets" -ne 0 ]; then
