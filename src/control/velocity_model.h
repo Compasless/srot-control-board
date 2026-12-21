@@ -12,7 +12,11 @@
 //  arXiv 2502.07726).
 //
 //  MODEL, per body axis (x forward, y starboard):
-//      v' = a+ u+  +  a- u-  -  d1 v  -  d2 v|v|   (+ the yaw-rate term)
+//      v' = a+ u+  +  a- u-  -  d1 v  -  d2 v|v|  +  b   (+ the yaw-rate term)
+//  b is the current, an acceleration nothing on board pushes, fitted jointly
+//  (see Learner::observe) and turned with the yaw rate as an earth-fixed flow is.
+//  Without it a hold against a current reads its own thrust as motion: measured
+//  in test_pos_hold, a 2.9 s camera gap left the hold 29 cm off for good.
 //  u is the axis thrust input, u+ and u- its positive and negative parts, so a
 //  thruster that pushes harder one way than the other is two numbers, not a
 //  bias. Two inputs are learnt side by side: one from the measured RPM of each
@@ -28,6 +32,8 @@
 //  An axis is KNOWN only when the model has predicted the camera before seeing
 //  it, interval after interval: the mean normalised one-step residual over the
 //  last 32 excited intervals within bounds, both thrust coefficients positive.
+//  Trust also needs a witness fit WITHOUT b to pass the same test, so a thrust
+//  fault cannot be explained away as a current (test_velocity_model, fault).
 //  A wrong motor direction gives a negative coefficient and the model never
 //  becomes known, so it refuses rather than steering backwards.
 //
@@ -47,7 +53,7 @@ namespace velocity_model {
 // One input channel's learner and its coefficients, for one body axis.
 class Learner {
 public:
-    static constexpr int N = 4;               // a+, a-, d1, d2
+    static constexpr int N = 5;               // a+, a-, d1, d2, and the current b
     static constexpr int WINDOW = 32;         // excited intervals the residual test reads
     static constexpr int MIN_EXCITED = 40;    // intervals before anything is believed
 
@@ -56,6 +62,7 @@ public:
             theta_[i] = 0.0f;
             for (int j = 0; j < N; ++j) P_[i][j] = (i == j) ? P0 : 0.0f;
         }
+        P_[B][B] = with_current_ ? DIST_VAR0 : 0.0f;
         excited_ = 0; pos_seen_ = 0; neg_seen_ = 0;
         for (float& r : nis_) r = 0.0f;
         nis_head_ = 0; nis_count_ = 0;
@@ -65,13 +72,27 @@ public:
     // One camera interval. U+ and U- are the integrated input parts, V1 and V2 the
     // integrated v and v|v|, dv the velocity change the camera saw with the yaw
     // term removed, var its variance, T the interval in seconds.
+    //
+    // THE CURRENT. A current is an acceleration the thrust and drag terms do not
+    // explain, b, fitted here jointly with them: at a steady speed it is nearly
+    // collinear with drag, and in a hold with the thrust, so two separate
+    // estimators would split the ambiguity wrongly (measured: the drag fit went
+    // past DRAG_SLACK and the model stopped carrying). One fit and one covariance
+    // share it. b is a random walk, Q_DIST per second, so a current that changes
+    // is followed; it is body-frame and the Model turns it with the yaw rate.
     void observe(float Up, float Un, float V1, float V2, float dv, float var, float T) {
         if (!(T > 0.0f) || !std::isfinite(dv) || !(var > 0.0f)) return;
-        const float phi[N] = {Up, Un, -V1, -V2};
+        const float phi[N] = {Up, Un, -V1, -V2, with_current_ ? T : 0.0f};
         for (float p : phi) if (!std::isfinite(p)) return;
         const bool thrust = std::fabs(Up) + std::fabs(Un) > EXCITE_U * T;
         const bool moving = std::fabs(V1) > EXCITE_V * T;
-        if (!thrust && !moving) return;       // a still hull teaches nothing
+        if (with_current_) {
+            P_[B][B] += Q_DIST * T;
+            capCurrentVar();
+        }
+        // A still, unpushed hull says nothing of the hull's coefficients, but it
+        // does say the current is what holds it still: only b may learn from it.
+        const bool excited = thrust || moving;
         // Innovation before the update: the honest test of what the model knew.
         float pred = 0.0f, Pphi[N];
         for (int i = 0; i < N; ++i) {
@@ -85,19 +106,24 @@ public:
         // The model's own error over the interval, learnt from these residuals.
         const float r = var + q2_ * T;
         const float s = s_theta + r;
-        record(innov * innov / s);
+        if (excited) record(innov * innov / s);
         // q2: what the residual says beyond the camera and the parameter doubt.
         // Averaged unclamped, so the floor does not bias it upward; clamped on use.
-        const float excess = (innov * innov - var - s_theta) / T;
-        q2_avg_ += Q2_RATE * (excess - q2_avg_);
-        q2_ = q2_avg_ > Q2_FLOOR ? q2_avg_ : Q2_FLOOR;
+        if (excited) {
+            const float excess = (innov * innov - var - s_theta) / T;
+            q2_avg_ += Q2_RATE * (excess - q2_avg_);
+            q2_ = q2_avg_ > Q2_FLOOR ? q2_avg_ : Q2_FLOOR;
+        }
         for (int i = 0; i < N; ++i) theta_[i] += Pphi[i] * innov / s;
         for (int i = 0; i < N; ++i)
             for (int j = 0; j < N; ++j) P_[i][j] -= Pphi[i] * Pphi[j] / s;
+        clampCurrent();
+        if (!excited) return;                 // b learnt; the hull's terms barely moved
         // Forget slowly, and only when excited, so a still hull does not wind up P.
         for (int i = 0; i < N; ++i)
             for (int j = 0; j < N; ++j) P_[i][j] /= LAMBDA;
         for (int i = 0; i < N; ++i) if (P_[i][i] > P0) P_[i][i] = P0;
+        capCurrentVar();
         if (excited_ < 1000000) ++excited_;
         if (Up > EXCITE_U * T) ++pos_seen_;
         if (Un < -EXCITE_U * T) ++neg_seen_;
@@ -121,6 +147,11 @@ public:
         if (u < 0.0f) return theta_[1] > 0.0f && neg_seen_ >= MIN_SIGN && relSigma(1) < REL_SIGMA_MAX;
         return true;                          // no thrust: drag alone, already checked
     }
+    // Fitted on enough excited intervals to predict from (known() also needs it honest).
+    // The witness fit: the same terms without the current, so a thrust fault
+    // cannot be explained away as one (the Model's trust needs both fits).
+    void withoutCurrent() { with_current_ = false; reset(); }
+    bool fitted() const { return excited_ >= MIN_EXCITED && nis_count_ >= WINDOW; }
     // A wrong motor direction or input sign: learnt, honest, and pushing backwards.
     bool reversed() const {
         return excited_ >= MIN_EXCITED && nis_count_ >= WINDOW &&
@@ -132,8 +163,13 @@ public:
     // accelerate a coasting hull.
     float accel(float u, float v) const {
         const float a = u > 0.0f ? theta_[0] * u : theta_[1] * u;
-        return a - damping1() * v - damping2() * v * std::fabs(v);
+        return a - damping1() * v - damping2() * v * std::fabs(v) + theta_[B];
     }
+    // The current as a body-frame acceleration (m/s^2), its variance, and the
+    // Model's turn of it as the hull yaws.
+    float current() const { return theta_[B]; }
+    float currentVar() const { return P_[B][B]; }
+    void setCurrent(float b) { theta_[B] = b; clampCurrent(); }
     // d(v')/dv: how fast an error in the velocity dies.
     float damping(float v) const { return damping1() + 2.0f * damping2() * std::fabs(v); }
     float processNoise2() const { return q2_; }
@@ -155,6 +191,31 @@ private:
 
     float damping1() const { return theta_[2] > 0.0f ? theta_[2] : 0.0f; }
     float damping2() const { return theta_[3] > 0.0f ? theta_[3] : 0.0f; }
+    static constexpr int B = 4;
+    // Prior sigma 0.5 m/s^2 (a hull whose full thrust is about 1 m/s^2 cannot
+    // hold against more), clamped there. Q_DIST, the current's random walk, was
+    // chosen by rule: of the values that pass every check in test_velocity_model
+    // (1e-4 and 3e-4; 1e-3 fails the NEES band), the smallest worst hold drift in
+    // test_pos_hold's camera gaps (3e-4: 3.4 cm at 1 s, 21.9 cm at 2.9 s, over
+    // still water, steady, arriving, ramping and diagonal currents).
+    static constexpr float DIST_VAR0 = 0.25f, DIST_MAX = 0.5f;
+#ifndef VM_Q_DIST
+    static constexpr float Q_DIST = 3e-4f;
+#else
+    static constexpr float Q_DIST = VM_Q_DIST;
+#endif
+    // Cap b's variance by scaling its row and column together: a congruence, so P
+    // stays positive semi-definite (capping the diagonal alone broke it, measured).
+    void capCurrentVar() {
+        if (!(P_[B][B] > DIST_VAR0)) return;
+        const float k = std::sqrt(DIST_VAR0 / P_[B][B]);
+        for (int i = 0; i < N; ++i) { P_[B][i] *= k; P_[i][B] *= k; }
+    }
+    void clampCurrent() {
+        if (!std::isfinite(theta_[B])) theta_[B] = 0.0f;
+        if (theta_[B] > DIST_MAX) theta_[B] = DIST_MAX;
+        if (theta_[B] < -DIST_MAX) theta_[B] = -DIST_MAX;
+    }
     float relSigma(int i) const {
         const float t = std::fabs(theta_[i]);
         return t > 0.0f ? std::sqrt(P_[i][i] > 0.0f ? P_[i][i] : 0.0f) / t : 1e9f;
@@ -165,6 +226,7 @@ private:
         if (nis_count_ < WINDOW) ++nis_count_;
     }
 
+    bool with_current_ = true;
     float theta_[N] = {};
     float P_[N][N] = {};
     float nis_[WINDOW] = {};
@@ -190,6 +252,7 @@ public:
 
     void reset(uint64_t now_us) {
         for (auto& axis : learn_) for (auto& l : axis) l.reset();
+        for (auto& axis : witness_) for (auto& l : axis) l.withoutCurrent();
         for (auto& a : axis_) a = AxisState{};
         acc_ = Snapshot{};
         head_ = count_ = 0;
@@ -230,14 +293,19 @@ public:
         if (rpm_ok) accumulate(acc_.u[INPUT_RPM], ux_rpm, uy_rpm, dt);
         else acc_.rpm_missing += dt;
         acc_.yaw += yaw_rate * dt;
+        for (int in = 0; in < INPUTS; ++in) {       // the current turns like a velocity
+            const float b0 = learn_[0][in].current(), b1 = learn_[1][in].current();
+            learn_[0][in].setCurrent(b0 + yaw_rate * b1 * dt);
+            learn_[1][in].setCurrent(b1 - yaw_rate * b0 * dt);
+        }
         const float u_rpm[2] = {ux_rpm, uy_rpm}, u_dem[2] = {ux_demand, uy_demand};
         const float v0[2] = {axis_[0].v, axis_[1].v};
         const float turn[2] = {yaw_rate * v0[1], -yaw_rate * v0[0]};
         const bool blind_now = blind(now_us);
         for (int k = 0; k < 2; ++k) {
             AxisState& a = axis_[k];
-            const Input in = rpm_ok && learn_[k][INPUT_RPM].known(u_rpm[k]) ? INPUT_RPM
-                           : learn_[k][INPUT_DEMAND].known(u_dem[k]) ? INPUT_DEMAND : INPUTS;
+            const Input in = rpm_ok && known(k, INPUT_RPM, u_rpm[k]) ? INPUT_RPM
+                           : known(k, INPUT_DEMAND, u_dem[k]) ? INPUT_DEMAND : INPUTS;
             if (in != INPUTS) {
                 const Learner& l = learn_[k][in];
                 const float u = in == INPUT_RPM ? u_rpm[k] : u_dem[k];
@@ -313,10 +381,16 @@ public:
     // Whether the model can carry this axis now: a learnt input, or nothing
     // pushing an axis the camera has measured.
     bool carries(int axis, bool rpm_ok, float u_rpm, float u_demand) const {
-        return (rpm_ok && learn_[axis][INPUT_RPM].known(u_rpm)) || learn_[axis][INPUT_DEMAND].known(u_demand) ||
+        return (rpm_ok && known(axis, INPUT_RPM, u_rpm)) || known(axis, INPUT_DEMAND, u_demand) ||
                unforced(axis, rpm_ok, u_rpm, u_demand);
     }
     const Learner& learner(int axis, Input in) const { return learn_[axis][in]; }
+    // Trusted to carry an input of this sign: the fit with the current and the
+    // witness without it both honest (a fault fails the witness; a current the
+    // witness tolerates is carried by the better fit).
+    bool known(int axis, Input in, float u) const {
+        return learn_[axis][in].known(u) && witness_[axis][in].known(u);
+    }
     Learner& learner(int axis, Input in) { return learn_[axis][in]; }
 
 private:
@@ -375,25 +449,26 @@ private:
             const float dv = v[k] - anchor_v_[k] - turn[k];
             for (int in = 0; in < INPUTS; ++in) {
                 if (in == INPUT_RPM && !rpm_whole) continue;
-                learn_[k][in].observe(then.u[in].up[k] - anchor_.u[in].up[k],
-                                      then.u[in].un[k] - anchor_.u[in].un[k],
-                                      mean[k] * T, sq * T, dv, var[k] + anchor_var_, T);
+                const float Up = then.u[in].up[k] - anchor_.u[in].up[k];
+                const float Un = then.u[in].un[k] - anchor_.u[in].un[k];
+                learn_[k][in].observe(Up, Un, mean[k] * T, sq * T, dv, var[k] + anchor_var_, T);
+                witness_[k][in].observe(Up, Un, mean[k] * T, sq * T, dv, var[k] + anchor_var_, T);
             }
         }
     }
 
     // The learner whose drag carries an error at capture to now: the better taught.
-    const Learner& carrier(int k) const {
-        return learn_[k][INPUT_RPM].excited() >= learn_[k][INPUT_DEMAND].excited()
-             ? learn_[k][INPUT_RPM] : learn_[k][INPUT_DEMAND];
+    Input carrierInput(int k) const {
+        return learn_[k][INPUT_RPM].excited() >= learn_[k][INPUT_DEMAND].excited() ? INPUT_RPM : INPUT_DEMAND;
     }
+    const Learner& carrier(int k) const { return learn_[k][carrierInput(k)]; }
     bool unforced(int k, bool rpm_ok, float u_rpm, float u_demand) const {
         return anchored_once_[k] && std::fabs(u_demand) < U_IDLE && (!rpm_ok || std::fabs(u_rpm) < U_IDLE);
     }
 
     float decay(int k, float v, float age) const {
         const Learner& l = carrier(k);
-        return l.known(0.0f) ? std::exp(-l.damping(v) * age) : 1.0f;
+        return known(k, carrierInput(k), 0.0f) ? std::exp(-l.damping(v) * age) : 1.0f;
     }
 
     void reanchor(uint64_t capture_us, const Snapshot& then, const float v[2], const float var[2]) {
@@ -488,6 +563,7 @@ private:
     }
 
     Learner learn_[2][INPUTS];
+    Learner witness_[2][INPUTS];   // no current term: what a thrust fault cannot hide from
     AxisState axis_[2];
     Snapshot acc_;
     Snapshot history_[HISTORY_LEN];

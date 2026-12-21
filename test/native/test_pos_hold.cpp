@@ -18,7 +18,14 @@
 //     speed (0.15 m for 0.03 over 5 s, within 20 %) and stays HOLDING;
 //   - a 400 s hold re-takes its point silently when the distance budget is
 //     spent: no "lost" event, within 5 cm of entry.
+// With the board's velocity model fed as movement.cpp feeds it (bars from the
+// sweep that chose Q_DIST, with margin; camera noise 2 cm/s):
+//   - without the model a camera gap loses the hold within the 0.4 s receiver
+//     limit; with it, a 2.9 s gap in a 0.1 m/s^2 current is held, not lost,
+//     within 15 cm, and a 1 s gap within 3 cm;
+//   - the model's current comes within 0.03 m/s^2 of the true 0.1.
 #include "control/pos_hold.h"
+#include "control/velocity_model.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -80,6 +87,77 @@ struct Rig {
             tick();
             w = std::fmax(w, std::hypot(hull.n - n0, hull.e - e0));
         }
+        return w;
+    }
+};
+
+struct Noise {
+    uint32_t s;
+    float normal() {
+        auto u = [&] { s = s * 1664525u + 1013904223u; return ((s >> 8) + 1) * (1.0f / 16777218.0f); };
+        const float a = u(), b = u();
+        return std::sqrt(-2.0f * std::log(a)) * std::cos(6.2831853f * b);
+    }
+};
+// The rig with the board's velocity model, fed as movement.cpp's feedModel()
+// feeds the leg, learnt from this rig's own camera.
+struct ModelRig : Rig {
+    velocity_model::Model vm;
+    bool model = true;
+    float fwd = 0, lat = 0;
+    uint64_t vm_capture = 0;
+    Noise noise{1};
+    ModelRig() { vm.reset(now); }
+    void sense() {
+        leg.observePose(pose());
+        if (camera && now % period_us == 0) {
+            float vx, vy; hull.body(vx, vy);
+            cam.observe(true, now, now - age_us, vx + .02f * noise.normal(), vy + .02f * noise.normal(),
+                        variance, variance);
+        }
+        if (cam.capture_us > vm_capture) {
+            vm.camera(cam.capture_us, cam.x, cam.y, variance, variance);
+            vm_capture = cam.capture_us;
+        }
+        vm.tick(now, false, 0, 0, fwd, lat, 0);
+        fused_distance::Leg::ModelSample m;
+        m.t_us = now; m.vx = vm.vx(); m.vy = vm.vy();
+        m.sigma = std::fmax(vm.sigmaX(), vm.sigmaY());
+        m.carried = vm.carries(0, false, 0, fwd) && vm.carries(1, false, 0, lat);
+        if (model) leg.observeModel(m);
+    }
+    void drive(float f, float l, float seconds) {
+        for (int i = 0; i < int(seconds / .002f); ++i) {
+            now += 2000; sense();
+            hull.step(f, l, .002f); fwd = f; lat = l;
+        }
+    }
+    pos_hold::Event step() {
+        now += 2000; sense();
+        float f = 0, l = 0;
+        const auto ev = hold.step(leg, now, cam, .002f, .5f, 0, 0, 0, 0, 0, f, l);
+        hull.step(f, l, .002f); fwd = f; lat = l;
+        return ev;
+    }
+    void learn() {
+        const float legs[][3] = {{.5f, 0, 3}, {0, 0, 2}, {-.4f, 0, 3}, {0, 0, 2}, {0, .5f, 3}, {0, 0, 2},
+                                 {0, -.5f, 3}, {0, 0, 2}, {.3f, .3f, 3}, {-.3f, -.2f, 3}};
+        for (int lap = 0; lap < 6; ++lap) for (auto& L : legs) drive(L[0], L[1], L[2]);
+    }
+    // Enter a hold in the current, settle 10 s, then lose the camera for `gap`.
+    float gap(float seconds, bool& lost, double& lost_at) {
+        drive(0, 0, 2);
+        assert(hold.enter(leg, now, cam));
+        for (int i = 0; i < 5000; ++i) step();
+        const float n0 = hull.n, e0 = hull.e;
+        camera = false;
+        lost = false; lost_at = -1;
+        float w = 0;
+        for (int i = 0; i < int(seconds / .002f); ++i) {
+            if (step().lost && !lost) { lost = true; lost_at = i * .002; }
+            w = std::fmax(w, std::hypot(hull.n - n0, hull.e - e0));
+        }
+        camera = true;
         return w;
     }
 };
@@ -274,6 +352,23 @@ int main() {
         printf("path endpoint at 0.05 m/s: %.3f m off without braking, %.3f m with\n",
                (double)back[0], (double)back[1]);
         assert(back[0] < .01f && back[1] > back[0]);
+    }
+    {   // The velocity model carries a camera gap in a current (Q_DIST's sweep).
+        bool lost; double lost_at;
+        ModelRig bare; bare.model = false; bare.learn(); bare.hull.cn = .1f;
+        bare.gap(2.9f, lost, lost_at);
+        printf("no model, 0.1 m/s^2 current: camera gap lost the hold at %.3f s\n", lost_at);
+        assert(lost && lost_at < .4);
+        ModelRig r; r.learn(); r.hull.cn = .1f;
+        const float w29 = r.gap(2.9f, lost, lost_at);
+        const float b = r.vm.learner(0, velocity_model::Model::INPUT_DEMAND).current();
+        printf("model, 0.1 m/s^2 current: 2.9 s gap %s, worst %.3f m; current estimate %.3f m/s^2\n",
+               lost ? "LOST" : "held", w29, b);
+        assert(!lost && w29 < .15f && std::fabs(b - .1f) < .03f);
+        ModelRig s; s.learn(); s.hull.cn = .1f;
+        const float w1 = s.gap(1.0f, lost, lost_at);
+        printf("model, 0.1 m/s^2 current: 1 s gap %s, worst %.3f m\n", lost ? "LOST" : "held", w1);
+        assert(!lost && w1 < .03f);
     }
     puts("POS_HOLD: entry, current, push-and-hold, hold through yaw, re-entry carry, silent re-anchor, flow loss and return PASS");
 }
