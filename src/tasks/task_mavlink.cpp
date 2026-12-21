@@ -65,7 +65,18 @@ static void sendIcmUsbLog(uint32_t now) {
 
 static vision_speed_bench::Receiver s_speed_bench;
 #ifdef SROT_DISTANCE_CONTROL
-static bool s_velocity_publish_pending = false;
+#include "comms/velocity_delivery.h"
+static velocity_delivery::Mailbox<vision_speed_bench::Receiver> s_velocity_mailbox;
+
+// Every pass, before anything that may be skipped: the newest accepted sample
+// to the control snapshot, or next pass if the lock is busy.
+static void deliverBenchVelocity() {
+    if (!s_velocity_mailbox.pending()) return;
+    StateLock lk(g_state.mtx_control, 0);
+    s_velocity_mailbox.deliver(lk.ok(), [](const vision_speed_bench::Receiver& r) {
+        g_state.control.companion_velocity = r;
+    });
+}
 #endif
 
 static void inspectBenchVelocity(const mavlink_message_t& msg) {
@@ -95,23 +106,16 @@ static void inspectBenchVelocity(const mavlink_message_t& msg) {
     const bool accepted = s_speed_bench.observe(permitted, rx_us, velocity.usec, velocity.x,
                                                 velocity.y, velocity.covariance[0], velocity.covariance[4]);
 #ifdef SROT_DISTANCE_CONTROL
-    if (accepted) s_velocity_publish_pending = true;
+    if (accepted) {
+        s_velocity_mailbox.offer(s_speed_bench);
+        deliverBenchVelocity();
+    }
 #else
     (void)accepted;
 #endif
 }
 
 static void reportBenchVelocity(uint32_t now_ms) {
-#ifdef SROT_DISTANCE_CONTROL
-    // A busy control snapshot must retain the latest sample and its original capture time.
-    if (s_velocity_publish_pending) {
-        StateLock lk(g_state.mtx_control, pdMS_TO_TICKS(2));
-        if (lk.ok()) {
-            g_state.control.companion_velocity = s_speed_bench;
-            s_velocity_publish_pending = false;
-        }
-    }
-#endif
     static uint32_t last_report_ms = 0;
     static uint32_t last_reported_sample = 0;
     if ((s_speed_bench.accepted == 0 && s_speed_bench.rejected == 0) ||
@@ -126,6 +130,17 @@ static void reportBenchVelocity(uint32_t now_ms) {
     mavlink_msg_named_value_int_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
                                      now_ms, reject_name, s_speed_bench.rejected);
     mav::tx(msg);
+#ifdef SROT_DISTANCE_CONTROL
+    // Accepted by the receiver is not delivered to control: these say which.
+    static constexpr char delivered_name[10] = "VEL_DLV";
+    static constexpr char replaced_name[10] = "VEL_RPL";
+    mavlink_msg_named_value_int_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
+                                     now_ms, delivered_name, s_velocity_mailbox.delivered());
+    mav::tx(msg);
+    mavlink_msg_named_value_int_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
+                                     now_ms, replaced_name, s_velocity_mailbox.replaced());
+    mav::tx(msg);
+#endif
     if (s_speed_bench.accepted != last_reported_sample &&
         s_speed_bench.fresh(esp_timer_get_time())) {
         mavlink_msg_debug_vect_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
@@ -295,6 +310,9 @@ void Task_MAVLink(void* pv) {
         mav_commands::update(now);
         mav_stream::update(now);
 #ifdef SROT_VISION_SPEED_BENCH
+#ifdef SROT_DISTANCE_CONTROL
+        deliverBenchVelocity();            // delivery never waits on telemetry (#226)
+#endif
         if (!mav_commands::paramDownloadActive()) reportBenchVelocity(now);
 #endif
 #ifdef SROT_ICM_USB_LOG
