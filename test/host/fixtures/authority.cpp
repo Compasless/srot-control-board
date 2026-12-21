@@ -251,8 +251,8 @@ int main() {
             mixer::setBatteryVoltage(13.2f, DT, true);
         }
 #if SROT_ENABLE_GEOMETRIC_FRAMES
-        mixer::selectFrame(frames::CLASS_MONGLA7);
-        assert(mixer::activeFrameClass() == frames::CLASS_MONGLA7);
+        mixer::selectFrame(frames::CLASS_ARATI7);
+        assert(mixer::activeFrameClass() == frames::CLASS_ARATI7);
         float ascend[NUM_THRUSTERS]{};
         mixer::mix(0, 0, 0, 1.0f, 0, 0, ascend);
         mixer::VerticalPreview vertical;
@@ -313,7 +313,7 @@ int main() {
     assert(depth::integralOutput() == 0);
 
 #if SROT_ENABLE_GEOMETRIC_FRAMES
-    mixer::selectFrame(frames::CLASS_MONGLA5);
+    mixer::selectFrame(frames::CLASS_ARATI5);
     gains();
     for (int i = 0; i < 500; ++i) {
         const auto neutral = flightMix(0, 0, 0, 0, 0, 0);
@@ -324,12 +324,12 @@ int main() {
     }
     assert(attitude::rateIntegralOutput(0) == 0 && attitude::rateIntegralOutput(1) > .09f);
 
-    // Mongla has all six axes, including independent roll and heave.
-    mixer::selectFrame(frames::CLASS_MONGLA);
-    const auto mongla = flightMix(0, 0, 0, 0, 0, 0);
-    assert(mongla.roll == 1 && mongla.pitch == 1 && mongla.yaw == 1 && mongla.heave == 1);
-    const auto monglaClipped = flightMix(1, 1, 0, .5f, 0, 0);
-    assert(monglaClipped.heave < PID::AUTHORITY_CUT);
+    // Arati has all six axes, including independent roll and heave.
+    mixer::selectFrame(frames::CLASS_ARATI);
+    const auto arati = flightMix(0, 0, 0, 0, 0, 0);
+    assert(arati.roll == 1 && arati.pitch == 1 && arati.yaw == 1 && arati.heave == 1);
+    const auto aratiClipped = flightMix(1, 1, 0, .5f, 0, 0);
+    assert(aratiClipped.heave < PID::AUTHORITY_CUT);
     depth::update(0, 1.5f, DT, tgt);
     assert(depth::integralOutput() == 0);
 #endif

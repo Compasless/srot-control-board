@@ -1,8 +1,8 @@
-# SROT Mongla thruster map
+# SROT Arati thruster map
 
 ## Frame selection
 
-The owner-numbered seven-thruster Mongla uses `FRAME_CLASS=4` and
+The owner-numbered seven-thruster Arati uses `FRAME_CLASS=4` and
 `FRAME_REVERSE=0`. Reboot after changing the frame and confirm `FRAME_ACT=4`.
 Hengla behaviour revision 20 and paired Pico protocol 3 are required for the
 per-output disable mask. M8 emits DShot 0 through raw output, RPM dynamic idle,
@@ -89,4 +89,4 @@ vertical M5–M8. Class 1 is the historical five-thruster layout. Class 2 is the
 vectored-eight geometry with placeholder arms requiring measurement. Class 3
 retains the earlier proposed order of lateral aft, lateral forward, vertical
 aft, vertical forward, axial, starboard roll, port roll. Select class 4 for the
-owner's Mongla numbering in this document.
+owner's Arati numbering in this document.

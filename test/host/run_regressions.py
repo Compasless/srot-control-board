@@ -40,7 +40,7 @@ cases = {
     'flight_schedule': [],
     'icm_worker': ['control/icm_control_sample.cpp'],
     'i2c_boot_recovery': [],
-    'mongla': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
+    'arati': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
     'bno_session': [],
     'imu_freshness': [],
@@ -48,7 +48,7 @@ cases = {
     'autotune': ['control/attitude_control.cpp','control/depth_control.cpp'],
     'autotune_icm': ['control/attitude_control.cpp','control/depth_control.cpp'],
     'motor_tune': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
-    'motor_tune_mongla7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
+    'motor_tune_arati7': ['control/mixer.cpp', 'control/thrust_trim.cpp', 'control/allocator.cpp'],
     'rpm_freshness': [],
     'pico_config': [],
     'pico_pi': [],
@@ -63,7 +63,7 @@ cases = {
     'arming': ['control/arming.cpp'],
     'arming_icm_bench': ['control/arming.cpp'],
     'arming_icm_control': ['control/arming.cpp'],
-    'arming_icm_mongla': ['control/arming.cpp'],
+    'arming_icm_arati': ['control/arming.cpp'],
     'arming_icm_isolated': ['control/arming.cpp'],
     'arming_rmt': ['control/arming.cpp'],
     'stunt': ['control/stunt.cpp', 'control/attitude_control.cpp'],
@@ -78,7 +78,7 @@ cases = {
     'power_witness': [],
     'reversal_gate': [],
     'calibration_reports': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
-    'calibration_reports_mongla7': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp'],
+    'calibration_reports_arati7': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp'],
     'inbox': ['comms/command_inbox.cpp'],
     'persistence': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'persistence_icm': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
@@ -100,7 +100,7 @@ cases = {
     'status_queue': [],
     'pico_stall': [],
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
-    'authority_mongla7': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
+    'authority_arati7': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'authority_icm': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'manual_axes': [],
     'manual_control': ['comms/mavlink_bridge.cpp'],
@@ -137,19 +137,19 @@ for name, modules in cases.items():
             source = (root/'src/drivers/thruster_link.cpp').read_text()
             start = source.index('void begin()')
             (Path(d)/'icm_output_isolated.inc').write_text(source[start:source.index('void sendConfig(', start)])
-        if name == 'mongla':
+        if name == 'arati':
             source = (root/'src/tasks/task_lora_sd.cpp').read_text()
             start = source.index('    if (slow_slot) {\n        StateLock lock(g_state.mtx_thrusters')
-            (Path(d)/'mongla_radio.inc').write_text(source[start:source.index('    t.boot_id', start)])
+            (Path(d)/'arati_radio.inc').write_text(source[start:source.index('    t.boot_id', start)])
             source = (root/'src/pico/main.cpp').read_text()
             start = source.index('    // ---- decide the raw DShot 3D value per channel')
-            (Path(d)/'mongla_pico.inc').write_text(source[start:source.index('    // ---- output + telemetry', start)])
+            (Path(d)/'arati_pico.inc').write_text(source[start:source.index('    // ---- output + telemetry', start)])
             source = (root/'src/tasks/task_dshot_rmt.cpp').read_text()
             start = source.index('        // Enforce the shared snapshot')
-            (Path(d)/'mongla_backend.inc').write_text(source[start:source.index('#if THRUSTER_BACKEND', start)])
+            (Path(d)/'arati_backend.inc').write_text(source[start:source.index('#if THRUSTER_BACKEND', start)])
             source = (root/'src/drivers/thruster_link.cpp').read_text()
             start = source.index('void send(')
-            (Path(d)/'mongla_send.inc').write_text(source[start:source.index('void sendConfig(', start)])
+            (Path(d)/'arati_send.inc').write_text(source[start:source.index('void sendConfig(', start)])
         if name == 'i2c_boot_recovery':
             source = (root / 'src/main.cpp').read_text(encoding='utf-8')
             start = source.index('static bool waitForI2cClock(')
@@ -281,7 +281,7 @@ for name, modules in cases.items():
             (Path(d)/'rpm_publish.inc').write_text(source[start:end])
             start=source.index('                      for (int i = 0; i < NUM_THRUSTERS; ++i) {', source.index('// Only learn while armed'))
             (Path(d)/'rpm_learning_mask.inc').write_text(source[start:source.index('                  } else {',start)])
-        if name in ('motor_tune', 'motor_tune_mongla7'):
+        if name in ('motor_tune', 'motor_tune_arati7'):
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
             start=source.index('            if (armed && am >= 0 && am < NUM_THRUSTERS)')
             (Path(d)/'motor_tune_output.inc').write_text(source[start:source.index('\n',start)])
@@ -362,7 +362,7 @@ for name, modules in cases.items():
             start=source.index('        const rotation::Vector rawRates')
             end=source.index('\n#endif\n        const int kill_state', start)
             (Path(d)/'icm_rate_history.inc').write_text(source[start:end])
-        if name in ('calibration_reports', 'calibration_reports_mongla7'):
+        if name in ('calibration_reports', 'calibration_reports_arati7'):
             commands=(root/'src/comms/mav_commands.cpp').read_text()
             base=commands.index('static uint8_t disarmedGate(')
             guard_end=commands.index('// Modes the GCS dropdown',base)
@@ -408,7 +408,7 @@ for name, modules in cases.items():
             (Path(d)/'persistence_service.inc').write_text(source[start:source.index('void update(',start)])
             start=source.index('        case MAV_CMD_PREFLIGHT_STORAGE:')
             (Path(d)/'storage_command.inc').write_text(source[start:source.index('        case MAV_CMD_DO_SET_SERVO:',start)])
-        if name in ('calibration_reports', 'calibration_reports_mongla7'):
+        if name in ('calibration_reports', 'calibration_reports_arati7'):
             source=(root/'src/comms/params.cpp').read_text()
             start=source.index('bool persistenceAllowed(')
             (Path(d)/'persistence_gate.inc').write_text(source[start:source.index('static bool persistOne(',start)])
@@ -461,7 +461,7 @@ for name, modules in cases.items():
             start=source.index('        {\n            bool now_active =')
             end=source.index('#ifdef SROT_ICM42605\n        nav_timing::profile(',start)
             (Path(d)/'move_publish.inc').write_text(source[start:end])
-        if name in ('authority', 'authority_mongla7', 'authority_icm'):
+        if name in ('authority', 'authority_arati7', 'authority_icm'):
             # The flight loop's own lines, so a loop that stops handing the mixer's
             # answer back to the controllers fails here and not in the water.
             source=(root/'src/tasks/task_control_loop.cpp').read_text()
@@ -545,14 +545,14 @@ for name, modules in cases.items():
              '-I'+str(root/'shared'), '-I'+str(root/'lib/mavlink'),
              str(HERE/'fixtures'/f'{name}.cpp')]
         if name in ('icm_control', 'icm_turns', 'auto_turn', 'icm_worker', 'icm_output_isolated', 'depth_rate_aid', 'depth_estimator',
-                    'arming_icm_control', 'arming_icm_mongla', 'arming_icm_isolated', 'persistence_icm',
+                    'arming_icm_control', 'arming_icm_arati', 'arming_icm_isolated', 'persistence_icm',
                     'authority_icm', 'autotune_icm'):
             cmd[1:1] = ['-DSROT_ICM42605', '-DSROT_ICM_CONTROL',
                         '-DSROT_ICM_ROLL_DEG=0', '-DSROT_ICM_PITCH_DEG=0', '-DSROT_ICM_YAW_DEG=0']
         if name in ('icm_output_isolated', 'arming_icm_isolated'):
             cmd.insert(1, '-DSROT_ICM_OUTPUT_ISOLATED')
-        if name == 'arming_icm_mongla':
-            cmd.insert(1, '-DSROT_ICM_MONGLA_MOUNT')
+        if name == 'arming_icm_arati':
+            cmd.insert(1, '-DSROT_ICM_ARATI_MOUNT')
         if name == 'autotune_icm':
             cmd[-1] = str(HERE/'fixtures'/'autotune.cpp')
         if name == 'icm_control':
@@ -560,7 +560,7 @@ for name, modules in cases.items():
         if name == 'arming_rmt':
             cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
             cmd.insert(1, '-DTHRUSTER_BACKEND=0')
-        if name in ('arming_icm_bench', 'arming_icm_control', 'arming_icm_mongla', 'arming_icm_isolated'):
+        if name in ('arming_icm_bench', 'arming_icm_control', 'arming_icm_arati', 'arming_icm_isolated'):
             cmd[-1] = str(HERE/'fixtures'/'arming.cpp')
         if name == 'arming_icm_bench':
             cmd.insert(1, '-DSROT_ICM42605')
@@ -570,17 +570,17 @@ for name, modules in cases.items():
             cmd[-1] = str(HERE/'fixtures'/'message_requests.cpp')
         if name == 'persistence_icm':
             cmd[-1] = str(HERE/'fixtures'/'persistence.cpp')
-        if name in ('motor_tune', 'motor_tune_mongla7'):
+        if name in ('motor_tune', 'motor_tune_arati7'):
             cmd[-1] = str(HERE/'fixtures'/'motor_tune.cpp')
-        if name == 'calibration_reports_mongla7':
+        if name == 'calibration_reports_arati7':
             cmd[-1] = str(HERE/'fixtures'/'calibration_reports.cpp')
-        if name in ('authority_mongla7', 'authority_icm'):
+        if name in ('authority_arati7', 'authority_icm'):
             cmd[-1] = str(HERE/'fixtures'/'authority.cpp')
         # Legacy fixtures link no allocator and select the legacy build explicitly.
-        if name == 'arming_icm_mongla':
+        if name == 'arming_icm_arati':
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=1')
-        elif name in ('mongla', 'motor_tune_mongla7', 'authority_mongla7', 'authority_icm',
-                    'calibration_reports_mongla7'):
+        elif name in ('arati', 'motor_tune_arati7', 'authority_arati7', 'authority_icm',
+                    'calibration_reports_arati7'):
             cmd.insert(1, '-DSROT_TEST_GEOMETRIC_DEFAULT=1')
         else:
             cmd.insert(1, '-DSROT_ENABLE_GEOMETRIC_FRAMES=0')

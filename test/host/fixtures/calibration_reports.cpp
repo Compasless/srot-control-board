@@ -78,7 +78,7 @@ int main() {
     g_state.initMutexes();
 #ifdef SROT_TEST_GEOMETRIC_DEFAULT
     static_assert(SROT_ENABLE_GEOMETRIC_FRAMES==1, "Production geometry selector must be enabled");
-    mixer::selectFrame(frames::CLASS_MONGLA7);
+    mixer::selectFrame(frames::CLASS_ARATI7);
     motor_count=7;
 #endif
     // Fast abort before any telemetry snapshot: both markers must survive.

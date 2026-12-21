@@ -55,7 +55,7 @@ def main():
     backend = 'pio-dshot' if pico else ('rmt' if '-D THRUSTER_BACKEND=THRUSTER_RMT' in flags else 'pico-uart')
     build = root / '.pio' / 'build' / args.profile
     names = ('firmware.elf', 'firmware.bin', 'firmware.uf2' if pico else 'firmware.map')
-    if args.profile.startswith('esp32-icm-mongla'):
+    if args.profile.startswith('esp32-icm-arati'):
         names += ('bootloader.bin',)
     artifacts = {name: (build / name).read_bytes() for name in names}
     if 'bootloader.bin' in artifacts:

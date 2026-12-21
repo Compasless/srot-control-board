@@ -542,7 +542,7 @@ resets on mode change (so a maneuver can't corrupt it). Finally all demands are 
 ## 6. Thrust allocation & shaping (`control/mixer.cpp`)
 
 ### 6.1 6-DOF allocation
-For `FRAME_CLASS=4`, Mongla's seven propeller action lines build a six-row
+For `FRAME_CLASS=4`, Arati's seven propeller action lines build a six-row
 force/moment matrix. Body X is right, Y forward, Z up. Control roll maps to My,
 pitch to Mx and right-yaw to negative Mz. M6/M7 share heave with M1/M4 while
 providing roll. The allocator uses the inverse and one vertical null direction
@@ -661,7 +661,7 @@ passed. Zero passes produce no save. Operator cancellation, a safety abort or
 loss of previously available depth during tuning restores the original gains.
 Normal completion and failure both end with the outputs disabled.
 
-On Mongla the roll pair shares vertical authority with depth and pitch.
+On Arati the roll pair shares vertical authority with depth and pitch.
 The relay calculation uses requested amplitude and does not compensate
 for thrust saturation. The other axes receive rate damping during excitation.
 The depth phase does not restore an absolute attitude. Check delivered

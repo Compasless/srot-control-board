@@ -8,14 +8,14 @@
 //  +-1 pattern, and the difference is not cosmetic:
 //
 //    * a +-1 pattern carries NO MOMENT ARMS, so its six "axes" are not
-//      commensurate quantities. On the mongla-5 hull, a demand of 1.0 in the yaw
+//      commensurate quantities. On the arati-5 hull, a demand of 1.0 in the yaw
 //      column produces 0.350 N.m per newton of thrust while a demand of 1.0 in
 //      the sway column produces 2.000 N. Those differ by 5.71x, and every PID
 //      gain tuned against them silently absorbed that factor. Here each axis is
 //      normalised by its own measured authority (see `authority()`), so a demand
 //      of 1.0 means "the most this hull can do on this axis" on every axis.
 //
-//    * a +-1 pattern cannot express an off-axis thruster. The mongla-5 axial unit
+//    * a +-1 pattern cannot express an off-axis thruster. The arati-5 axial unit
 //      sits 8.06 mm off the Z centreline, so surge carries a real pitch moment;
 //      under the old mixer that arrived as an unexplained pitch disturbance.
 //
@@ -23,7 +23,7 @@
 //  version carried `rebuild(avail)` and an `avail` mask on `allocate()`. Both are
 //  DELETED, because on this hull they cannot help and nothing could have called
 //  them:
-//    * the mongla-5 matrix is 5x5 and exactly determined, so removing a column
+//    * the arati-5 matrix is 5x5 and exactly determined, so removing a column
 //      removes an AXIS -- there is no better allocation to re-solve for;
 //    * nothing on the vehicle can detect a dead thruster yet. ESC presence is
 //      measured on the Pico and never reaches the wire (our upstream PR F /
@@ -35,7 +35,7 @@
 //  is asserted directly against the matrix in the test, which is a stronger claim
 //  than a function nobody called.
 //
-//  WARNING: UNACTUATED AXES ARE REFUSED, NOT ROUNDED TO ZERO. On mongla-5 every
+//  WARNING: UNACTUATED AXES ARE REFUSED, NOT ROUNDED TO ZERO. On arati-5 every
 //  thruster's line of action passes through the long axis, so no combination
 //  produces roll. That is computed from the geometry, never declared. A roll
 //  demand comes back in `refused` so a caller cannot believe the vehicle is
@@ -76,7 +76,7 @@
 //  direction-preserving, and on this hull it is also nearly half the attitude
 //  error.
 //
-//  And the redundancy QP exists to exploit is not there: mongla-5's matrix is 5x5
+//  And the redundancy QP exists to exploit is not there: arati-5's matrix is 5x5
 //  and exactly determined (null space dimension 0), so for every ACHIEVABLE wrench
 //  all four methods return the identical u. QP only differs where the demand
 //  cannot be met, and there it differs for the worse.
@@ -164,7 +164,7 @@ unsigned unactuatedMask();
 
 // Single-axis authority along the minimum-norm inverse (not necessarily the
 // box-constrained physical maximum for a redundant frame).
-// This is the number that makes the six demand channels comparable: on mongla-5
+// This is the number that makes the six demand channels comparable: on arati-5
 // it is sway 2.000, surge 1.000, heave 2.000, pitch 0.519, yaw 0.350, roll 0. A
 // hull whose axes differ by 5.7x is a hull whose per-axis gains must differ by
 // 5.7x -- so this is reported on the wire at boot by mixer::selectFrame(), which

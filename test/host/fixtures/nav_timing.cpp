@@ -29,11 +29,11 @@ static void sendNamed(uint32_t stamp, const char* key, float value) {
 #define MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN 18
 #define MAVLINK_NUM_NON_PAYLOAD_BYTES 12
 #include "nav_timing.inc"
-#define SROT_ICM_MONGLA_MOUNT
-namespace mongla {
+#define SROT_ICM_ARATI_MOUNT
+namespace arati {
 #include "nav_timing.inc"
 }
-#undef SROT_ICM_MONGLA_MOUNT
+#undef SROT_ICM_ARATI_MOUNT
 
 // The same function with the control trace on: the window goes out packed.
 struct TraceParams { float ctrl_trace; };
@@ -179,7 +179,7 @@ int main() {
         emitted.clear();
         sent = 0;
         for (unsigned i=0; i<Window::fieldCount; ++i)
-            mongla::sendNavTiming(end + 10*i, 500);
+            arati::sendNavTiming(end + 10*i, 500);
         const bool full = end == 30000;
         assert(sent == Window::fieldCount - (full ? 0 : 2*Window::lockSites));
         assert(emitted.count("CTL_N") && emitted.count("DSH_N") && emitted.count("NAV_WIN"));

@@ -1382,7 +1382,7 @@ static void configBanner(uint32_t now) {
 
         // Key point: PER-AXIS AUTHORITY, on a geometric frame only.
         //
-        // A +-1 mixer calls every axis "1.0". On the mongla-5 hull the axes differ
+        // A +-1 mixer calls every axis "1.0". On the arati-5 hull the axes differ
         // by 5.71x -- sway 2.000 against yaw 0.350, which is exactly the reduced
         // matrix's condition number -- so the per-axis PID gains must differ by the
         // same factor. Until this line existed nothing anywhere could read those
@@ -1455,7 +1455,7 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
     if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||
         MAVLINK_SERIAL.availableForWrite() < 512 + bytes) return;
     char name[11];
-#if defined(SROT_ICM_MONGLA_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
+#if defined(SROT_ICM_ARATI_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
     // Only publish the detailed lock profile once per six windows. Never
     // delay task rates, publication gaps or fields following the lock table.
     if (field == nav_timing::Window::baseFields + 6 && (end / 5000u) % 6u != 0)
@@ -1701,7 +1701,7 @@ void update(uint32_t now) {
         diagnostic("ICM_MISS", (float)s.icm_missed);
         diagnostic("ICM_N", (float)s.icm_received);
         diagnostic("ICM_IO", (float)s.icm_io_errors);
-#if defined(SROT_ICM_MONGLA_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
+#if defined(SROT_ICM_ARATI_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
         static uint32_t lastDetail = 0;
         const bool detail = !lastDetail || now - lastDetail >= 2000u;
         if (detail) lastDetail = now;

@@ -45,7 +45,7 @@ Part of the **SROT** control-board suite:
 | [srot-esc-flasher](https://github.com/Compasless/srot-esc-flasher) | BLHeli 4-way bench programming interface |
 | [srot-esc-firmware](https://github.com/Compasless/srot-esc-firmware) | ESC firmware source and supported targets |
 | [srot-esc-configurator](https://github.com/Compasless/srot-esc-configurator) | Browser ESC configuration/programming UI |
-| [mongla_ws](https://github.com/fh1m/mongla_ws) | Independent ROS 2 companion: perception, missions and host safety gates |
+| [arati_ws](https://github.com/Compasless/arati_ws) | Independent ROS 2 companion: perception, missions and host safety gates |
 
 > **Flash Bluejay first.** Bidirectional DShot — and therefore every RPM-based feature here
 > (thruster-health detection, stall detect, thrust trim) — needs **Bluejay**, not stock
@@ -88,9 +88,9 @@ the radio off. The C3 emits the existing six-byte frame on channel 1 at 4 Hz,
 so no receiver wire change is needed. `PM2_VMULT=1.0` takes its calibrated
 volts as sent. Without a valid measurement the voltage feedforward and
 low-thruster-battery check have no data. The physical MOSFET cut remains
-local; Hengla's kill flag is indication, while Mongla adds its own arm gate.
+local; Hengla's kill flag is indication, while Arati adds its own arm gate.
 See the [power-board integration guide](https://github.com/Compasless/srot_power_subsystem/blob/main/docs/INTEGRATION.md)
-for `/mongla/thruster_pack`, `/mongla/safety`, Bondor/LoRa and freshness checks.
+for `/arati/thruster_pack`, `/arati/safety`, Bondor/LoRa and freshness checks.
 
 > The ESP32 thruster backend is selectable in `include/config.h` (`THRUSTER_BACKEND`): `PICO`
 > (default — gives you RPM) or `RMT` (on-board DShot, no Pico, no RPM).

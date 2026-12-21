@@ -140,15 +140,12 @@ keeps producing.
 | `srot-ground-station` | the LoRa bridge **and Bondor** |
 | `srot-esc-flasher` | the 4-way ESC tool |
 
-**We NEVER commit to the ROS workspace.** Not to `main`, not to `srot`, not "just a doc fix".
-Every change we need on the companion side goes in as a **pull request** against their
-branch, and they decide. That includes the mirrored constants in `fc/srot_protocol.py`
-even though we are the source of truth for the values — being the authority on a number
-is not the same as having write access to their tree.
-
-**And the reverse.** If the ROS workspace needs something changed in the firmware, in Bondor or
-in the ESC flasher, they open a **pull request here**. They should not push directly, and
-we should not ask them to.
+**Fahim and Rakibul both maintain both sides.** This firmware, Bondor, the ESC tools and the ROS
+workspace (`arati_ws`) are developed by the same two people, each with full authority to change
+any of them directly. What keeps them in step is not who may write, it is the checks: a change
+lands only with this repository's own build and host regressions green, and a change to a
+shared constant lands on both sides together, with `test_srot_protocol_drift.py` in `arati_ws`
+reading this tree to prove they still agree.
 
 Why it is worth the friction: a PR makes a cross-repo change *reviewable by the side that
 owns the consequences*. Several defects in this system's history — the `MOVE_STOP` brake

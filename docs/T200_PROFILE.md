@@ -4,7 +4,7 @@ The Bluejay/BLHeli_S defaults are tuned for **5-inch quadcopter motors**. A T200
 high-inertia, water-loaded motor and needs a different profile. This page records the T200's real
 numbers, the ESC settings to use, and the firmware constants that depend on them.
 
-## Installed Mongla vehicle, M1 through M7
+## Installed Arati vehicle, M1 through M7
 
 All seven Bluejay 0.21.0 ESCs use **raw minimum startup power 102** and
 **raw maximum startup power 38**. Previously these fields were 21 and 5.
@@ -78,7 +78,7 @@ measurements describe unloaded startup. They do not establish in-water thrust.
 
 ## General T200 configurator reference
 
-The examples below predate the Mongla bench measurements. Use the installed
+The examples below predate the Arati bench measurements. Use the installed
 profile above for this vehicle when checking a replacement or restored ESC.
 
 | Setting | Bluejay default | Earlier example | Why |

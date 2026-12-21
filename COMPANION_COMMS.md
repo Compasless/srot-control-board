@@ -29,14 +29,14 @@ The companion does not duplicate the attitude/depth loops or the primitive's bra
 | Autopilot compid| **1** = `MAV_COMP_ID_AUTOPILOT1` (`MAV_COMPONENT_ID`)        |
 | GCS failsafe    | No GCS `HEARTBEAT` for **5 s** (`GCS_FAILSAFE_MS = 5000`) → failsafe (surface) |
 
-The Mongla propulsion build takes SROT_USB_BAUD_VALUE from its PlatformIO
+The Arati propulsion build takes SROT_USB_BAUD_VALUE from its PlatformIO
 monitor_speed. Set the SROT UART endpoint in mavlink-router to 115200.
-For direct connections, set Mongla's SROT_USB_BAUD or Bondor to 115200.
+For direct connections, set Arati's SROT_USB_BAUD or Bondor to 115200.
 The isolated USB log and esp32-usb-1m profiles still use 1000000. Leave
 Bondor at 115200 when using its separate USB-to-LoRa bridge. The Pico UART and
 LoRa profile already have their own settings.
 
-On the Mongla propulsion profile, the detailed lock table is sent in
+On the Arati propulsion profile, the detailed lock table is sent in
 one five-second window per 30 seconds. ICM edge, skip, deferral, overrun,
 restart, stall, maximum timing and raw axis diagnostics are limited to
 one set per two seconds. Control readiness, reference, missed samples,
@@ -154,7 +154,7 @@ control solution. SCALED_IMU2 retains the BNO085 source. The disarmed-only ICM
 bench profile exposes ICM sensor-axis gyro (rad/s) and specific force (m/s²)
 as named diagnostics, with sample and missed-edge counters.
 
-The opt-in `esp32-mongla7-fused-distance` build connects the variance-aware
+The opt-in `esp32-arati7-fused-distance` build connects the variance-aware
 estimator to DIST. It uses direct-USB camera velocity, gyro-derived heading
 at camera capture, and fresh gravity-free BNO085 acceleration. The BNO085
 linear-acceleration report is enabled at 25 Hz only in that build. The
@@ -185,7 +185,7 @@ with propulsion isolated before measured-motion trials.
 The `esp32-distance-test` profile advertises `DIST_CAP = 1` once per second
 through USB and the LoRa bridge's MAVLink reply path. Velocity samples continue
 to use direct companion USB. Send `SROT_MOVE` p1=10 only with live capability and the paired
-Mongla flow-qualified velocity sender. Start in armed DEPTH_HOLD. Use p2 for
+Arati flow-qualified velocity sender. Start in armed DEPTH_HOLD. Use p2 for
 signed metres (maximum magnitude 20), p3 for the positive velocity-reference
 cap (maximum 0.5 m/s), p4=0 for surge or 1 for sway, and p5 for a positive
 timeout in seconds (maximum 300). The standard firmware continues to accept
@@ -201,7 +201,7 @@ existing sequence-bound completion and cancellation rules.
 
 The velocity-only controller is a candidate for the rig. The historic #23
 controller also used BNO acceleration, which still has a four-pose axis check
-pending in the Mongla evidence. This candidate needs measured stopping and
+pending in the Arati evidence. This candidate needs measured stopping and
 sign verification on the final installed frame before a water mission.
 
 ---
@@ -209,11 +209,11 @@ sign verification on the final installed frame before a water mission.
 `FRAME_ACT` is a periodic `NAMED_VALUE_FLOAT` in the named-value stream. It
 reports the allocator actually active since boot, including 0 for the legacy
 matrix. `FRAME_CLASS` is the stored request, which takes effect at reboot only
-when that firmware includes the geometric selector. Mongla must use fresh
+when that firmware includes the geometric selector. Arati must use fresh
 `FRAME_ACT` when checking the active geometry. Existing tuning survives and
 this telemetry addition does not change allocator selection.
 
-Behaviour revision 20 adds the owner's `FRAME_CLASS=4` stern-pusher Mongla frame.
+Behaviour revision 20 adds the owner's `FRAME_CLASS=4` stern-pusher Arati frame.
 Set `FRAME_REVERSE=0`. Output order is M1 bow vertical CCW, M2 bow lateral CW,
 M3 stern lateral CCW, M4 stern vertical CW, M5 stern axial CCW, M6 starboard
 vertical CCW and M7 port vertical CW. M8 is disabled through both processors.
@@ -223,7 +223,7 @@ The existing wire velocity conventions apply. Frame 4 has a separate learned
 motor-direction bank. Electrical thrust polarity requires physical qualification.
 Signed RPM bank admission requires fresh direction evidence for active outputs,
 and inactive wire slots are zeroed. Full CAD provenance and coordination are in
-[the revision-20 drive contract](JETSON_COMMS.md#revision-20-mongla-drive-contract).
+[the revision-20 drive contract](JETSON_COMMS.md#revision-20-arati-drive-contract).
 
 ## 2. Arm / disarm — `MAV_CMD_COMPONENT_ARM_DISARM` (400)
 
@@ -375,7 +375,7 @@ state on the comms tick. A busy control lock retains the latest accepted sample
 for retry with its original capture timestamp. Freshness still expires from that
 capture time. The comms-owned receive counters count protocol admissions.
 
-MOVE admission uses Mongla's existing request envelope. Durations and timeouts
+MOVE admission uses Arati's existing request envelope. Durations and timeouts
 are 0–600 s, timed translation demand is 0–1, DIVE depth is 0–10 m,
 and TURN targets are within ±360°. A TURN rate is 0 for the default or greater
 than 1 and at most 360 deg/s. ARC rates are within ±360 deg/s. STYLE counts
@@ -513,7 +513,7 @@ terminal results. See [movement results](docs/MOVEMENT_RESULTS.md).
 Behaviour revision 16 identifies the signed ARC selector fix and the full signed
 relative TURN controller. The integration baseline also includes AUTOTUNE gain
 rollback, disarmed flash persistence, accepted camera-sample publication retry
-and fresh Hall power-cut pre-arm refusal. Mongla's native `move_arc` requires a
+and fresh Hall power-cut pre-arm refusal. Arati's native `move_arc` requires a
 reported revision of at least 16. Runtime power-cut restoration safety remains
 tracked in issue #41. Existing tuning and parameter defaults version 4 apply.
 
@@ -543,7 +543,7 @@ then holds neutral for 400 ms. The Pico independently qualifies continuous
 neutral at its actual output, including disarmed time. Kill inhibition and
 safety-monitor disarm retain precedence. Protocol-2 TL_ST_STARTING is 0x20.
 Command, telemetry and config packet layouts are unchanged. Deploy the matched
-Hengla/Pico build pair and mirror this baseline in Mongla before wet acceptance.
+Hengla/Pico build pair and mirror this baseline in Arati before wet acceptance.
 
 A tumble / leak / over-angle safety abort disarms and ends the stream.
 
@@ -1107,7 +1107,7 @@ combining them and must age that observation rather than restarting its age on
 each read. An ACK contains no nonce and cannot by itself correlate a particular
 order. These checks do not provide authentication or prevent a different old
 nonce from replacing a newer latch; a run-scoped protocol would be needed for
-that guarantee. The Mongla companion's order admission is a separate boundary.
+that guarantee. The Arati companion's order admission is a separate boundary.
 
 ### Things that will bite you
 - **A re-sent `SROT_MOVE` re-runs.** Start is edge-triggered on `mv_seq`, which increments per
@@ -1160,7 +1160,7 @@ accepted by the transmitter. Clients must match both reports for the same run
 and fail unconfirmed if either is missing. UART acceptance does not prove receipt.
 Legacy QGC diagnostics and MAG_CAL reports are still emitted for existing clients.
 SUCCESS confirms the in-memory calibration result. Flash persistence has its
-separate save/failure reporting and requires disarm. Mongla commissioning clients
+separate save/failure reporting and requires disarm. Arati commissioning clients
 can consume these messages without changing MAVLink command IDs or parameter units.
 
 ### Stunt failure handling
@@ -1208,7 +1208,7 @@ clearance. Competing tuning/service modes are refused. Safety/failsafe/disarm
 remain above the manoeuvre in output precedence. Completion, cancellation and
 failure survive comms lock misses and TX backpressure. A 600-second absolute
 outer deadline bounds the command record even if control-loop start is missed.
-Existing mode/command IDs and parameter units stay compatible. Mongla must gate
+Existing mode/command IDs and parameter units stay compatible. Arati must gate
 operator procedure exposure on the terminal-result contract and output-isolated
 qualification. No USER manoeuvre is added to routine mission execution.
 
@@ -1229,7 +1229,7 @@ tc1, using the same esp_timer clock as camera capture admission. Responses are
 ignored to prevent reply loops. The companion must estimate round-trip delay,
 filter offsets and invalidate its clock mapping on board reboot. This responder
 keeps the boot clock and capture freshness rules intact. UTC requires a separate
-host reference. Mongla may use it for paired log alignment and camera timing after host-side
+host reference. Arati may use it for paired log alignment and camera timing after host-side
 validation. SD-log download remains a separate unsupported service.
 
 Protocol reference: https://mavlink.io/en/services/timesync.html
@@ -1250,7 +1250,7 @@ instant remains unspecified on this message. The ordinary build enables attitude
 reports. Only the fused-distance profile enables the additional linear-acceleration
 report and preserves its separate receipt timestamp. Its linear-plus-gravity
 telemetry therefore requires that profile for dynamic acceleration. The ongoing
-per-family timing contract is tracked in Mongla #502. TIMESYNC establishes the
+per-family timing contract is tracked in Arati #502. TIMESYNC establishes the
 relationship between clocks, while each measurement still needs its own original
 receipt/acquisition identity. Host freshness checks should continue using health
 and arrival-age evidence while that coordinated contract is completed.
@@ -1272,7 +1272,7 @@ retained for the coordinated provenance contract. SCALED_IMU2 additionally requi
 a gravity receipt within 500 ms, and fused-distance builds require a linear-acceleration
 receipt within the same budget. A stopped acceleration family suppresses SCALED_IMU2
 while fresh attitude and gyro can continue supplying ATTITUDE. Other consumers and
-on-wire per-family metadata still require the remaining Mongla #502 integration.
+on-wire per-family metadata still require the remaining Arati #502 integration.
 Existing ATTITUDE/SCALED_IMU2 stream-time wire fields and parameter tuning survive.
 
 Sensor calibration uses the matching report receipt age as well. Magnetic calibration
@@ -1308,7 +1308,7 @@ builds. Local modified builds can report an identity without a CI manifest.
 Hosts must match schema and identity to a trusted manifest and retain its full
 source/profile/artifact evidence. An ID alone supplies no attestation. Unknown
 or unmatched builds remain unverified. Installed-artifact qualification and
-companion verification remain tracked in SROT #112 and Mongla #606/#618.
+companion verification remain tracked in SROT #112 and Arati #606/#618.
 
 ### Pico build identity, schema 1
 
@@ -1467,7 +1467,7 @@ epoch/frame time, preserve each raw source receipt identity, and invalidate on
 epoch changes or expired relay receipts. Add elapsed relay/host age when deciding
 current freshness. Pico and Hengla clocks remain distinct. UART transport latency
 and sensor acquisition timing remain unmeasured. This diagnostic transport
-provides the original decode receipt evidence needed by Mongla #502/#509.
+provides the original decode receipt evidence needed by Arati #502/#509.
 The existing filtered-RPM control interface and installed hardware qualification
 remain separate from the raw evidence stream.
 
@@ -1564,7 +1564,7 @@ and loaded response qualification remain part of commissioning.
 
 Production builds now include the geometry selector. FRAME_CLASS retains its
 stored value and takes effect after reboot. A stored class 3 activates the
-Mongla-7 CAD allocation after this firmware update, including on a board that
+Arati-7 CAD allocation after this firmware update, including on a board that
 previously used the legacy matrix because the selector was compiled out.
 FRAME_ACT reports the active class periodically. DEF_FRAME_CLASS stays 0 and
 NVS defaults are retained. Verify output mapping and each MOT_n_DIRECTION for
@@ -1578,7 +1578,7 @@ the interval. Wire status bits, raw command mapping and tuning units retain
 their current definitions. Physical loaded-stall/reversal qualification remains
 in the ESC and release hardware issues.
 
-Motor calibration latches the active frame's output count. Mongla-7 routines use
+Motor calibration latches the active frame's output count. Arati-7 routines use
 seven outputs, with the existing eight-slot direction representation. Inactive
 outputs are excluded from success masks and progress. Output-state write failure
 ends calibration with an output failure and queued operator feedback. Successful
@@ -1596,7 +1596,7 @@ pilot owner and stick demand. GCS-loss, physical kill and other safety checks
 remain active. A latched SURFACE requires disarm before mode changes. See
 [JETSON_COMMS.md](JETSON_COMMS.md#companion-optional-control-in-revision-19).
 
-### Per-output RPM validity (mongla_ws #720 D)
+### Per-output RPM validity (arati_ws #720 D)
 
 On direct MAVLink, each unsigned ESC_TELEMETRY_1_TO_4 / ESC_TELEMETRY_5_TO_8
 pair is followed by NAMED_VALUE_FLOAT `RPM_VALID` (bit 0 = M1 through bit 7 = M8).

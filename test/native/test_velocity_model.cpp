@@ -140,7 +140,7 @@ struct Run {
         const float rs = hull.surge.rpm(rng), rl = hull.sway.rpm(rng);
         // Through frame 4: the stern axial unit pushes forward, the two sway
         // tunnels right; the reported RPM goes in as the board would read it.
-        const frames::Frame& f = *frames::get(frames::CLASS_MONGLA);
+        const frames::Frame& f = *frames::get(frames::CLASS_ARATI);
         float dir[7] = {1, 1, 1, 1, direction_surge, 1, 1};
         int16_t rpm[7] = {0, int16_t(rl / std::sqrt(2.0f)), int16_t(rl / std::sqrt(2.0f)), 0, int16_t(rs), 0, 0};
         float ux = 0, uy = 0;
@@ -159,7 +159,7 @@ struct Run {
 
 void test_frame_inputs() {
     std::printf("frame 4 RPM inputs\n");
-    const frames::Frame& f = *frames::get(frames::CLASS_MONGLA);
+    const frames::Frame& f = *frames::get(frames::CLASS_ARATI);
     const float dir[7] = {1, 1, 1, 1, 1, 1, 1};
     int16_t rpm[7] = {0, 0, 0, 0, 3000, 0, 0};
     float ux, uy;
