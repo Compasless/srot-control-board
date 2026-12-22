@@ -1,7 +1,7 @@
 # Companion ↔ AUV Communications Reference (SROT)
 
 **Integration naming:** A ROS workspace on the high-level compute is the companion
-client. The general setup guide is [High-level Compute Integration](HIGH_LEVEL_COMPUTE_INTEGRATION.md).
+client. The general setup guide is [High-level Compute Integration](docs/HIGH_LEVEL_COMPUTE_INTEGRATION.md).
 Document/package examples were generalized; command IDs, mode IDs, units, baud,
 freshness rules and parameter semantics are unchanged. Existing tuning survives.
 

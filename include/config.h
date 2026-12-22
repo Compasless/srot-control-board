@@ -983,7 +983,7 @@
 // frames, CoB transfer in output units, corrected MS5837 compensation, one command
 // dispatch owner for persistence, requester-addressed mission transfers, and
 // integer/range validation before motor/servo/relay selector casts.
-// See docs/BEHAVIOUR_REV_15.md for compatibility and remaining validation limits.
+// See docs/history/BEHAVIOUR_REV_15.md for compatibility and remaining validation limits.
 // Rev 16: signed ARC selector, full signed relative TURN, AUTOTUNE rollback,
 // disarmed persistence, camera handoff retry and fresh Hall-cut pre-arm refusal.
 // Paired with arati_ws #619's native ARC revision gate. See COMPANION_COMMS.md.

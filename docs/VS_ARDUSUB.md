@@ -47,12 +47,11 @@ high-level compute, with fast control on the board. This gives the ROS workspace
 room to develop camera-, DVL- or other sensor-based navigation without moving the
 existing attitude/depth loops onto the companion.
 
-**Current implementation:** Hengla holds attitude, heading and depth. It has no
-horizontal position/velocity estimator or position controller. `HOLD` commands zero
-translation with heading/depth hold; a timed forward leg uses a motion profile, not
-measured horizontal displacement. Neither guarantees station keeping in a current.
-Closed-loop horizontal position hold needs an implemented, validated feedback path.
-The [vision interface](../VISION_API.md) is a specification, not a shipped controller.
+**Current implementation:** Hengla holds attitude, heading and depth, in water. A timed
+forward leg uses a motion profile, not measured displacement. The vehicle image also
+has a velocity estimator fed by the companion's downward camera, moves by measured
+distance and `POS_HOLD`; those are built and tested off the vehicle, not yet in water.
+The [vision interface](VISION_API.md) is a specification, not a shipped controller.
 
 ArduSub's POSHOLD and navigation modes require appropriate position/depth inputs.
 They are distinct from Hengla's current depth/heading hold.
@@ -115,8 +114,8 @@ one Bar30; software cannot create sensor redundancy that is absent from the boar
 Safety-monitor disarm takes precedence over failsafe SURFACE, mode execution,
 motor-test override and mixing. Leak, low-battery and link-loss handling belong on
 the board, alongside input freshness checks and command-result reporting.
-The [audit](../AUDIT.md) records fixes and deferred issues; the
-[roadmap](../ROADMAP.md) records the remaining implementation and water checks.
+The [audit](AUDIT.md) records fixes and deferred issues; the
+[roadmap](ROADMAP.md) records the remaining implementation and water checks.
 
 These choices make SROT the platform we choose to develop across autonomous and
 ROV tasks. Position hold, redundancy and field reliability must be assessed from

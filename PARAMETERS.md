@@ -39,7 +39,7 @@ This build **enlarges the NVS partition** (20 KB → 128 KB, relocated after the
 parameter set — `Preferences` stores each float as a *blob* costing ~3 NVS entries, so 227 params and
 calibration keys needed ~681 entries against 504 available, and writes failed once it filled. That is
 what produced `"<NAME> set but NOT saved (NVS full?)"`, parameters reading back as defaults, and
-`SERVOn_ROLE` changes not sticking. See [AUDIT.md](AUDIT.md) R14.
+`SERVOn_ROLE` changes not sticking. See [AUDIT.md](docs/AUDIT.md) R14.
 
 Growing the partition invalidates what is stored in it, so:
 
@@ -101,7 +101,7 @@ from. Import skips it (along with the momentary `ATUNE` / `MAG_ALIGN` triggers).
 
 > Until 2026-07-30 a role-2 channel in the **1–8** range was reachable by **neither** command:
 > `DO_SET_RELAY` could not address it, and `DO_SET_SERVO`'s pulse width was discarded for switch
-> channels. That is why on/off mode appeared to control nothing. See [AUDIT.md](AUDIT.md) R15.
+> channels. That is why on/off mode appeared to control nothing. See [AUDIT.md](docs/AUDIT.md) R15.
 
 ---
 

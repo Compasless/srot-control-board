@@ -15,7 +15,7 @@ firmware version. With `GENERIC` they never load.
 
 The firmware previously carried an `APM_COMPAT_*` block intended to spoof "ArduSub V4.1.0" for
 exactly this reason. It was dead code — nothing referenced it — and has been removed rather than
-revived. See [`AUDIT.md`](../AUDIT.md) B10.
+revived. See [`AUDIT.md`](AUDIT.md) B10.
 
 ## What works
 
@@ -57,7 +57,7 @@ revived. See [`AUDIT.md`](../AUDIT.md) B10.
 - **A parameter download suppresses most telemetry.** During a `PARAM_REQUEST_LIST` the board
   sends only `HEARTBEAT` (1 Hz), `ESC_STATUS`, and move ACKs. Do not treat that as a dropout.
   (Move ACKs are exempt as of this revision — a move completing during a download used to lose
-  its terminal ACK entirely; see [`AUDIT.md`](../AUDIT.md) B1.)
+  its terminal ACK entirely; see [`AUDIT.md`](AUDIT.md) B1.)
 - **Telemetry rates are fixed.** Neither `REQUEST_DATA_STREAM` (66) nor
   `MAV_CMD_SET_MESSAGE_INTERVAL` (511) is implemented, so a GCS asking for different rates is
   refused. Harmless over USB/UDP; it does mean you cannot currently turn rates *down* for a LoRa
