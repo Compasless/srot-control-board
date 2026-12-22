@@ -1,0 +1,15 @@
+SROT control board (Hengla firmware)
+Copyright 2026 Rakibul Islam and Muhammad Fahim Faisal (Compasless)
+
+Part of the SROT suite by Compasless: https://github.com/Compasless
+
+Bundled third-party code keeps its own licence:
+
+  lib/MS5837            MIT, Copyright (c) 2023-2026 Rob Tillaart (modified here)
+  lib/mavlink           Generated MAVLink C headers; mavlink_sha256.h is BSD,
+                        Copyright (c) 1995-2001 Kungliga Tekniska Högskolan
+
+Built Pico firmware: the `pico` environment links code from
+bastian2001/pico-bidir-dshot and Compasless/srot-esc-flasher, both GPL-3.0. The source in this repository is
+Apache-2.0, but a compiled Pico image that contains that code may only be passed
+on under the terms of GPL-3.0.

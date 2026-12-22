@@ -152,3 +152,13 @@ Ongoing findings and validation requirements are tracked in the audit and roadma
 
 **Default-off features awaiting water validation:** `THR_TRIM_EN`, `MOT_BAT_V_MAX`,
 `MAG_YAW_REF` and `TRIM_EN`. Validate the selected configuration on the actual vehicle.
+
+## Licence
+
+[Apache License 2.0](LICENSE). Copyright 2026 Rakibul Islam and Muhammad Fahim Faisal (Compasless).
+
+Use it, change it, sell what you build with it. Keep the copyright and [NOTICE](NOTICE), and say what you changed. The licence doesn't cover the Compasless, SROT, Hengla or Bondor names, beyond saying where the code came from.
+
+It comes with no warranty. This code moves real thrusters: what you build with it, and what that does, is your responsibility and not ours.
+
+One exception: compiled Pico firmware links two GPL-3.0 libraries, so a built Pico image is passed on under GPL-3.0. [NOTICE](NOTICE) has the details.
