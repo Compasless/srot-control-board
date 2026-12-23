@@ -18,6 +18,10 @@
 //     speed (0.15 m for 0.03 over 5 s, within 20 %) and stays HOLDING;
 //   - a 400 s hold re-takes its point silently when the distance budget is
 //     spent: no "lost" event, within 5 cm of entry.
+// Added with the sticks flying on top of the current's effort, bars written first:
+//   - after 15 s holding in a 0.1 m/s^2 cross current, a 3 s push slips under 5 cm
+//     sideways, and the same after a 90 degree turn; with nothing learnt the
+//     demand is the pilot's, unchanged.
 // With the board's velocity model fed as movement.cpp feeds it (bars from the
 // sweep that chose Q_DIST, with margin; camera noise 2 cm/s):
 //   - without the model a camera gap loses the hold within the 0.4 s receiver
@@ -218,6 +222,31 @@ int main() {
         printf("90 degree yaw in a current: worst %.3f m from where the turn began, turn and 10 s after\n",
                (double)w);
         assert(w < .02f);
+    }
+    {   // the sticks fly the hull on top of what holds the current off
+        float slip[2];
+        for (int turned = 0; turned < 2; ++turned) {
+            Rig r; r.hull.ce = .1f; r.warm();
+            assert(r.hold.enter(r.leg, r.now, r.cam));
+            r.run(15);
+            if (turned) {
+                for (int i = 0; i < 1000; ++i) { r.hull.yaw += 1.5708f / 1000; r.tick(0, 0, .5f); }
+                r.run(2);
+            }
+            const float n0 = r.hull.n, e0 = r.hull.e;
+            r.run(3, turned ? 0 : .3f, turned ? -.3f : 0);   // north, across the current, both times
+            assert(r.hold.state() == State::PILOT);
+            assert(r.hull.n - n0 > .3f);
+            slip[turned] = std::fabs(r.hull.e - e0);
+        }
+        printf("a 3 s push across a 0.1 m/s^2 current: slipped %.3f m, and %.3f m after a 90 degree turn\n",
+               (double)slip[0], (double)slip[1]);
+        assert(slip[0] < .05f && slip[1] < .05f);
+        Rig cold; cold.warm();                  // nothing learnt: the demand is the pilot's alone
+        assert(cold.hold.enter(cold.leg, cold.now, cold.cam));
+        float f = 0, l = 0;
+        cold.hold.step(cold.leg, cold.now, cold.cam, .002f, .5f, .3f, 0, 0, .15f, 0, f, l);
+        assert(f == .15f && l == 0);
     }
     {   // re-entry keeps the current's effort; a cold entry has to rebuild it
         Rig cold; cold.hull.cn = .1f; cold.warm();
