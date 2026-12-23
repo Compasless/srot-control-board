@@ -655,7 +655,7 @@ are spelled out rather than left to inference.
 | **Depth setpoint** | `SROT_MOVE` DIVE `p2` is a **positive depth in metres**, admitted within 0–10 m. | `mav_commands.cpp`, `movement.cpp` |
 | **Heave / throttle stick** | **Positive = UP = ascend = depth decreases.** `MANUAL_CONTROL.z` is 0..1000 with **500 = neutral**, so `z > 500` ascends. | `mav_commands.cpp` |
 | **Yaw** | **Radians, −π..+π**, +ve = **clockwise seen from above** (standard aerospace right-hand-down). | `ATTITUDE.yaw` |
-| **Yaw reference** | **RELATIVE by default** — arbitrary zero, drifts ~0.5–3 °/min. Absolute only when `MAG_YAW_REF = 1` (see PARAMETERS.md). Absolute `TURN` (`p4 = 1`) is only meaningful with it on. | `yaw_ref.cpp` |
+| **Yaw reference** | Arbitrary zero, drifts ~0.5–3 °/min. Absolute only when the boot alignment locked (`YAW_REF` 2; `MAG_YAW_REF = 1`, the default, and a calibrated compass; see PARAMETERS.md). Absolute `TURN` (`p4 = 1`) is only meaningful with it on. | `yaw_ref.cpp` |
 | **Roll / pitch** | Radians; +roll = starboard down, +pitch = nose up. `CAL_LVL_R/P` mounting trim is already subtracted. | `task_sensor_read.cpp` |
 | **Surge / sway** | `MANUAL_CONTROL.x` +ve = **forward**, `.y` +ve = **starboard** (right). Both ±1000. | `mav_commands.cpp` |
 | **RPM** | `ESC_STATUS.rpm` is **signed** — negative means the thruster is running in reverse. | `mav_stream.cpp` |
@@ -663,7 +663,10 @@ are spelled out rather than left to inference.
 The BNO relative game quaternion uses the same body basis as the gyro before
 Euler conversion, including at large and combined angles. Stored quaternions
 describe that normalized attitude before level trim and magnetic yaw alignment.
-`SCALED_IMU2` gravity is in the sensor frame under its existing wire convention.
+From rev 25 every vector in `SCALED_IMU2` is in the body frame (X forward, Y starboard,
+Z down): at rest and level `zacc` reads -1000 mg. Up to rev 24 gravity and the magnetic
+field were in the BNO's own axes (level: `zacc` +1000), while the linear acceleration added
+to gravity was in the body frame.
 Recheck level calibration and installed axis signs after deploying the corrected
 mount transform. Parameter units and stored tuning values survive this update.
 

@@ -3,6 +3,7 @@
 // =============================================================================
 
 #ifdef SROT_FUSED_DISTANCE
+#include "control/body_frame.h"
 #include "control/dead_reckoning.h"
 #include "control/movement.h"
 #endif
@@ -499,13 +500,19 @@ static bool sendScaledImu(const Snap& s, uint32_t t) {
     if (!s.sensors_valid || !s.imu_ok || !s.acceleration_ok) return false;
     const Vec3f gyro{s.gx,s.gy,s.gz};
 #endif
+    // All three vectors go out in the body frame. The state keeps gravity and the field in
+    // the chip's axes, because their stored calibrations are; the linear acceleration and
+    // the gyro are already turned. Adding gravity and motion unturned put a dive's
+    // acceleration on the wire upside down and a surge on the sway axis (rev 25).
+    const auto gravity = body_frame::fromBno(s.grx, s.gry, s.grz);
+    const auto field = body_frame::fromBno(s.mx, s.my, s.mz);
     // Validate before float-to-integer conversion, including overflow of finite inputs.
     const float scaled[] = {
-        (s.lx + s.grx) / 9.80665f * 1000.0f,
-        (s.ly + s.gry) / 9.80665f * 1000.0f,
-        (s.lz + s.grz) / 9.80665f * 1000.0f,
+        (s.lx + gravity.x) / 9.80665f * 1000.0f,
+        (s.ly + gravity.y) / 9.80665f * 1000.0f,
+        (s.lz + gravity.z) / 9.80665f * 1000.0f,
         gyro.x * 1000.0f, gyro.y * 1000.0f, gyro.z * 1000.0f,
-        s.mx * 10.0f, s.my * 10.0f, s.mz * 10.0f
+        field.x * 10.0f, field.y * 10.0f, field.z * 10.0f
     };
     int16_t axes[9];
     for (unsigned i = 0; i < 9; ++i) {

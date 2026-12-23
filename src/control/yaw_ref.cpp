@@ -3,6 +3,7 @@
 // =============================================================================
 
 #include "control/yaw_ref.h"
+#include "control/body_frame.h"
 #include "comms/params.h"
 #include "state_types.h"
 #include "config.h"
@@ -224,8 +225,12 @@ void update(float mx, float my, float mz, uint8_t mag_accuracy,
     // horizontal plane using the (mag-free, therefore trustworthy) roll/pitch.
     const float sr = sinf(roll),  cr = cosf(roll);
     const float sp = sinf(pitch), cp = cosf(pitch);
-    const float xh = cx * cp + cy * sr * sp - cz * cr * sp;
-    const float yh = cy * cr + cz * sr;
+    // The attitude is in the body frame, so the field has to be in it too. In the chip's own
+    // axes the heading ran the other way round from the game yaw, and an offset taken at one
+    // heading was wrong at every other by twice the turn (audit H-18).
+    const auto b = body_frame::fromBno(cx, cy, cz);
+    const float xh = b.x * cp + b.y * sr * sp + b.z * cr * sp;
+    const float yh = b.y * cr - b.z * sr;
     if (fabsf(xh) < 1e-6f && fabsf(yh) < 1e-6f) return;     // degenerate — straight down
     const float heading = atan2f(-yh, xh);
     if (!isfinite(heading)) return;

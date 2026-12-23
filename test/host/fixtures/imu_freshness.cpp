@@ -2,6 +2,7 @@
 #include <cstdio>
 #include "state_types.h"
 #include "drivers/bno085.h"
+#include "control/body_frame.h"
 namespace bno085 {
 #include "attitude_decode.inc"
 enum { SH2_GAME_ROTATION_VECTOR, SH2_LINEAR_ACCELERATION, SH2_GRAVITY,

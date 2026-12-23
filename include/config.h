@@ -1033,7 +1033,12 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // (255/191) is taken as sent: it computed that thrust, and at the power-on gain of
 // 0.5 every one of its demands was halved. A host that divides its demand by GAIN
 // must stop doing so from this revision.
-#define SROT_FW_BEHAVIOUR_REV   24
+// Revision 25 puts every vector of SCALED_IMU2 in the body frame (control/body_frame.h).
+// Gravity and the magnetic field were in the BNO's own axes while the linear acceleration
+// added to gravity was already turned, so motion reached the host on the wrong axes. The
+// magnetic yaw reference is taken in the body frame too: before, it was right only at the
+// heading where it was taken.
+#define SROT_FW_BEHAVIOUR_REV   25
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.
