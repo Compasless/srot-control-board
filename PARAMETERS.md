@@ -244,14 +244,16 @@ is **never consulted again**, so thruster currents cannot move the attitude solu
 
 | Param | Unit | Default | What it does |
 |---|---|---|---|
-| `MAG_YAW_REF` **[R]** | 0/1 | **0** | 0 = yaw relative (unchanged behaviour). 1 = align once at boot. |
+| `MAG_YAW_REF` **[R]** | 0/1 | **1** | 0 = yaw relative. 1 = align once at boot, if the compass is calibrated. |
 | `MAG_DECL` **[R]** | deg | 0.4 | Local magnetic→true north offset, east positive (~0.4° for Bangladesh). |
 | `MAG_ALIGN` **[R]** | 0/1 | 0 | Momentary: set 1 to re-align. **Refused while armed** (it would step the heading-hold target mid-dive). Auto-clears. |
 
-**Before enabling it:** run the mag calibration **in the hull, with electronics powered and
+**Before trusting it:** run the mag calibration **in the hull, with electronics powered and
 thrusters idle** — otherwise the hard-iron offsets are wrong and the heading is wrong with
 them. Then verify at four known headings against a real compass; a mirrored
-tilt-compensation axis reads plausibly but is 90°/180° out.
+tilt-compensation axis reads plausibly but is 90°/180° out. Up to rev 24 the field was not
+turned into the hull's axes: the heading was right only where the alignment was taken, and
+wrong elsewhere by twice the turn. Align again after flashing rev 25.
 
 Alignment **fails safe**: poor mag accuracy (`< 2`), field magnitude outside 25–65 µT, or
 unstable samples all **refuse**, leaving the offset at 0 and yaw relative. Every outcome —

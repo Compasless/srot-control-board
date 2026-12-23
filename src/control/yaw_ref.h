@@ -48,8 +48,9 @@ enum class State : uint8_t {
 void reset();
 
 // Feed one fresh sample. Call from Task_SensorRead each cycle with the RAW mag vector
-// (uT, sensor frame — cal is applied here), the current roll/pitch/yaw (rad) from the
-// game rotation vector, and the BNO085's mag accuracy (0..3). `imu_ok` gates sampling.
+// (uT, the BNO's own axes: the stored calibration is in them, and is applied here before the
+// field is turned into the body frame), the untrimmed roll/pitch/yaw (rad) from the game
+// rotation vector, and the BNO085's mag accuracy (0..3). `imu_ok` gates sampling.
 // Cheap and non-blocking; does nothing once LOCKED or refused.
 void update(float mx, float my, float mz, uint8_t mag_accuracy,
             float roll, float pitch, float game_yaw, bool imu_ok);

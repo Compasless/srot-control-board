@@ -18,7 +18,8 @@
 #           with no panic and no reset.
 #
 # hang:     ENV built with SROT_QEMU_SPIN_S, whose control loop never returns after that
-#           many seconds. The task watchdog must name ControlLoop and reset the board.
+#           many seconds. The task watchdog must name ControlLoop and reset the board: as
+#           the task that is late, or as the one running while the output task it starves is.
 #
 # QEMU is $QEMU (default qemu-system-xtensa on PATH); extra arguments for it, such
 # as -L for its ROM folder, in $QEMU_ARGS.
@@ -58,7 +59,7 @@ resets=$(grep -ac 'rst:0xc\|rst:0x8\|rst:0x7\|rst:0x10' "$log" || true)
 [ "$rc" -eq 0 ] && resets=$((resets + 1))      # -no-reboot: QEMU left at the reset
 panics=$(grep -ac 'Guru Meditation\|abort() was called\|Backtrace:' "$log" || true)
 if [ "$mode" = hang ]; then
-    grep -aq 'Task watchdog got triggered' "$log" && grep -aq ' - ControlLoop' "$log" \
+    grep -aq 'Task watchdog got triggered' "$log" && grep -aqE ' - ControlLoop|CPU 1: ControlLoop' "$log" \
         || { echo "FAIL: the control loop hung and no watchdog named it"; exit 1; }
     [ "$resets" -ge 1 ] || { echo "FAIL: the watchdog fired without a reset"; exit 1; }
     echo "ok: a hung control loop is named by the watchdog and the board restarts"

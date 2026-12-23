@@ -43,6 +43,8 @@ cases = {
     'i2c_boot_recovery': [],
     'arati': ['control/mixer.cpp','control/thrust_trim.cpp','control/allocator.cpp','control/calibration.cpp'],
     'attitude_frame': [],
+    'yaw_ref': ['control/yaw_ref.cpp'],
+    'imu_wire_frame': [],
     'bno_session': [],
     'imu_freshness': [],
     'baro_zero': [],
@@ -334,7 +336,14 @@ for name, modules in cases.items():
             start=source.index('                bool running = stunt::update(')
             end=source.index('            } else if (in.mode == FlightMode::PATTERN)',start)
             (Path(d)/'stunt_output.inc').write_text(source[start:end])
-        if name in ('attitude_frame', 'imu_freshness'):
+        if name=='imu_wire_frame':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('static bool sendScaledImu(')
+            (Path(d)/'scaled_imu.inc').write_text(source[start:source.index('#ifdef SROT_ICM42605',start)])
+            source=(root/'src/drivers/bno085.cpp').read_text()
+            start=source.index('            {', source.index('case SH2_LINEAR_ACCELERATION:'))
+            (Path(d)/'linear_report.inc').write_text(source[start:source.index('            out.linear_stamp_ms',start)])
+        if name in ('attitude_frame', 'imu_freshness', 'yaw_ref'):
             source=(root/'src/drivers/bno085.cpp').read_text()
             start=source.index('static bool decodeAttitude(')
             (Path(d)/'attitude_decode.inc').write_text(source[start:source.index('bool begin()',start)])

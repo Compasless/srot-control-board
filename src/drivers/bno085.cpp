@@ -11,6 +11,7 @@
 #include <esp_system.h>
 #include <string.h>
 #include "config.h"
+#include "control/body_frame.h"
 
 namespace bno085 {
 
@@ -442,15 +443,12 @@ static void handleReport(void*, sh2_SensorEvent_t* event) {
             if (!(value.status & 0x03) ||
                 !isfinite(value.un.linearAcceleration.x) || !isfinite(value.un.linearAcceleration.y) ||
                 !isfinite(value.un.linearAcceleration.z)) return;
-#if BNO_SWAP_ROLL_PITCH
-            out.lin_x = value.un.linearAcceleration.y;
-            out.lin_y = value.un.linearAcceleration.x;
-            out.lin_z = -value.un.linearAcceleration.z;
-#else
-            out.lin_x = value.un.linearAcceleration.x;
-            out.lin_y = value.un.linearAcceleration.y;
-            out.lin_z = value.un.linearAcceleration.z;
-#endif
+            {
+                const auto v = body_frame::fromBno(value.un.linearAcceleration.x,
+                                                   value.un.linearAcceleration.y,
+                                                   value.un.linearAcceleration.z);
+                out.lin_x = v.x; out.lin_y = v.y; out.lin_z = v.z;
+            }
             out.linear_stamp_ms = s_last_event_ms;
             break;
 #endif
@@ -466,20 +464,13 @@ static void handleReport(void*, sh2_SensorEvent_t* event) {
             if (!isfinite(value.un.gyroscope.x) || !isfinite(value.un.gyroscope.y) ||
                 !isfinite(value.un.gyroscope.z)) return;
             out.gyro_stamp_ms = s_last_event_ms;
-#if BNO_SWAP_ROLL_PITCH
-            // Swap roll/pitch rates to match the swapped angle axes, and negate the yaw
-            // RATE for the same handedness reason as the yaw ANGLE above. These two must
-            // stay in step: the rate PID and the heading hold both feed the same mixer
-            // yaw column, so negating one without the other trades a spin for a fight
-            // between the inner and outer loop.
-            out.gyro_x = value.un.gyroscope.y;
-            out.gyro_y = value.un.gyroscope.x;
-            out.gyro_z = -value.un.gyroscope.z;
-#else
-            out.gyro_x = value.un.gyroscope.x;
-            out.gyro_y = value.un.gyroscope.y;
-            out.gyro_z = value.un.gyroscope.z;
-#endif
+            {
+                // The same map as the attitude: a rate and an angle that disagree about
+                // the sense of yaw make the inner and outer loops fight.
+                const auto v = body_frame::fromBno(value.un.gyroscope.x, value.un.gyroscope.y,
+                                                   value.un.gyroscope.z);
+                out.gyro_x = v.x; out.gyro_y = v.y; out.gyro_z = v.z;
+            }
             out.gyro_accuracy = value.status & 0x03;
             break;
         case SH2_MAGNETIC_FIELD_CALIBRATED:

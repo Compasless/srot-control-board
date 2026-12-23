@@ -224,7 +224,7 @@ void Task_SensorRead(void* pv) {
             g_params.mag_align = 0.0f;      // momentary: consume the trigger either way
         }
         yaw_ref::update(imu.mag_x, imu.mag_y, imu.mag_z, imu.mag_accuracy,
-                        imu.roll - level_r, imu.pitch - level_p, imu.yaw,
+                        imu.roll, imu.pitch, imu.yaw,   // the chip's own tilt: so is the field
                         bno085::attitudeValid());
         // One line per transition, not per cycle — including refusals, so a failed
         // alignment is never silent (it would otherwise look like the param does nothing).

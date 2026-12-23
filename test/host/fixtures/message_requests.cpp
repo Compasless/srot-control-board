@@ -5,6 +5,7 @@
 #include "state_types.h"
 #include "comms/params.h"
 #include "comms/mavlink_bridge.h"
+#include "control/body_frame.h"
 #include "control/frames.h"
 SystemState g_state;
 Params g_params{};
@@ -219,7 +220,7 @@ int main() {
     assert(mav_stream::sendScaledImu(snap, 1));
     mavlink_scaled_imu2_t imu;
     mavlink_msg_scaled_imu2_decode(&sent.back(), &imu);
-    assert(imu.zacc == 1000 && imu.temperature == 0);
+    assert(imu.zacc == -1000 && imu.temperature == 0);
     sent.clear();
     snap.gx = NAN;
     assert(!mav_stream::sendAttitude(snap, 1) && !mav_stream::sendScaledImu(snap, 1));
