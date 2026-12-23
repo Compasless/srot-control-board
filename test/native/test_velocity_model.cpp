@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <random>
 #include <initializer_list>
 
 namespace {
@@ -506,7 +507,7 @@ static void test_forty_minutes_at_one_thrust() {
     int lost = 0, relearnt = 0; float worst = 0.0f;
     for (uint32_t seed = 1; seed <= 10; ++seed) {
         Rng rng{seed * 7919u};
-        velocity_model::Learner l; l.reset();
+        velocity_model::Learner l, w; l.reset(); w.withoutCurrent();
         float v = 0, seen = 0, u = 0, forward = 0.8f;
         const float T = 0.25f, dt = 0.01f;
         const auto run = [&](int intervals, bool steady) {
@@ -520,12 +521,14 @@ static void test_forty_minutes_at_one_thrust() {
                 }
                 const float now = v + 0.01f * rng.normal();
                 l.observe(up, un, v1, v2, now - seen, 2e-4f, T);
+                w.observe(up, un, v1, v2, now - seen, 2e-4f, T);
+                velocity_model::relearnChanged(l, w);
                 seen = now;
             }
         };
         run(1200, false);
         run(9600, true);
-        if (!l.known(0.35f) || !l.known(-0.35f)) ++lost;
+        if (!l.known(0.35f) || !l.known(-0.35f) || !w.known(0.35f) || !w.known(-0.35f)) ++lost;
         // Reverse thrust, not used for forty minutes, is still what it was.
         worst = std::fmax(worst, std::fabs(l.coefficient(1) - 0.6f));
         forward = 0.4f;                       // then the propeller fouls
@@ -538,7 +541,98 @@ static void test_forty_minutes_at_one_thrust() {
     check(relearnt == 10, "and a thruster that then weakens is relearnt within ten minutes");
 }
 
+// The pair of fits the board runs, on a hull whose numbers can change mid-run.
+namespace {
+struct Pair {
+    std::mt19937 gen;
+    std::normal_distribution<float> normal{0.0f, 1.0f};
+    std::uniform_real_distribution<float> uniform{0.0f, 1.0f};
+    velocity_model::Learner fit, witness;
+    float v = 0, seen = 0, u = 0, forward = 0.8f, reverse = 0.6f, drag = 1.0f, current = 0.02f;
+    bool bad_camera = false;
+    int n = 0;
+    explicit Pair(uint32_t seed) : gen(seed) { fit.reset(); witness.withoutCurrent(); }
+    static float accel(float u, float v, const Pair& p) {
+        return (u > 0 ? p.forward : p.reverse) * u - p.drag * (0.5f * v + 1.2f * v * std::fabs(v)) + p.current;
+    }
+    void interval(bool steady) {
+        if (steady) u = 0.35f; else if (n++ % 16 == 0) u = 1.2f * (uniform(gen) - 0.5f);
+        float up = 0, un = 0, v1 = 0, v2 = 0;
+        for (int k = 0; k < 25; ++k) {
+            v += accel(u, v, *this) * 0.01f + 0.0006f * normal(gen);
+            (u > 0 ? up : un) += u * 0.01f; v1 += v * 0.01f; v2 += v * std::fabs(v) * 0.01f;
+        }
+        float now = v + 0.01f * normal(gen);
+        if (bad_camera && uniform(gen) < 0.3f) now *= 1.0f + 0.6f * uniform(gen);
+        fit.observe(up, un, v1, v2, now - seen, 2e-4f, 0.25f);
+        witness.observe(up, un, v1, v2, now - seen, 2e-4f, 0.25f);
+        velocity_model::relearnChanged(fit, witness);
+        seen = now;
+    }
+    bool trusted() const { return fit.known(0.35f) && witness.known(0.35f); }
+    // The worst error (cm/s) after 3 s without the camera, over three thrusts.
+    float gap() const {
+        float worst = 0;
+        for (float push : {0.2f, 0.5f, -0.5f}) {
+            float truth = 0.1f, model = 0.1f;
+            for (int i = 0; i < 300; ++i) {
+                truth += accel(push, truth, *this) * 0.01f;
+                model += fit.accel(push, model) * 0.01f;
+            }
+            worst = std::fmax(worst, 100.0f * std::fabs(truth - model));
+        }
+        return worst;
+    }
+};
+}  // namespace
+
+// What a wrong model costs is the time it is trusted while a 3 s camera gap would go
+// more than 4 cm/s wrong. Mean over 20 seeds in the ten minutes after the change.
+static void test_a_change_is_relearnt() {
+    std::printf("a changed thruster, a changed current, a bad camera\n");
+    struct Case { const char* what; float forward, drag, current; bool bad; float most_s; };
+    const Case cases[] = {
+        {"forward thrust halved", 0.4f, 1.0f, 0.02f, false, 60.0f},
+        {"forward thrust down a quarter", 0.6f, 1.0f, 0.02f, false, 70.0f},
+        {"forward thrust nearly gone", 0.08f, 1.0f, 0.02f, false, 25.0f},
+        {"drag up by half", 0.8f, 1.5f, 0.02f, false, 110.0f},
+        {"a current of 0.1 m/s^2 begins", 0.8f, 1.0f, 0.12f, false, 5.0f},
+        {"ten seconds of bad camera samples", 0.8f, 1.0f, 0.02f, true, 1.0f},
+    };
+    for (const Case& c : cases) {
+        float wrong = 0;
+        for (uint32_t seed = 3001; seed <= 3020; ++seed) {
+            Pair p(seed);
+            for (int i = 0; i < 3600; ++i) p.interval(false);
+            p.forward = c.forward; p.drag = c.drag; p.current = c.current;
+            for (int i = 0; i < 2400; ++i) {
+                p.bad_camera = c.bad && i < 40;
+                p.interval(false);
+                if (p.trusted() && p.gap() > 4.0f) wrong += 0.25f / 20;
+            }
+        }
+        std::printf("    %-34s trusted while wrong %5.1f s\n", c.what, wrong);
+        check(wrong < c.most_s, c.what);
+    }
+}
+
+// Forty hours of steady cruise, nothing changing: it must neither forget nor cry change.
+static void test_a_steady_cruise_raises_no_alarm() {
+    int alarms = 0, unknown = 0;
+    for (uint32_t seed = 4001; seed <= 4020; ++seed) {
+        Pair p(seed);
+        for (int i = 0; i < 1200; ++i) p.interval(false);
+        const int before = p.fit.reopened();
+        for (int i = 0; i < 28800; ++i) { p.interval(true); unknown += !p.trusted(); }
+        alarms += p.fit.reopened() - before;
+    }
+    std::printf("forty hours of steady cruise: %d false alarms, unknown in %d intervals\n", alarms, unknown);
+    check(alarms == 0 && unknown == 0, "no false alarm and never unknown");
+}
+
 int main() {
+    test_a_change_is_relearnt();
+    test_a_steady_cruise_raises_no_alarm();
     test_forty_minutes_at_one_thrust();
     test_frame_inputs();
     test_learns_and_carries_a_gap();

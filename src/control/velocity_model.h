@@ -67,6 +67,7 @@ public:
         for (float& r : nis_) r = 0.0f;
         nis_head_ = 0; nis_count_ = 0;
         q2_ = q2_avg_ = Q2_START;
+        clearScores();
     }
 
     // One camera interval. U+ and U- are the integrated input parts, V1 and V2 the
@@ -107,6 +108,10 @@ public:
         const float r = var + q2_ * T;
         const float s = s_theta + r;
         if (excited) record(innov * innov / s);
+        if (excited) for (int i = 0; i < SCORED; ++i) {
+            miss_[i] = SCORE_KEEP * miss_[i] + phi[i] * innov / s;
+            info_[i] = SCORE_KEEP * info_[i] + phi[i] * phi[i] / s;
+        }
         // q2: what the residual says beyond the camera and the parameter doubt.
         // Averaged unclamped, so the floor does not bias it upward; clamped on use.
         if (excited) {
@@ -170,28 +175,62 @@ public:
     // d(v')/dv: how fast an error in the velocity dies.
     float damping(float v) const { return damping1() + 2.0f * damping2() * std::fabs(v); }
     float processNoise2() const { return q2_; }
+
+    // A CHANGED THRUSTER. The residual's size says something is wrong, not what, and
+    // q2 absorbs it. Its sign against each term says which number moved: a miss that
+    // keeps leaning the way the forward thrust does is the forward coefficient. The
+    // score is that sum over its own standard deviation, squared: about 1 when the
+    // number is right. One fit alone misreads: this one can call a weak thruster a
+    // current, and the witness can call a current a weak thruster. Both must lean the
+    // same way (test_velocity_model, changed thruster and changed current).
+    static constexpr int SCORED = 3;              // a+, a-, d1
+    bool changed(int i, const Learner& with_current) const {
+        return excited_ >= MIN_EXCITED && miss_[i] * miss_[i] > CHANGED * info_[i] &&
+               with_current.miss_[i] * miss_[i] > 0.0f &&
+               with_current.miss_[i] * with_current.miss_[i] > AGREES * with_current.info_[i];
+    }
+    // Doubt those numbers by half their size, so the next samples teach them again.
+    // The rest of the fit, and its covariance, stay as they were.
+    void doubt(const bool which[SCORED]) {
+        for (int i = 0; i < SCORED; ++i) if (which[i]) {
+            const float d = REOPEN * std::fabs(theta_[i]);
+            P_[i][i] += d * d;
+        }
+        clearScores();
+        ++reopened_;
+    }
+    int reopened() const { return reopened_; }
     float coefficient(int i) const { return theta_[i]; }
     int excited() const { return excited_; }
 
 private:
-    // Forget slowly, only when excited, and only while both thrust numbers stay
-    // sharp. A steady cruise, or a hold against a current, measures one combination
+    // Forget slowly, only when excited, and only while the thrust and drag numbers
+    // stay sharp. A steady cruise, or a hold against a current, measures one combination
     // of the numbers and says nothing of the rest: dividing all of P by LAMBDA there
     // grew the doubt without end, and capping its diagonal alone made P indefinite.
     // After about 25 minutes the numbers reached 1e12 and the model was lost
     // (20 of 20 seeds). A pause keeps everything learnt, and new samples still teach.
-    // FORGET_SIGMA, over 20 seeds: 0.05 is the largest that is known all through
-    // two hours of cruise (0.055: 1.3 % unknown, 0.08: 38 %). It costs relearning a
-    // halved thruster in 228 s where 0.08 and above take 171 s.
+    // A changed thruster does not wait for this: see changed().
+    // FORGET_SIGMA is a share of each thrust number, FORGET_DRAG an absolute sigma:
+    // without the second the witness's drag drifted negative and the axis was unknown
+    // for a third of a two hour cruise.
     void forget() {
-        for (int i = 0; i < 2; ++i)
-            if (P_[i][i] < P0 && std::sqrt(P_[i][i] / LAMBDA) > FORGET_SIGMA * std::fabs(theta_[i]))
-                return;
+        for (int i = 0; i < 4; ++i) {
+            const float most = i < 2 ? FORGET_SIGMA * std::fabs(theta_[i]) : FORGET_DRAG;
+            if (P_[i][i] < P0 && std::sqrt(P_[i][i] / LAMBDA) > most) return;
+        }
         for (int i = 0; i < N; ++i)
             for (int j = 0; j < N; ++j) P_[i][j] /= LAMBDA;
         for (int i = 0; i < N; ++i) capVar(i, P0);
     }
+    void clearScores() { for (int i = 0; i < SCORED; ++i) miss_[i] = info_[i] = 0.0f; }
     static constexpr float FORGET_SIGMA = 0.05f;
+    static constexpr float FORGET_DRAG = 0.12f;
+    // Chosen by rule on simulated hulls: no case worse than without changed(), then the
+    // least time spent trusted and wrong (arati_ws measured-bars 144).
+    static constexpr float CHANGED = 6.0f, AGREES = 4.0f;
+    static constexpr float SCORE_KEEP = 0.985f;   // per interval: about 67 of them
+    static constexpr float REOPEN = 0.5f;
     static constexpr float P0 = 100.0f;
     static constexpr float LAMBDA = 0.998f;
     static constexpr float EXCITE_U = 0.05f;
@@ -200,7 +239,7 @@ private:
     static constexpr float Q2_FLOOR = 1e-5f;
     static constexpr float Q2_RATE = 0.005f;     // slow, so a sudden change shows as residual before it is absorbed
     static constexpr float NIS_MAX = 3.0f;
-    static constexpr float REL_SIGMA_MAX = 0.25f;
+    static constexpr float REL_SIGMA_MAX = 0.1f;
     static constexpr float DRAG_SLACK = 0.05f;
     static constexpr int MIN_SIGN = 10;
 
@@ -245,11 +284,24 @@ private:
     bool with_current_ = true;
     float theta_[N] = {};
     float P_[N][N] = {};
+    float miss_[SCORED] = {}, info_[SCORED] = {};
+    int reopened_ = 0;
     float nis_[WINDOW] = {};
     int nis_head_ = 0, nis_count_ = 0;
     int excited_ = 0, pos_seen_ = 0, neg_seen_ = 0;
     float q2_ = Q2_START, q2_avg_ = Q2_START;
 };
+
+// After both fits of one input have seen an interval: a number both say has changed
+// is doubted in both, so it is learnt again in seconds instead of forgotten in minutes.
+inline void relearnChanged(Learner& fit, Learner& witness) {
+    bool which[Learner::SCORED], any = false;
+    for (int i = 0; i < Learner::SCORED; ++i) {
+        which[i] = witness.changed(i, fit);
+        any = any || which[i];
+    }
+    if (any) { fit.doubt(which); witness.doubt(which); }
+}
 
 // The model velocity: both axes, both inputs, the camera re-anchoring it.
 class Model {
@@ -477,6 +529,7 @@ private:
                 const float Un = then.u[in].un[k] - anchor_.u[in].un[k];
                 learn_[k][in].observe(Up, Un, mean[k] * T, sq * T, dv, var[k] + anchor_var_, T);
                 witness_[k][in].observe(Up, Un, mean[k] * T, sq * T, dv, var[k] + anchor_var_, T);
+                relearnChanged(learn_[k][in], witness_[k][in]);
             }
         }
     }
