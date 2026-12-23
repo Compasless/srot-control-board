@@ -12,7 +12,7 @@
 
 namespace flight_watchdog {
 
-inline void watch() {}     // the calling task
+inline void watch() { esp_task_wdt_add(nullptr); }     // the calling task
 inline void feed() { esp_task_wdt_reset(); }
 
 }  // namespace flight_watchdog
