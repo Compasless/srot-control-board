@@ -1029,7 +1029,11 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // plus the point over the floor, held on the downward camera (control/pos_hold.h),
 // refused without fresh flow. The HOLD move holds its point on flow too, where it
 // used to hold depth and heading only and drift.
-#define SROT_FW_BEHAVIOUR_REV   23
+// Revision 24 scales only a pilot's MANUAL_CONTROL by the live gain. The companion
+// (255/191) is taken as sent: it computed that thrust, and at the power-on gain of
+// 0.5 every one of its demands was halved. A host that divides its demand by GAIN
+// must stop doing so from this revision.
+#define SROT_FW_BEHAVIOUR_REV   24
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

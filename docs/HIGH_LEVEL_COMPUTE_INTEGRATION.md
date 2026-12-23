@@ -198,8 +198,9 @@ def pct_to_mc_z(p: float) -> int:    # -100..100  ->  0..1000 (500 neutral)
 > always send all four axes. To "release" depth, **change mode** (`DEPTH_HOLD`) or use a `SROT_MOVE`
 > dive — don't try to emulate channel release.
 
-Also note `MANUAL_CONTROL` is scaled by the **live pilot gain** (`GAIN`, 0.1..1.0, default from
-`JS_GAIN_DEFAULT`). Set it to 1.0 for programmatic control or your commands will be scaled by 0.5.
+A pilot's `MANUAL_CONTROL` is scaled by the **live pilot gain** (`GAIN`, 0.1..1.0, default from
+`JS_GAIN_DEFAULT`). From behaviour revision 24 the companion's own frames (255/191) are not: send the
+thrust you want and leave the parameter to the pilot. Before that revision every sender was scaled.
 
 ### 4.2 Modes
 
@@ -380,7 +381,8 @@ vision servoing · payload sequencing · logging.
 - [ ] **`THR_TRIM_EN = 1` (in water)** if you need repeatable distance — it is **off** by default and
       must stay off with props in air. See `docs/T200_PROFILE.md`.
 - [ ] **`RPM_MAX`** set for your pack (3600 @ 16 V for a T200).
-- [ ] **`JS_GAIN_DEFAULT` / `GAIN`** — set to 1.0 for programmatic control.
+- [ ] **`JS_GAIN_DEFAULT` / `GAIN`** — the pilot's own setting from revision 24; before it, 1.0 for
+  programmatic control.
 - [ ] GCS heartbeat ≥1 Hz from the Jetson, or the 5 s failsafe surfaces the vehicle.
 
 ## 9. Known gaps (as of this writing)

@@ -19,7 +19,7 @@ body:
     attributes:
       label: Build
       description: The environment, commit and behaviour revision the board reports at boot.
-      placeholder: esp32-icm-arati, 21b6257, rev 23
+      placeholder: esp32-icm-arati, 21b6257, rev 24
     validations: {required: true}
   - type: dropdown
     id: seen
