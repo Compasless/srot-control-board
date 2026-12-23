@@ -671,6 +671,11 @@
 // at swimming depth keeps the 1013.25 default instead of calling that depth zero.
 #define BARO_AUTOZERO_MAX_MBAR  1050.0f
 
+// Pulse widths a hobby servo or ESC can be asked for, us. Wider than any fitted here
+// (1100 to 1900); it refuses a number that is not a pulse width at all.
+#define SERVO_US_MIN            500.0f
+#define SERVO_US_MAX            2500.0f
+
 #define DEF_MAG_FIELD_MIN       8.0f        // uT — below this the sensor is dead/shielded
 #define DEF_MAG_FIELD_MAX       120.0f      // uT — above this something local dominates
 #define DEF_MAG_DECL            0.4f        // deg, E positive (~0.4 E for Bangladesh)

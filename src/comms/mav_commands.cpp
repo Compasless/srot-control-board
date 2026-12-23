@@ -856,6 +856,12 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             if (!integerInRange(p[0], 1, PCA9685_NUM_CH)) return MAV_RESULT_DENIED;
             int ch = (int)p[0] - 1;            // channel (1-based in MAVLink)
             if (ch < 0 || ch >= PCA9685_NUM_CH) return MAV_RESULT_DENIED;
+            // Checked before the cast: 70000 became 4464 us, and a negative or NaN width
+            // is undefined. 0 hands a servo back to its trim. A switch reads it as a level.
+            const bool is_switch = (int)g_params.servo_role[ch] == 2;
+            if (!isfinite(p[1]) || (!is_switch && p[1] != 0.0f &&
+                                    (p[1] < SERVO_US_MIN || p[1] > SERVO_US_MAX)))
+                return MAV_RESULT_DENIED;
             StateLock lk(g_state.mtx_aux);
             if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
             // A role-2 (MOSFET/switch) channel has no pulse width — Task_UI_Status forces
@@ -868,7 +874,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             // makes every channel reachable by its own channel number whatever its role,
             // which is the intuitive thing, and leaves DO_SET_RELAY (and the joystick relay
             // buttons that share its mapping) working exactly as before.
-            if ((int)g_params.servo_role[ch] == 2) {
+            if (is_switch) {
                 g_state.aux.switch_on[ch] = (p[1] >= 1500.0f);
             } else {
                 g_state.aux.servo_us[ch] = (uint16_t)p[1];

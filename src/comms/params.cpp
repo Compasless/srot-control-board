@@ -465,6 +465,22 @@ static bool paramValueValid(const char* name, float value) {
         return value >= 1 && value <= 15 && value == (int)value;
     if (!strcmp(name, hull_pressure_gauge::PARAM_NAME))
         return value == 0.0f || hull_pressure_gauge::validReference(value);
+    // A value here either turns a loop round or reads as something else: a motor
+    // direction of 0 meant +1, and a negative gain drives away from its target.
+    if (!strcmp(name, "FRAME_REVERSE")) return value == 0.0f || value == 1.0f;
+    if (!strncmp(name, "MOT_", 4) && strstr(name, "_DIRECTION"))
+        return value == 1.0f || value == -1.0f;
+    if (!strcmp(name, "MOVE_BRAKE_GAIN")) return value >= 0.0f && value <= 1.0f;
+    for (const char* gain : { "ATC_ANG_RLL_P", "ATC_ANG_PIT_P", "ATC_ANG_YAW_P",
+                              "ATC_RAT_RLL_P", "ATC_RAT_RLL_I", "ATC_RAT_RLL_D",
+                              "ATC_RAT_PIT_P", "ATC_RAT_PIT_I", "ATC_RAT_PIT_D",
+                              "ATC_RAT_YAW_P", "ATC_RAT_YAW_I", "ATC_RAT_YAW_D",
+                              "DEPTH_P", "DEPTH_I", "DEPTH_D",
+                              "DEPTH_POS_P", "DEPTH_VEL_P", "DEPTH_VEL_I", "RPM_KP", "RPM_KI" })
+        if (!strcmp(name, gain) && !(value >= 0.0f && isfinite(value))) return false;
+    if (!strncmp(name, "SERVO", 5) &&
+        (strstr(name, "_MIN") || strstr(name, "_MAX") || strstr(name, "_TRIM")))
+        return value >= SERVO_US_MIN && value <= SERVO_US_MAX;
 #ifdef SROT_ICM_CONTROL
     if (!strcmp(name, "CTRL_TRACE")) return value == 0 || value == 1;
     // Above 6 rad/s one 50 ms pressure correction would move the depth estimate by
