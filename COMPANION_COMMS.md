@@ -275,7 +275,8 @@ m.set_mode(23)   # or command_long DO_SET_MODE with param1=1, param2=23
 ## 4. Direct teleop — `MANUAL_CONTROL` (still available)
 
 `x` = forward, `y` = lateral, `z` = heave/throttle (**500 = neutral**), `r` = yaw. Range **±1000**
-(`z` 0..1000). Scaled by `JS_GAIN`. Buttons map to ArduSub joystick functions (lights, relays,
+(`z` 0..1000). A pilot's four axes are scaled by the live gain; from behaviour revision 24 the
+companion's (255/191) are taken as sent. Buttons map to ArduSub joystick functions (lights, relays,
 arm). Use this for tele-op / manual override; it works in the manual/stabilize modes, not needed for
 AUTO moves.
 
@@ -721,7 +722,7 @@ attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 | `ICM_BTRK` | ICM builds: deg/s the tracked gyro bias has moved from its disarmed seed (`ICM_BIAS_TAU` > 0). It follows the BNO reference in every axis; bounded at 1.15 deg/s |
 | `ESPN_GAPS`| power-board kill frames that arrived more than two send periods (500 ms) after the last, since boot; sent while ESP-NOW is on |
 | `ESPN_GAPMS`| the longest silence between two kill frames since boot, ms |
-| `GAIN`     | live pilot gain 0.1..1.0 (joystick gain buttons change it)           |
+| `GAIN`     | live pilot gain 0.1..1.0 (gain buttons change it; not applied to 255/191 from rev 24) |
 | `STUNT_PRG`| stunt / autotune / motor-tune progress 0..1                          |
 | `ATUNE`    | autotune active (1/0)                                                |
 | `MIX_SAT_H`| the least of the yaw demand the thrust allocation delivered since the last line: 1 = all of it, 0.667 = a third was scaled away because yaw shares its thrusters with surge and sway |

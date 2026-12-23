@@ -22,7 +22,8 @@ void vTaskDelay(TickType_t) { ++host_millis; }
 static uint32_t s_received_ms=0;
 static unsigned button_actions=0;
 static constexpr int JS_NONE=0;
-static float pilotGain() { return 1; }
+static float s_test_gain=1;
+static float pilotGain() { return s_test_gain; }
 static void runButtonFunction(int function) {
     assert(!g_state.mtx_control->held && function==2);
     ++button_actions;
@@ -62,6 +63,17 @@ static mavlink_named_value_float_t report() {
 }
 int main() {
     g_state.initMutexes();
+    // At half gain a pilot's stick is halved and the companion's thrust is not.
+    s_test_gain=.5f;
+    host_millis=100; manual(255,190,1,400,0);
+    assert(g_state.control.sp_forward==.2f);
+    reset();
+    host_millis=200; manual(255,191,1,400,0);
+    assert(g_state.control.sp_forward==.4f);
+    reset();
+    host_millis=300; manual(1,191,1,400,0);           // another system's 191 is not ours
+    assert(g_state.control.sp_forward==.2f);
+    reset(); s_test_gain=1;
     g_params.btn_func[0]=2;
     mav::loraTapEnable(true);
     host_millis=100;

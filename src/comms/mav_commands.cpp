@@ -1141,8 +1141,8 @@ static void onManualControl(const mavlink_message_t& msg) {
     // mix resolves. The per-motor clamp downstream bounds the OUTPUT but not the
     // behaviour. ControlState documents these setpoints as -1..1; enforce it here, at the
     // one place they enter the vehicle.
-    // Apply the joystick gain to the translational axes (JS_GAIN). This is the LIVE gain,
-    // which the gain buttons step at runtime; JS_GAIN_DEFAULT is only the power-on value.
+    // A human pilot's stick is scaled by the LIVE gain, which the gain buttons step at
+    // runtime (JS_GAIN_DEFAULT is only the power-on value). The companion's is not.
     // The mapping itself, including the pitch and roll extension axes, is manual_axes.h.
     {
         StateLock lk(g_state.mtx_control);
@@ -1176,7 +1176,8 @@ static void onManualControl(const mavlink_message_t& msg) {
             mav_stream::queueStatusText(MAV_SEVERITY_INFO, text);
         }
         const manual_axes::Setpoints sp = manual_axes::fromManualControl(
-            mc.x, mc.y, mc.z, mc.r, mc.enabled_extensions, mc.s, mc.t, pilotGain());
+            mc.x, mc.y, mc.z, mc.r, mc.enabled_extensions, mc.s, mc.t,
+            manual_axes::gainFor(msg.sysid, msg.compid, pilotGain()));
         control.sp_forward  = sp.forward;
         control.sp_lateral  = sp.lateral;
         control.sp_throttle = sp.throttle;

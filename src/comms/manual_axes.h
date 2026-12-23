@@ -23,9 +23,21 @@ static const uint8_t EXT_PITCH = 0x01;   // s is valid
 static const uint8_t EXT_ROLL  = 0x02;   // t is valid
 
 struct Setpoints {
-    float forward, lateral, throttle, yaw;   // -1..1, scaled by the pilot gain
+    float forward, lateral, throttle, yaw;   // -1..1, a pilot's scaled by the gain
     float pitch, roll;                       // -1..1 of the mode's own limit, NOT scaled
 };
+
+// The companion on the wire: srot_protocol.SOURCE_SYSID / SOURCE_COMPID on the
+// host. Named here and not read from FS_GCS_SYSID / FS_GCS_COMPID, where a zero
+// means "anyone": a wildcard there must not hand a human pilot full stick.
+static const uint8_t COMPANION_SYSID  = 255;
+static const uint8_t COMPANION_COMPID = 191;    // MAV_COMP_ID_ONBOARD_COMPUTER
+
+// The pilot gain belongs to the hand on the stick. A companion sends the thrust
+// it computed, and a gain button pressed on deck must not halve it.
+static inline float gainFor(uint8_t sysid, uint8_t compid, float pilot_gain) {
+    return (sysid == COMPANION_SYSID && compid == COMPANION_COMPID) ? 1.0f : pilot_gain;
+}
 
 static inline float clampAxis(float v, float lo, float hi) {
     // A raw int16 on the wire: MAVLink does not enforce the range, so clamp here,
@@ -33,7 +45,7 @@ static inline float clampAxis(float v, float lo, float hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-// `gain` is the live pilot gain. It scales the four stick axes as before. Pitch
+// `gain` is gainFor(sender). It scales the four stick axes. Pitch
 // and roll are NOT scaled by it: in STABILIZE and DEPTH_HOLD they are
 // an ANGLE (the fraction of MAX_LEAN_RAD), and a gain button pressed on a
 // joystick must not change the angle a mission asked the hull to hold.

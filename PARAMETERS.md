@@ -225,7 +225,7 @@ firmware updates. To roll back, set `DEPTH_P=0.5`, `DEPTH_I=0.1` and `DEPTH_D=0.
 | `PILOT_YAW_RATE` **[R]** | deg/s | 45 | Max yaw rate at full stick. **Lower (e.g. 10) for fine yaw.** Centre-stick then holds heading. |
 | `PILOT_EXPO` **[R]** | 0..1 | 0.30 | Stick expo (fine resolution near centre) for yaw + forward/lateral. |
 | `PILOT_SPEED` **[R]** | 0..1 | 1.0 | Forward/lateral scale. Lower for delicate translation. |
-| `JS_GAIN_DEFAULT` **[R]** | 0..1 | 0.5 | Pilot gain applied to manual-control inputs. |
+| `JS_GAIN_DEFAULT` **[R]** | 0..1 | 0.5 | Pilot gain at power-on. Scales a human pilot's sticks; the companion (255/191) is taken as sent from revision 24. |
 
 ### Heading reference — one-shot magnetic alignment (`control/yaw_ref`)
 Attitude comes from the BNO085's **`SH2_GAME_ROTATION_VECTOR`** — the 6-axis accel+gyro
