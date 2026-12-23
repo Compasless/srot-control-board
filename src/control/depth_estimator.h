@@ -25,8 +25,8 @@ public:
     // A sample older than this, or a gap longer, is not integrated: the estimate
     // stops being trusted until both sensors are continuous again.
     static constexpr uint32_t ACCEL_GAP_US = 20000;
-    static constexpr uint32_t PRESSURE_GAP_MS = 150;  // three nominal Bar30 periods
-    static constexpr unsigned SETTLE_SAMPLES = 20;    // 1 s of pressure after a (re)start
+    static constexpr uint32_t PRESSURE_GAP_MS = 150;  // three periods of the slower, 20 Hz profile
+    static constexpr unsigned SETTLE_MS = 1000;       // of continuous pressure after a (re)start
     static constexpr float MAX_ACCEL = 6.0f;          // m/s^2: beyond this is a knock, not motion
     static constexpr float MAX_INNOVATION = .25f;     // m per pressure sample
     static constexpr float MAX_BIAS = 1.0f;           // m/s^2
@@ -70,12 +70,12 @@ public:
         bias_ -= omega * omega * omega * e * dt;
         if (bias_ > MAX_BIAS) bias_ = MAX_BIAS;
         if (bias_ < -MAX_BIAS) bias_ = -MAX_BIAS;
-        if (settled_ < SETTLE_SAMPLES) ++settled_;
+        if (settled_ < SETTLE_MS) settled_ += gap;
     }
 
     // Usable this tick: both sensors continuous and the filter past its start.
     bool ready(uint32_t nowUs, uint32_t nowMs) const {
-        return init_ && accelOk_ && settled_ >= SETTLE_SAMPLES &&
+        return init_ && accelOk_ && settled_ >= SETTLE_MS &&
                nowUs - accelStamp_ <= ACCEL_GAP_US && nowMs - pressureStamp_ < PRESSURE_GAP_MS;
     }
     float depth() const { return z_; }
