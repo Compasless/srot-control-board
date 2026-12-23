@@ -66,6 +66,31 @@ public:
         return true;
     }
     bool holding() const { return hold_; }
+
+    // A curve: `metres` along an arc that turns the hull by `turn` radians on the way.
+    // The held point runs along it, from rest to rest, at up to `speed`; the hull is held on
+    // the point by the same loop that holds it still, so a current does not bend the curve.
+    // Metres astern run it backwards; the turn keeps its sign.
+    bool startCurve(float metres, float speed, float turn, uint64_t now,
+                    const vision_speed_bench::Receiver& sample) {
+        if (!(std::fabs(metres) > 0.0f) || !std::isfinite(turn)) return false;
+        if (!start(0.0f, speed, false, now, sample)) return false;
+        curve_m_ = metres;
+        curve_turn_ = turn;
+        curve_cap_ = speed;
+        curve_gone_ = curve_speed_ = 0;
+        return true;
+    }
+    bool curving() const { return curve_m_ != 0.0f; }
+    // The yaw rate that keeps the hull along the curve, with a rad/s for each radian it is off
+    // the heading it should have now: a yaw loop gives a little less than it is asked for.
+    float curveYawRate() const {
+        return curve_speed_ * curve_turn_ / std::fabs(curve_m_) + angle(curveHeading() - pose_.yaw);
+    }
+    float curveHeading() const {
+        return reference_yaw_ + curve_turn_ * curve_gone_ / std::fabs(curve_m_);
+    }
+    bool curveRunOut() const { return curve_gone_ >= std::fabs(curve_m_); }
     // Hold the point the hull is at now (braking: the anchor follows until it stops).
     void reanchor() { controller_.reanchor(estimator_); }
     float speed() const { return std::hypot(estimator_.vx(), estimator_.vy()); }
@@ -119,6 +144,7 @@ public:
         estimator_ = candidate;
         controller_ = controller;
         hold_ = false;
+        curve_m_ = 0;
         loss_ = Loss::NONE;
         reference_yaw_ = pose_.yaw;
         leg_generation_ = pose_.generation;
@@ -138,7 +164,8 @@ public:
         // through a pilot's turn.
         if (pose_.generation != leg_generation_ || !poseValid(now) || !last_capture_us_ || now < last_predict_us_ ||
             now - last_predict_us_ > 30000) return lost(Loss::POSE);
-        if (!hold_ && std::fabs(angle(pose_.yaw - reference_yaw_)) > 0.17f) return lost(Loss::HEADING);
+        if (!hold_ && std::fabs(angle(pose_.yaw - (curving() ? curveHeading() : reference_yaw_))) > 0.17f)
+            return lost(Loss::HEADING);
         last_predict_us_ = now;
 
         float ax = 0, ay = 0;
@@ -188,7 +215,10 @@ public:
         }
 
         float along = 0, cross = 0;
-        const auto status = controller_.update(estimator_, dt, cap, along, cross, !hold_, camera_fresh, observed);
+        if (curving()) runCurve(dt);
+        const auto status = controller_.update(estimator_, dt, cap, along, cross,
+                                               !hold_ && (!curving() || curveRunOut()),
+                                               camera_fresh, observed);
         if (status == Status::LOST_VELOCITY) loss_ = Loss::CONTROLLER;
         if (status == Status::RUNNING) {
             const float leg_x = controller_.sway() ? cross : along;
@@ -198,7 +228,9 @@ public:
         return status;
     }
 
-    float remaining() const { return controller_.remaining(); }
+    float remaining() const {
+        return curving() ? std::copysign(std::fabs(curve_m_) - curve_gone_, curve_m_) : controller_.remaining();
+    }
 
     // Why the last update ended the leg, for whoever must say which point is held.
     enum class Loss : uint8_t { NONE = 0, POSE, HEADING, CAMERA_GAP, UNCERTAINTY, CONTROLLER };
@@ -214,6 +246,25 @@ public:
     static constexpr uint64_t settle_age_us = 250000;
 
 private:
+    // One tick of the point along its curve. The hull trails it a little on the way and
+    // closes on it as it slows: the point's speed fed forward bought nothing (test_curve_leg.cpp).
+    void runCurve(float dt) {
+        const float length = std::fabs(curve_m_), left = length - curve_gone_;
+        if (!(left > 0.0f)) { curve_speed_ = 0; return; }
+        curve_speed_ = std::fmin(std::fmin(curve_cap_, curve_speed_ + CURVE_ACCEL * dt),
+                                 std::sqrt(2.0f * CURVE_ACCEL * left));
+        const float step = std::fmin(curve_speed_ * dt, left);
+        const float along = curveHeading() - reference_yaw_ + 0.5f * curve_turn_ * step / length;
+        curve_gone_ += step;
+        if (curve_gone_ >= length - 1e-6f) { curve_gone_ = length; curve_speed_ = 0; }
+        const float signed_step = std::copysign(step, curve_m_);
+        estimator_.shiftDisplacement(-signed_step * std::cos(along), -signed_step * std::sin(along));
+    }
+#ifndef SROT_CURVE_ACCEL            // the sweep that chose it sets others (test_curve_leg.cpp)
+#define SROT_CURVE_ACCEL 0.10f      // m/s^2
+#endif
+    static constexpr float CURVE_ACCEL = SROT_CURVE_ACCEL;
+    float curve_m_ = 0, curve_turn_ = 0, curve_cap_ = 0, curve_gone_ = 0, curve_speed_ = 0;
     Loss loss_ = Loss::NONE;
     Status lost(Loss why) { loss_ = why; return Status::LOST_VELOCITY; }
     static constexpr unsigned history_capacity = 64;

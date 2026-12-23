@@ -143,6 +143,16 @@ static void holdPoint(uint8_t kind, float dt, float& fwd, float& lat) {
         mav_stream::queueStatusText(MAV_SEVERITY_INFO, "HOLD flow back: position held");
 }
 
+// A timed leg has no point to hold, but what the last hold or measured leg learnt against
+// the current still applies: without it a current carries the hull for as long as the leg runs.
+static void leanOnCurrent(float& fwd, float& lat) {
+    float f = 0, l = 0;
+    if (!s_velocity.fresh(s_velocity_now) || !s_pos_hold.carried(s_fused_leg, s_velocity_now, f, l)) return;
+    const float cap = constrain(g_params.move_cruise_max, 0.0f, 1.0f);
+    fwd = constrain(fwd + f, -cap, cap);
+    lat = constrain(lat + l, -cap, cap);
+}
+
 bool posHoldEnter() {
     feedModel();
     return s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity);
@@ -162,6 +172,10 @@ void posHoldStep(float stick_fwd, float stick_lat, float stick_yaw, float dt,
         mav_stream::queueStatusText(MAV_SEVERITY_INFO, "POS_HOLD flow back: holding position");
 }
 #endif
+#endif
+
+#ifndef SROT_FUSED_DISTANCE
+static inline void leanOnCurrent(float&, float&) {}
 #endif
 
 static float wrapPi(float e) {
@@ -290,7 +304,10 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
 #ifdef SROT_DISTANCE_CONTROL
         case Type::DIST: {
 #ifdef SROT_FUSED_DISTANCE
-            const bool started = s_fused_leg.start(primary, speed, submode == 1, s_velocity_now, s_velocity);
+            // `aux` is the turn over the leg, in degrees: a curve, or 0 for a straight one.
+            const bool started = aux != 0.0f
+                ? s_fused_leg.startCurve(primary, speed, aux * DEGREES_TO_RADIANS, s_velocity_now, s_velocity)
+                : s_fused_leg.start(primary, speed, submode == 1, s_velocity_now, s_velocity);
 #else
             const bool started = s_distance.start(primary, speed, submode == 1, s_velocity_now, s_velocity);
 #endif
@@ -450,6 +467,8 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
                 const auto status = s_fused_leg.update(s_velocity_now, s_velocity, dt,
                     constrain(g_params.move_cruise_max, 0.0f, 1.0f), d.fwd, d.lat);
                 s_remain = fabsf(s_fused_leg.remaining());
+                if (s_fused_leg.curving() && status == fused_distance::Leg::Status::RUNNING)
+                    d.yaw_rate_rad_s = s_fused_leg.curveYawRate();
                 if (status != fused_distance::Leg::Status::RUNNING) {
                     // A settled leg's integrals are the current's effort: the hold
                     // after it (POS_HOLD or a pause) starts with them.
@@ -488,6 +507,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             d.lat = s_ul * s_cur_speed;
             if (s_yaw_rate != 0.0f)   // ARC: turn while translating
                 d.yaw_rate_rad_s = s_yaw_rate * DEGREES_TO_RADIANS;
+            leanOnCurrent(d.fwd, d.lat);
             if (now - s_start_ms >= s_dur_ms) { s_phase = PH_BRAKE; s_start_ms = now; brakeFromHere(); }
             break;
         }
@@ -495,6 +515,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             const float g = g_params.move_brake_gain;
             d.fwd = -s_uf * g * s_speed;      // reverse along the travel axis to null momentum
             d.lat = -s_ul * g * s_speed;
+            leanOnCurrent(d.fwd, d.lat);
             s_cur_speed = 0;
             if (now - s_start_ms >= s_brake_ms) {
                 if (s_outcome == MoveOutcome::NONE) s_outcome = MoveOutcome::REACHED;

@@ -248,7 +248,10 @@ The `p1` wire type is **not** the internal `movement::Type` — the board adds 1
 | 8 | STYLE | 9 |
 | 9 | ARC | 10 |
 
-Anything outside 0..9 is `DENIED`.
+| 10 | DIST | 11 |
+
+DIST is a measured leg, on builds with `SROT_DISTANCE_CONTROL`; with a turn in p7 it is a curve
+([COMPANION_COMMS](../COMPANION_COMMS.md)). Anything else outside 0..9 is `DENIED`.
 
 | `Move.action` goal field | SROT | Note |
 |---|---|---|
@@ -256,7 +259,7 @@ Anything outside 0..9 is `DENIED`.
 | `duration` | p2 (translation/arc/hold) | seconds |
 | `target` (heading) | p2 with p4=1 | absolute-shortest-path turn |
 | `gain` | p3 | 0..1 speed, or deg/s for turn |
-| `distance_m` | **no SROT equivalent** | keep the DVL loop in Python |
+| distance in metres | DIST: p2 metres, p3 m/s, p7 degrees turned on the way | closed on the board |
 | `target_class`, `camera`, `offset_*`, `err_*` | **no SROT equivalent** | vision servo stays in Python |
 | `kp_lat/yaw/depth/forward` | **obsolete for SROT verbs** | those loops are on-board now |
 

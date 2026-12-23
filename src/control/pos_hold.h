@@ -82,6 +82,14 @@ public:
         carried_us_ = now;
     }
 
+    // The effort that holds the current off, as the hull's demand at its heading now:
+    // for a timed leg, which has no point to hold. False, and nothing, when none is known.
+    bool carried(const fused_distance::Leg& leg, uint64_t now, float& fwd, float& lat) const {
+        if (!carrying(now)) return false;
+        leg.toBody(north_, east_, fwd, lat);
+        return true;
+    }
+
     State state() const { return state_; }
     uint32_t anchor() const { return anchor_; }
     // One per enter(): a timed HOLD and the pilot's POS_HOLD entered later are
@@ -109,9 +117,8 @@ public:
         } else if (sticks) {
             state_ = State::PILOT;
             brake_ = true;                     // a pilot's release rides the braking
-            if (carrying(now)) {
-                float f, r;
-                leg.toBody(north_, east_, f, r);
+            float f, r;
+            if (carried(leg, now, f, r)) {
                 fwd = std::fmax(-1.0f, std::fmin(1.0f, fwd + f));
                 lat = std::fmax(-1.0f, std::fmin(1.0f, lat + r));
             }

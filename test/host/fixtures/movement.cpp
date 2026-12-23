@@ -119,15 +119,17 @@ static void checkTurn(float degrees, bool absolute, float initial_degrees, float
 // demand 1 m/s^2, the camera 25 Hz and 60 ms late. `arm` is a camera offset nobody
 // removed, metres ahead of the point the hull turns about.
 struct Stay { float worst, end, seconds; };
-static Stay stay(movement::Type type, float primary, float current, bool camera, float arm) {
-    static uint32_t sample = 0;
-    float n = 0, e = 0, vn = 0, ve = current, yaw = 0, rate = 0, depth = .4f;
+struct Sea {
+    float current; bool camera; float arm;
+    float n = 0, e = 0, vn = 0, ve = current, yaw = 0, rate = 0, depth = .4f, lock = NAN;
     struct { uint32_t t; float vx, vy; } late[4]{};
-    auto& flow = g_state.control.companion_velocity;
-    Stay out{0, 0, 0};
-    ++pose_generation;
-    movement::enter(depth);
-    const auto step = [&](bool move) {
+    Sea(float c, bool cam, float a) : current(c), camera(cam), arm(a) {
+        ++pose_generation;
+        movement::enter(depth);
+    }
+    void step(bool move) {
+        static uint32_t sample = 0;
+        auto& flow = g_state.control.companion_velocity;
         const float c = cosf(yaw), s_ = sinf(yaw);
         ++sample;
         late[sample % 4] = {host_millis, c*vn + s_*ve, -s_*vn + c*ve + rate*arm};
@@ -138,7 +140,11 @@ static Stay stay(movement::Type type, float primary, float current, bool camera,
         }
         const auto d = tick(depth, true, yaw, rate);
         if (!move) return;
-        const float want = isfinite(d.yaw_rate_rad_s) ? d.yaw_rate_rad_s : 0;
+        if (d.yaw_lock_valid) lock = d.yaw_lock;
+        const bool turning = isfinite(d.yaw_rate_rad_s);
+        if (turning) lock = NAN;
+        const float want = turning ? d.yaw_rate_rad_s
+            : isfinite(lock) ? 2 * atan2f(sinf(lock - yaw), cosf(lock - yaw)) : 0;
         rate += (want - rate) * .2f;
         yaw = atan2f(sinf(yaw + rate*.02f), cosf(yaw + rate*.02f));
         depth = d.depth_target;
@@ -146,15 +152,67 @@ static Stay stay(movement::Type type, float primary, float current, bool camera,
         vn += (c*d.fwd - s_*d.lat - .5f*vn) * .02f;
         ve += (s_*d.fwd + c*d.lat - .5f*(ve - current)) * .02f;
         n += vn*.02f; e += ve*.02f;
-        out.seconds += .02f;
-        out.end = hypotf(n, e);
-        out.worst = fmaxf(out.worst, out.end);
-    };
-    for (int i = 0; i < 20; ++i) step(false);                // poses and samples to start from
+    }
+};
+static Stay stay(movement::Type type, float primary, float current, bool camera, float arm) {
+    Sea sea(current, camera, arm);
+    Stay out{0, 0, 0};
+    for (int i = 0; i < 20; ++i) sea.step(false);            // poses and samples to start from
     movement::start(type, primary, 0, 0, 0, 20, 0, .4f);
-    for (int i = 0; i < 1000 && movement::outcome() == MoveOutcome::NONE; ++i) step(true);
+    for (int i = 0; i < 1000 && movement::outcome() == MoveOutcome::NONE; ++i) {
+        sea.step(true);
+        out.seconds += .02f;
+        out.end = hypotf(sea.n, sea.e);
+        out.worst = fmaxf(out.worst, out.end);
+    }
     assert(movement::outcome() == MoveOutcome::REACHED);
     return out;
+}
+// Where a leg ends, from where it began, after `learn` seconds of holding a point.
+struct End { float n, e, yaw; };
+static End leg(movement::Type type, float primary, float speed, float aux, float current, float learn) {
+    Sea sea(current, true, 0);
+    for (int i = 0; i < 20; ++i) sea.step(false);
+    if (learn > 0) {
+        movement::start(movement::Type::HOLD, learn, 0, 0, 0, learn + 5, sea.yaw, .4f);
+        for (int i = 0; i < 5000 && movement::outcome() == MoveOutcome::NONE; ++i) sea.step(true);
+    }
+    const float n = sea.n, e = sea.e, yaw = sea.yaw;
+    movement::start(type, primary, speed, 0, aux, 60, yaw, .4f);
+    for (int i = 0; i < 4000 && movement::outcome() == MoveOutcome::NONE; ++i) sea.step(true);
+    assert(movement::outcome() == MoveOutcome::REACHED);
+    return {sea.n - n, sea.e - e, sea.yaw - yaw};
+}
+static void checkLegsInACurrent() {
+    using movement::Type;
+    const float hold_ms = 60.1f;                             // past Hold::CARRY_US: nothing carried
+    const auto forget = [&] { host_millis += uint32_t(hold_ms * 1000); };
+    // A curve through movement.cpp: 2 m through 90 degrees ends at (2/pi*2, 2/pi*2), 5 cm/s across.
+    for (float turn : {90.0f, -90.0f}) {
+        forget();
+        const End c = leg(Type::DIST, 2, .2f, turn, .05f, 0);
+        const float r = 4 / (float)M_PI, side = turn > 0 ? r : -r;
+        const float miss = hypotf(c.n - r, c.e - side), off = fabsf(c.yaw - turn * (float)M_PI / 180);
+        printf("2 m curve through %.0f deg in 5 cm/s: miss %.3f m, heading off %.2f deg\n",
+               turn, miss, off * 57.3f);
+        assert(miss < .05f && off < .05f);
+    }
+    // A timed leg keeps the effort a hold learnt. The bar, set before the first run: a quarter
+    // of the way the current takes it otherwise. With nothing learnt it is the old leg.
+    for (const auto& [type, aux] : {std::pair<Type, float>{Type::FWD, 0}, {Type::ARC, 15}}) {
+        forget();
+        const End still = leg(type, 6, .2f, aux, 0, 0);
+        forget();
+        const End old = leg(type, 6, .2f, aux, .05f, 0);
+        forget();
+        const End now = leg(type, 6, .2f, aux, .05f, 15);
+        const float before = hypotf(old.n - still.n, old.e - still.e);
+        const float after = hypotf(now.n - still.n, now.e - still.e);
+        printf("%s for 6 s in 5 cm/s: carried %.3f m, with the current learnt %.3f m\n",
+               type == Type::FWD ? "forward" : "arc", before, after);
+        assert(before > .2f && after < .25f * before);
+    }
+    forget();
 }
 static void checkMovesHoldTheirPoint() {
     using movement::Type;
@@ -422,17 +480,35 @@ int main() {
     float measured[7] = {SROT_MOVE_DIST_WIRE, -0.3f, 0.2f, 1.0f, 5, 0, 0};
     assert(command(measured)==MAV_RESULT_DENIED);
     assert(g_state.control.mode==FlightMode::DEPTH_HOLD);
+    const float curves[][7] = {
+        {SROT_MOVE_DIST_WIRE, 1, .2f, 1, 5, 0, 90},          // a sway leg does not turn
+        {SROT_MOVE_DIST_WIRE, 1, .2f, 0, 5, 0, 361},
+        {SROT_MOVE_DIST_WIRE, .3f, .2f, 0, 5, 0, 90},        // 60 deg/s: tighter than MOVE_YAW_RATE
+    };
     auto& velocity = g_state.control.companion_velocity;
     const uint64_t sample_us = esp_timer_get_time();
     assert(velocity.observe(true, sample_us, sample_us, 0, -0.05f, 0.01f, 0.01f));
+    for (const auto& curve : curves) {
+        float params[7];
+        for (int i=0; i<7; ++i) params[i] = curve[i];
+        assert(command(params)==MAV_RESULT_DENIED);
+    }
+#ifdef SROT_FUSED_DISTANCE
+    float curve[7] = {SROT_MOVE_DIST_WIRE, 2, .2f, 0, 5, 0, -90};
+    assert(command(curve)==MAV_RESULT_IN_PROGRESS);
+    assert(g_state.control.mv_aux==-90 && g_state.control.mv_submode==0);
+    g_state.control.mode = FlightMode::DEPTH_HOLD;
+    g_state.control.mv_tracked_seq = g_state.control.mv_seq;
+#endif
     assert(command(measured)==MAV_RESULT_IN_PROGRESS);
+    assert(g_state.control.mv_aux==0 && g_state.control.mv_submode==1);
     assert(g_state.control.mode==FlightMode::AUTO);
     movement::enter(1.0f);
     movement::setDistanceSample(velocity, sample_us);
 #ifdef SROT_FUSED_DISTANCE
     movement::setDistancePose({sample_us,sample_us,0,0,0,0,0,0,pose_generation});
 #endif
-    movement::start(movement::Type::DIST, -0.3f, 0.2f, 1, 1, 5, 0, 1);
+    movement::start(movement::Type::DIST, -0.3f, 0.2f, 1, 0, 5, 0, 1);
     const auto active = tick(1.0f);
     assert(active.fwd==0 && active.lat<0);
 #ifdef SROT_FUSED_DISTANCE
@@ -502,6 +578,7 @@ int main() {
     assert(ack().result == MAV_RESULT_FAILED && ack().result_param2 == SROT_MOVE_DETAIL_NOT_STARTED);
 #ifdef SROT_FUSED_DISTANCE
     checkMovesHoldTheirPoint();
+    checkLegsInACurrent();
 #endif
     puts("movement: command bounds, heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries, signed ARC and full relative turns");
 }
