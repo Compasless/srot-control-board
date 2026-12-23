@@ -261,6 +261,9 @@ static void test_no_redundancy_is_a_property_of_the_geometry() {
     check(every_loss_costs_an_axis,
           "WARNING: EVERY single-thruster loss costs a whole DOF -- zero redundancy");
 
+    check(!frames::selectable(frames::CLASS_VECTORED8_GEOM),
+          "a vehicle cannot select vectored8_geom: its arm lengths are guesses");
+    check(frames::selectable(frames::CLASS_ARATI), "and can select arati");
     check(begin(frames::CLASS_VECTORED8_GEOM), "begin(vectored8_geom)");
     const int full8 = rank_without(-1, 8);
     check(full8 == 6, "eight thrusters -> full 6-DOF rank");

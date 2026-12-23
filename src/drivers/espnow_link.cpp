@@ -65,6 +65,10 @@ static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
     FromSecond p;
     memcpy(&p, data, sizeof(p));
     if (p.magic != MAGIC) return;
+    // A voltage that is not one must read as absent (0), never as NaN: every
+    // comparison with NaN is false, so it switched the low-battery failsafe and
+    // the pack compensation off. The kill code beside it is still good.
+    if (!(p.aux_voltage >= 0.0f && p.aux_voltage <= ESPNOW_AUX_VOLT_MAX)) p.aux_voltage = 0.0f;
     const uint32_t received_ms = millis();
     portENTER_CRITICAL(&s_rx_mux);
     if (s_got) {

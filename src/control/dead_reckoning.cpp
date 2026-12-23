@@ -1,6 +1,7 @@
 #ifdef SROT_FUSED_DISTANCE
 #include "control/dead_reckoning.h"
 #include "control/frames.h"
+#include "control/mixer.h"
 #include "control/velocity_model.h"
 #include "comms/params.h"
 #include "config.h"
@@ -24,7 +25,9 @@ static bool s_have = false;
 static bool rpmInputs(const Inputs& in, float& u_fwd, float& u_right) {
     u_fwd = u_right = 0.0f;
     if (!in.rpm || !in.rpm_stamp_ms || !in.direction || !in.direction_valid) return false;
-    const frames::Frame* f = frames::get((int)lroundf(g_params.frame_class));
+    // The class the mixer flies, latched at boot: a FRAME_CLASS written since then
+    // is stored for the next boot and says nothing about the thrust now.
+    const frames::Frame* f = frames::get(mixer::activeFrameClass());
     if (!f || f->n > NUM_THRUSTERS) return false;
     float direction[ALLOC_MAX_THRUSTERS];
     uint32_t valid = 0;

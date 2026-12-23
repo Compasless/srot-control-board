@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
 parser.add_argument('--source', type=Path, default=HERE.parents[1])
 parser.add_argument('--case', action='append')
+parser.add_argument('--jobs', type=int, default=4, help='cases at once when every case runs')
 args = parser.parse_args()
 root = args.source.resolve()
 cases = {
@@ -105,6 +106,22 @@ cases = {
     'manual_axes': [],
     'manual_control': ['comms/mavlink_bridge.cpp'],
 }
+unknown = set(args.case or ()) - set(cases)
+if unknown:
+    parser.error(f'no such case: {sorted(unknown)}')
+if not args.case and args.jobs > 1:
+    # Every case is its own compile and run in its own folder: one process each.
+    from concurrent.futures import ThreadPoolExecutor
+    def one(name):
+        return subprocess.run([sys.executable, __file__, '--source', str(args.source), '--case', name],
+                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        runs = list(zip(cases, pool.map(one, cases)))
+    for _, run in runs:
+        print(run.stdout, end='')
+    bad = [name for name, run in runs if run.returncode or f'{name}: PASS' not in run.stdout]
+    print(f'{len(runs) - len(bad)} of {len(runs)} cases passed' + (f'; FAIL {bad}' if bad else ''))
+    sys.exit(bool(bad))
 failed = []
 for name, modules in cases.items():
     if args.case and name not in args.case:

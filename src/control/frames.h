@@ -131,9 +131,8 @@ static const Thruster ARATI5_T[5] = {
 //
 // WARNING: THE ARM LENGTHS BELOW ARE PLACEHOLDERS AND MUST BE MEASURED BEFORE USE.
 // 0.220 / 0.120 / 0.150 m is a plausible BlueROV2-Heavy-like layout, not this
-// vehicle. `allocator::begin()` refuses this frame unless FRAME_ARMS_OK is set,
-// precisely so a guess cannot fly by default. Replace them with tape-measure
-// numbers and delete the guard.
+// vehicle. `selectable()` below refuses this class, so a guess cannot fly.
+// Replace them with tape-measure numbers and delete that line.
 static const Thruster VECTORED8_T[8] = {
     { "h_FR", {  0.120f,  0.220f, 0.0f }, {  0.7071f, -0.7071f, 0.0f } },
     { "h_FL", { -0.120f,  0.220f, 0.0f }, {  0.7071f,  0.7071f, 0.0f } },
@@ -239,6 +238,7 @@ static inline const Frame* get(int cls) {
 inline bool selectable(float value) {
     if (!isfinite(value) || value < 1.0f || value > CLASS_ARATI) return false;
     const int cls = static_cast<int>(value);
+    if (cls == CLASS_VECTORED8_GEOM) return false;   // its arm lengths are guesses
     return static_cast<float>(cls) == value && get(cls) != nullptr;
 }
 

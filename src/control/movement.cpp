@@ -160,6 +160,9 @@ static float wrapPi(float e) {
     return e - (float)M_PI;
 }
 static uint32_t brakeMs(float cruise) { return (uint32_t)(g_params.move_brake_k * fabsf(cruise) * 1000.0f); }
+// Reverse from the demand the leg REACHED. A leg shorter than its ramp never got
+// to the speed it was asked for, and braking from that pushed the hull backwards.
+static void brakeFromHere() { s_speed = s_cur_speed; s_brake_ms = brakeMs(s_cur_speed); }
 
 static constexpr float DEGREES_TO_RADIANS = 0.01745329252f;
 
@@ -356,7 +359,7 @@ void abort(float cur_depth, bool depth_valid) {
     stopDepthGoal(cur_depth, depth_valid);
     s_outcome = MoveOutcome::CANCELLED;
     s_type = Type::STOP; s_phase = PH_BRAKE; s_start_ms = millis();
-    s_brake_ms = brakeMs(s_cur_speed); s_running = true;
+    brakeFromHere(); s_running = true;
     // Don't re-latch a heading here: abort is a safety/preemption path and the current
     // hold target is already the right one to brake against.
 }
@@ -400,7 +403,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         } else
 #endif
         {
-            s_phase = PH_BRAKE; s_start_ms = now; s_brake_ms = brakeMs(s_cur_speed);
+            s_phase = PH_BRAKE; s_start_ms = now; brakeFromHere();
         }
     }
 
@@ -457,7 +460,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             d.lat = s_ul * s_cur_speed;
             if (s_yaw_rate != 0.0f)   // ARC: turn while translating
                 d.yaw_rate_rad_s = s_yaw_rate * DEGREES_TO_RADIANS;
-            if (now - s_start_ms >= s_dur_ms) { s_phase = PH_BRAKE; s_start_ms = now; s_brake_ms = brakeMs(s_speed); }
+            if (now - s_start_ms >= s_dur_ms) { s_phase = PH_BRAKE; s_start_ms = now; brakeFromHere(); }
             break;
         }
         case PH_BRAKE: {
