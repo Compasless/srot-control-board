@@ -499,7 +499,47 @@ void test_a_coast_right_after_a_sway_leg_is_covered() {
     check(over == 0, "the drag doubt covers the decay it cannot model");
 }
 
+// Forty minutes at one thrust: a cruise, or a hold against a current. The camera then
+// measures one combination of the five numbers, over and over.
+static void test_forty_minutes_at_one_thrust() {
+    std::printf("forty minutes at one steady thrust\n");
+    int lost = 0, relearnt = 0; float worst = 0.0f;
+    for (uint32_t seed = 1; seed <= 10; ++seed) {
+        Rng rng{seed * 7919u};
+        velocity_model::Learner l; l.reset();
+        float v = 0, seen = 0, u = 0, forward = 0.8f;
+        const float T = 0.25f, dt = 0.01f;
+        const auto run = [&](int intervals, bool steady) {
+            for (int n = 0; n < intervals; ++n) {
+                if (steady) u = 0.35f; else if (n % 16 == 0) u = 1.2f * (rng.uniform() - 0.5f);
+                float up = 0, un = 0, v1 = 0, v2 = 0;
+                for (int k = 0; k < 25; ++k) {
+                    v += ((u > 0 ? forward : 0.6f) * u - 0.5f * v - 1.2f * v * std::fabs(v) + 0.02f) * dt
+                       + 0.0006f * rng.normal();
+                    (u > 0 ? up : un) += u * dt; v1 += v * dt; v2 += v * std::fabs(v) * dt;
+                }
+                const float now = v + 0.01f * rng.normal();
+                l.observe(up, un, v1, v2, now - seen, 2e-4f, T);
+                seen = now;
+            }
+        };
+        run(1200, false);
+        run(9600, true);
+        if (!l.known(0.35f) || !l.known(-0.35f)) ++lost;
+        // Reverse thrust, not used for forty minutes, is still what it was.
+        worst = std::fmax(worst, std::fabs(l.coefficient(1) - 0.6f));
+        forward = 0.4f;                       // then the propeller fouls
+        run(2400, false);
+        if (l.known(0.35f) && std::fabs(l.coefficient(0) - 0.4f) < 0.1f) ++relearnt;
+    }
+    std::printf("  lost in %d of 10, reverse thrust off by at most %.3f, relearnt %d of 10\n", lost, worst, relearnt);
+    check(lost == 0, "the model is still known afterwards, both ways");
+    check(worst < 0.15f, "and the direction it did not use has not drifted");
+    check(relearnt == 10, "and a thruster that then weakens is relearnt within ten minutes");
+}
+
 int main() {
+    test_forty_minutes_at_one_thrust();
     test_frame_inputs();
     test_learns_and_carries_a_gap();
     test_gap_sigma_over_seeds();

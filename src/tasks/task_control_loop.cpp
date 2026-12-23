@@ -1520,6 +1520,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
         }
 
         float dem_fwd = 0.0f, dem_lat = 0.0f;   // stays 0 on the test / tune paths
+        mixer::Authority delivered;                   // all of it, until the mixer says less
 #ifdef SROT_ICM_CONTROL
         bool outputPublished = false;
 #ifdef SROT_ICM_VIBRATION_LOG
@@ -1700,7 +1701,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             }
             // What the allocation delivered goes back to the controllers for the next
             // tick, so an integrator cannot wind against a cut it cannot see (pid.h).
-            mixer::Authority delivered;
+            delivered = mixer::Authority{};
 #ifdef SROT_ICM42605
             const uint32_t mixStart = micros();
 #endif
@@ -1709,7 +1710,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             if (in.mode == FlightMode::AUTO) nav_timing::section(nav_timing::Mix, micros()-mixStart);
 #endif
             if (in.pico_recovery_pending || !in.direction_snapshot_valid) {
-                delivered.roll = delivered.pitch = delivered.yaw = delivered.heave = 0.0f;
+                delivered.roll = delivered.pitch = delivered.yaw = delivered.heave = delivered.level = 0.0f;
             }
 #if defined(SROT_ICM_CONTROL) && defined(SROT_ICM_VIBRATION_LOG)
             if (delivered.roll < PID::AUTHORITY_CUT) limitedAxes |= 1;
@@ -1731,8 +1732,10 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             dead_reckoning::Inputs dr;
             dr.now_us = esp_timer_get_time();
             dr.now_ms = millis();
-            dr.demand_fwd = dem_fwd;
-            dr.demand_lat = dem_lat;
+            // What the mixer delivered of it: at the thrust limit the demand is a push
+            // nobody made, and the model would learn a weaker thruster from it.
+            dr.demand_fwd = dem_fwd * delivered.level;
+            dr.demand_lat = dem_lat * delivered.level;
             dr.yaw_rate = in.gz;
             dr.rpm = in.rpm;
             dr.rpm_stamp_ms = in.rpm_stamp_ms;

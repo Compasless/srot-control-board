@@ -170,6 +170,7 @@ SROT_FLIGHT_IRAM void mix(float roll, float pitch, float yaw,
             delivered->pitch = (unavailable & (1u << allocator::AX_PITCH)) ? 0.0f : att;
             delivered->yaw   = (unavailable & (1u << allocator::AX_YAW))   ? 0.0f : att;
             delivered->heave = (unavailable & (1u << allocator::AX_HEAVE)) ? 0.0f : tra;
+            delivered->level = tra;
         }
         return;
     }
@@ -199,7 +200,7 @@ SROT_FLIGHT_IRAM void mix(float roll, float pitch, float yaw,
     }
     if (delivered) {
         // Group 0 carries yaw (with surge and sway); group 1 carries roll, pitch, heave.
-        delivered->yaw   = limit / maxabs[0];
+        delivered->yaw   = delivered->level = limit / maxabs[0];
         delivered->roll  = delivered->pitch = delivered->heave = limit / maxabs[1];
     }
 }

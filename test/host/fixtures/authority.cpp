@@ -42,6 +42,7 @@ static mixer::Authority flightMix(float roll, float pitch, float yaw,
     float norm[NUM_THRUSTERS];
     const struct { bool pico_recovery_pending, direction_snapshot_valid; FlightMode mode; }
         in {recovering, directionValid, FlightMode::AUTO};
+    mixer::Authority delivered;
 #include "flight_mix.inc"
     for (int m = 0; m < NUM_THRUSTERS; ++m) assert(fabsf(norm[m]) <= 1.0f + 1e-6f);
     return delivered;
@@ -71,12 +72,13 @@ int main() {
         mixer::Authority a;
         mixer::mix(0, 0, 0.5f, 0, 1.0f, 0, out, &a);
         assert(fabsf(a.yaw - 1.0f / 1.5f) < 1e-6f);
+        assert(a.level == a.yaw);   // the speed model is told the push that was made
         assert(a.roll == 1.0f && a.pitch == 1.0f && a.heave == 1.0f);   // the other group is whole
         mixer::mix(0.5f, 0, 0, 1.0f, 0, 0, out, &a);
         assert(fabsf(a.heave - 1.0f / 1.5f) < 1e-6f && a.roll == a.heave && a.pitch == a.heave);
         assert(a.yaw == 1.0f);
         mixer::mix(0, 0, 0.2f, 0, 0.5f, 0, out, &a);                   // inside the limits
-        assert(a.yaw == 1.0f && a.heave == 1.0f);
+        assert(a.yaw == 1.0f && a.heave == 1.0f && a.level == 1.0f);
         // Without the argument mix() is the function it was.
         float plain[NUM_THRUSTERS];
         mixer::mix(0, 0, 0.5f, 0, 1.0f, 0, out, &a);

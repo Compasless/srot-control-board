@@ -119,10 +119,7 @@ public:
             for (int j = 0; j < N; ++j) P_[i][j] -= Pphi[i] * Pphi[j] / s;
         clampCurrent();
         if (!excited) return;                 // b learnt; the hull's terms barely moved
-        // Forget slowly, and only when excited, so a still hull does not wind up P.
-        for (int i = 0; i < N; ++i)
-            for (int j = 0; j < N; ++j) P_[i][j] /= LAMBDA;
-        for (int i = 0; i < N; ++i) if (P_[i][i] > P0) P_[i][i] = P0;
+        forget();
         capCurrentVar();
         if (excited_ < 1000000) ++excited_;
         if (Up > EXCITE_U * T) ++pos_seen_;
@@ -177,6 +174,24 @@ public:
     int excited() const { return excited_; }
 
 private:
+    // Forget slowly, only when excited, and only while both thrust numbers stay
+    // sharp. A steady cruise, or a hold against a current, measures one combination
+    // of the numbers and says nothing of the rest: dividing all of P by LAMBDA there
+    // grew the doubt without end, and capping its diagonal alone made P indefinite.
+    // After about 25 minutes the numbers reached 1e12 and the model was lost
+    // (20 of 20 seeds). A pause keeps everything learnt, and new samples still teach.
+    // FORGET_SIGMA, over 20 seeds: 0.05 is the largest that is known all through
+    // two hours of cruise (0.055: 1.3 % unknown, 0.08: 38 %). It costs relearning a
+    // halved thruster in 228 s where 0.08 and above take 171 s.
+    void forget() {
+        for (int i = 0; i < 2; ++i)
+            if (P_[i][i] < P0 && std::sqrt(P_[i][i] / LAMBDA) > FORGET_SIGMA * std::fabs(theta_[i]))
+                return;
+        for (int i = 0; i < N; ++i)
+            for (int j = 0; j < N; ++j) P_[i][j] /= LAMBDA;
+        for (int i = 0; i < N; ++i) capVar(i, P0);
+    }
+    static constexpr float FORGET_SIGMA = 0.05f;
     static constexpr float P0 = 100.0f;
     static constexpr float LAMBDA = 0.998f;
     static constexpr float EXCITE_U = 0.05f;
@@ -204,13 +219,14 @@ private:
 #else
     static constexpr float Q_DIST = VM_Q_DIST;
 #endif
-    // Cap b's variance by scaling its row and column together: a congruence, so P
+    // Cap a variance by scaling its row and column together: a congruence, so P
     // stays positive semi-definite (capping the diagonal alone broke it, measured).
-    void capCurrentVar() {
-        if (!(P_[B][B] > DIST_VAR0)) return;
-        const float k = std::sqrt(DIST_VAR0 / P_[B][B]);
-        for (int i = 0; i < N; ++i) { P_[B][i] *= k; P_[i][B] *= k; }
+    void capVar(int n, float most) {
+        if (!(P_[n][n] > most)) return;
+        const float k = std::sqrt(most / P_[n][n]);
+        for (int i = 0; i < N; ++i) { P_[n][i] *= k; P_[i][n] *= k; }
     }
+    void capCurrentVar() { capVar(B, DIST_VAR0); }
     void clampCurrent() {
         if (!std::isfinite(theta_[B])) theta_[B] = 0.0f;
         if (theta_[B] > DIST_MAX) theta_[B] = DIST_MAX;
