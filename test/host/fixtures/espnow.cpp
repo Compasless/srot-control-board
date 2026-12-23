@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include "drivers/espnow_link.h"
 #include "drivers/hull_pressure_gauge.h"
@@ -49,6 +50,16 @@ int main() {
         host_millis+=ESPNOW_STALE_MS;
         espnow_link::poll(kill,volts,fresh,fault);
         assert(!fresh && !kill && !fault);
+    }
+    // A voltage that is not one reads as absent, never as NaN: NaN compares false
+    // with every threshold and switched the low-battery failsafe off. The kill
+    // code in the same frame still counts.
+    for (float bad : {NAN, INFINITY, -INFINITY, -1.0f, 1e9f}) {
+        const espnow_from_second_t packet{ESPNOW_MSG_MAGIC, ESPNOW_KILL_PHYSICAL, bad};
+        host_esp_rx(nullptr, reinterpret_cast<const uint8_t*>(&packet), sizeof(packet));
+        bool k = false, f = false, x = false; float v = 5;
+        espnow_link::poll(k, v, f, x);
+        assert(v == 0.0f && k && f);
     }
     bool kill = false, fresh = false, fault = false;
     float volts = 0;

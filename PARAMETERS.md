@@ -432,8 +432,8 @@ depth CW, M5 stern axial CCW, M6 starboard roll CCW, M7 port roll CW. M8 is
 disabled through both processors, including idle. It requires paired Pico protocol 3.
 Its learned directions have a separate NVS bank. Manual motor directions require
 physical qualification. `-DSROT_ENABLE_GEOMETRIC_FRAMES=0` builds without the selector. Class 1 is the historical
-five-thruster reference layout with no roll authority. Class 2 also requires
-measured vectored-eight station arms (`FRAME_ARMS_OK`). Class 3 is the historical
+five-thruster reference layout with no roll authority. Class 2 is refused:
+its arm lengths are guesses until somebody measures that hull. Class 3 is the historical
 seven-thruster hull, read from the CAD: all six axes, one redundant direction.
 Its outputs are 1 `lat_aft`, 2 `lat_fwd`, 3 `vert_aft`, 4 `vert_fwd`, 5 `axial`,
 6 `roll_stbd`, 7 `roll_port`; output 8 is unused. The output order and every

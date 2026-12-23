@@ -188,6 +188,26 @@ int main() {
         assert(movement::outcome()==MoveOutcome::REACHED);
         movement::cancel(1.02f, true); movement::setFusedDepthRate(NAN);
     }
+    // A leg reverses from the speed it reached, not the one it was asked for. At
+    // MOVE_ACCEL 0.3 a 0.5 s leg asked for 0.5 only ever gets to 0.15.
+    const auto brakeOf = [&](float seconds, bool cut) {
+        movement::enter(1); movement::start(movement::Type::FWD,seconds,.5f,0,0,30,0,1);
+        float top = 0, back = 0; int ticks = 0;
+        for (int i = 0; i < 500 && movement::outcome() == MoveOutcome::NONE; ++i) {
+            if (cut && i == 20) { movement::abort(1, true); cut = false; }
+            const auto d = tick(1);
+            top = max(top, d.fwd);
+            if (d.fwd < 0) { back = min(back, d.fwd); ++ticks; }
+        }
+        for (int i = 0; i < 20; ++i) { const auto d = tick(1); if (d.fwd < 0) { back = min(back, d.fwd); ++ticks; } }
+        assert(top > 0 && fabsf(back + g_params.move_brake_gain * top) < 1e-4f);
+        assert(ticks * 20.0f <= g_params.move_brake_k * top * 1000.0f + 40.0f);
+        movement::cancel(1, true);
+        return top;
+    };
+    assert(fabsf(brakeOf(.5f, false) - .15f) < .02f);
+    assert(fabsf(brakeOf(4, false) - .5f) < 1e-4f);   // a full leg brakes as it always did
+    assert(brakeOf(4, true) < .2f);                   // so does one cut short
     movement::enter(1); movement::start(movement::Type::DIVE,1.02f,0,0,0,2,0,1);
     tick(1.02f);
     assert(movement::outcome()==MoveOutcome::NONE);

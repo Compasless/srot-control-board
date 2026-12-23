@@ -18,9 +18,9 @@ float depthAt(float surface) {
 bool healthy() { return true; }
 }
 
-static bar30::Sample sample(bool baro_new = true, uint32_t stamp = 120) {
+static bar30::Sample sample(bool baro_new = true, uint32_t stamp = 120, float mbar = 1000) {
     bar30::Sample baro;
-    baro.pressure_mbar = 1000;
+    baro.pressure_mbar = mbar;
     baro.depth_m = -.135f;
     baro.stamp_ms = stamp;
     float baro_zero = 1013.25f;
@@ -47,6 +47,9 @@ int main() {
     assert(g_state.cal.baro_zero_mbar == 0 && announcements == 0 && depth_updates == 0);
     sample(false);
     assert(g_state.cal.baro_zero_mbar == 0 && depth_updates == 0);
+    // A board that restarts half a metre down is not at the surface.
+    sample(true, 120, 1013.25f + 0.5f * 98.0f);
+    assert(g_state.cal.baro_zero_mbar == 0 && announcements == 0);
     const auto zeroed = sample();
     assert(g_state.cal.baro_zero_mbar == 1000 && zeroed.depth_m == 0);
     assert(announcements == 1 && depth_updates == 1);

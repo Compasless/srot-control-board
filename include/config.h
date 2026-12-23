@@ -665,6 +665,12 @@
 #define DEF_FRAME_CLASS         0.0f
 #define DEF_ALLOC_PRIO          0.0f
 
+// Air is at most this at any pool; the depth zero is taken by itself only below it.
+// The highest sea-level pressure ever recorded is 1085 mbar, but 1050 is already past
+// any normal weather and is 0.4 m of water over a standard day: a board that restarts
+// at swimming depth keeps the 1013.25 default instead of calling that depth zero.
+#define BARO_AUTOZERO_MAX_MBAR  1050.0f
+
 #define DEF_MAG_FIELD_MIN       8.0f        // uT — below this the sensor is dead/shielded
 #define DEF_MAG_FIELD_MAX       120.0f      // uT — above this something local dominates
 #define DEF_MAG_DECL            0.4f        // deg, E positive (~0.4 E for Bangladesh)
@@ -1042,6 +1048,7 @@
 #define ESPNOW_ENABLE           1
 #define ESPNOW_CHANNEL          1
 #define ESPNOW_STALE_MS         2000        // older kill state is UNKNOWN, never CLEAR
+#define ESPNOW_AUX_VOLT_MAX     60.0f       // V. Above any pack here (4S is 16.8): a corrupt float
 
 // -----------------------------------------------------------------------------
 // SECTION 9 — DEBUG

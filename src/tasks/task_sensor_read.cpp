@@ -153,14 +153,14 @@ void Task_SensorRead(void* pv) {
             //   * only when there is NO stored calibration (a real one always wins),
             //   * only DISARMED,
             //   * only once per boot,
-            //   * only on a plausible surface pressure (300-1100 mbar), so a sensor that is
+            //   * only on air pressure (300 mbar to BARO_AUTOZERO_MAX_MBAR), so a sensor that is
             //     already underwater or reading garbage cannot latch itself as "the surface".
             // It is NOT persisted -- an operator's deliberate calibration is still the only
             // thing that survives a reboot. This just stops "uncalibrated" from meaning
             // "confidently wrong".
             static bool s_autozero_done = false;
             if (baro_new && !s_autozero_done && baro.pressure_mbar > 300.0f
-                         && baro.pressure_mbar < 1100.0f) {
+                         && baro.pressure_mbar < BARO_AUTOZERO_MAX_MBAR) {
                 bool cal_absent = false, armed_now = true;
                 { StateLock lk(g_state.mtx_cal, pdMS_TO_TICKS(2));
                   if (lk.ok()) cal_absent = !(g_state.cal.baro_zero_mbar > 0); }
