@@ -1,0 +1,59 @@
+name: Checks
+
+# What a change here has to survive before it is built for a board: this repository's own
+# host tests, and Arati flying on it. The images are built in command-lineage.yml and booted
+# in qemu-boot.yml.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Host checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the proposed firmware
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: Install the linters
+        run: python3 -m pip install --disable-pip-version-check --break-system-packages 'ruff==0.16.10' 'shellcheck-py==0.11.0.1' 'actionlint-py==1.7.12.25'
+      - name: Names resolve, scripts and workflows are sound
+        run: |
+          ruff check tools test
+          git ls-files -z '*.sh' hengla | xargs -0 shellcheck -S warning
+          actionlint
+      - name: The real sources, tested without a board
+        run: ./hengla check
+
+  arati:
+    name: Arati on this firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the proposed firmware
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          path: hengla
+      - name: Check out Arati's main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          repository: Compasless/arati_ws
+          persist-credentials: false
+          path: arati_ws
+      - name: Install what the tests import
+        run: python3 -m pip install --disable-pip-version-check --break-system-packages 'pytest>=8.2,<9' 'numpy>=1.26,<2' 'scipy<1.18' 'PyYAML>=6,<7' 'pymavlink==2.4.49'
+      # The wire: every constant, mode, type code and name Arati mirrors is read out of this
+      # tree. The bench: this tree's controllers and mixer, compiled natively, flown by
+      # Arati's plant.
+      - name: The shared wire, and the bench flown on this firmware's own code
+        run: ./hengla/hengla arati "$GITHUB_WORKSPACE/arati_ws" --bench

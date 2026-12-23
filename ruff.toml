@@ -1,0 +1,5 @@
+# PlatformIO runs tools/*.py as SCons scripts, which are handed two names nothing imports.
+builtins = ["Import", "env"]
+
+[lint]
+select = ["F", "E9"]

@@ -1,0 +1,20 @@
+name: Ask from another layer
+description: Arati, Bondor, the power board or the hardware needs something from the firmware.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What is needed, and what it is for
+      description: The capability, not the implementation. What does the other side do today without it?
+    validations: {required: true}
+  - type: textarea
+    id: evidence
+    attributes:
+      label: The measurement behind it
+      description: A log, a number, a failed run. If there is none yet, say so.
+    validations: {required: true}
+  - type: textarea
+    id: wire
+    attributes:
+      label: What it would add to the wire
+      description: Message or name, unit, rate, sign, and what "not available" looks like. NaN or silence, never 0.

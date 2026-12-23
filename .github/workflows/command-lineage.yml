@@ -46,21 +46,6 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all)"
           g++ --version > "$RUNNER_TEMP/command-evidence/native-compiler.txt"
           python3 --version > "$RUNNER_TEMP/command-evidence/python-version.txt"
-      - name: Run actual-source behavioral regressions
-        run: |
-          set -o pipefail
-          python3 test/host/run_regressions.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/host-regressions.log"
-            python3 test/bar30_poll/run.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/bar30-regressions.log"
-          python3 test/host/test_docs.py
-          PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_build_manifest.py
-          PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_icm_mount.py
-          PYTHONDONTWRITEBYTECODE=1 python3 test/host/test_icm_timing.py
-      - name: Run native estimator and allocator regressions
-        if: matrix.environment == 'esp32-arati7-fused-distance'
-        run: |
-          set -o pipefail
-          python3 test/output_permission/run.py 2>&1 | tee "$RUNNER_TEMP/command-evidence/output-permission.log"
-          bash tools/run_native_tests.sh 2>&1 | tee "$RUNNER_TEMP/command-evidence/native-regressions.log"
       - name: Install the explicit build tool version
         run: |
           set -o pipefail
@@ -136,3 +121,17 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
+
+  # One name for branch protection to require, whatever the matrix holds. A cancelled or
+  # skipped build is not a passed one.
+  built:
+    name: Firmware builds
+    if: always()
+    needs: firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every image was built
+        env:
+          RESULT: ${{ needs.firmware.result }}
+        run: test "$RESULT" = success
