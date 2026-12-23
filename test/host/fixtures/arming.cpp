@@ -11,6 +11,19 @@ Params g_params{};
 static int active_frame = frames::CLASS_LEGACY_VECTORED8;
 namespace mixer { int activeFrameClass() { return active_frame; } }
 
+// A board reset to defaults must come up as the hull its image is built for (#48).
+constexpr bool defaultDirections(std::initializer_list<int> want) {
+    int i = 0;
+    for (int d : want) if (DEF_MOT_DIR[i++] != d) return false;
+    return i == 8;
+}
+#ifdef SROT_ICM_ARATI_MOUNT
+static_assert(DEF_FRAME_CLASS == 4 && DEF_FRAME_REVERSE == 0);
+static_assert(defaultDirections({-1, 1, 1, -1, 1, 1, 1, 1}));
+#else
+static_assert(DEF_FRAME_CLASS == 0 && defaultDirections({-1, 1, 1, 1, 1, 1, 1, -1}));
+#endif
+
 int main() {
     g_state.initMutexes();
     host_millis = 1000;

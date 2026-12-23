@@ -244,17 +244,15 @@ static const Desc SCALARS[] = {
     { "TURN_HOLD_I",    "TURN_HOLD_I",    &g_params.turn_hold_i,    DEF_TURN_HOLD_I },
     // ArduSub-standard motor-reverse names so QGC's Motors page reads them (and no
     // "MOT_n_DIRECTION missing" popup). Value +1 normal / -1 reversed.
-    // M1 and M8 are reversed on the airframe as built -- measured on the bench and
-    // confirmed by the operator's Motor Test pass, so this is the as-flown default
-    // rather than something a fresh board should have to be told again.
-    { "MOT_1_DIRECTION", "MOT_1_DIRECTION", &g_params.mot_dir[0], -1.0f },
-    { "MOT_2_DIRECTION", "MOT_2_DIRECTION", &g_params.mot_dir[1], 1.0f },
-    { "MOT_3_DIRECTION", "MOT_3_DIRECTION", &g_params.mot_dir[2], 1.0f },
-    { "MOT_4_DIRECTION", "MOT_4_DIRECTION", &g_params.mot_dir[3], 1.0f },
-    { "MOT_5_DIRECTION", "MOT_5_DIRECTION", &g_params.mot_dir[4], 1.0f },
-    { "MOT_6_DIRECTION", "MOT_6_DIRECTION", &g_params.mot_dir[5], 1.0f },
-    { "MOT_7_DIRECTION", "MOT_7_DIRECTION", &g_params.mot_dir[6], 1.0f },
-    { "MOT_8_DIRECTION", "MOT_8_DIRECTION", &g_params.mot_dir[7], -1.0f },
+    // The defaults are each hull's as-flown directions (config.h, DEF_MOT_DIRECTIONS).
+    { "MOT_1_DIRECTION", "MOT_1_DIRECTION", &g_params.mot_dir[0], DEF_MOT_DIR[0] },
+    { "MOT_2_DIRECTION", "MOT_2_DIRECTION", &g_params.mot_dir[1], DEF_MOT_DIR[1] },
+    { "MOT_3_DIRECTION", "MOT_3_DIRECTION", &g_params.mot_dir[2], DEF_MOT_DIR[2] },
+    { "MOT_4_DIRECTION", "MOT_4_DIRECTION", &g_params.mot_dir[3], DEF_MOT_DIR[3] },
+    { "MOT_5_DIRECTION", "MOT_5_DIRECTION", &g_params.mot_dir[4], DEF_MOT_DIR[4] },
+    { "MOT_6_DIRECTION", "MOT_6_DIRECTION", &g_params.mot_dir[5], DEF_MOT_DIR[5] },
+    { "MOT_7_DIRECTION", "MOT_7_DIRECTION", &g_params.mot_dir[6], DEF_MOT_DIR[6] },
+    { "MOT_8_DIRECTION", "MOT_8_DIRECTION", &g_params.mot_dir[7], DEF_MOT_DIR[7] },
     // Joystick map as actually flown, read back off the board 2026-08-07. The old
     // defaults were a guess at a generic layout and matched no real controller.
     { "BTN0_FUNCTION",  "BTN0_FUNCTION",  &g_params.btn_func[0],  0.0f  },

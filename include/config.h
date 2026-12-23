@@ -649,8 +649,7 @@
 
 // FRAME_CLASS / ALLOC_PRIO — geometric thrust allocation (control/allocator).
 // 0 keeps the compiled +-1 vectored-8 matrix in mixer.cpp, bit for bit: the old
-// eight-thruster vehicle, and the default until a hull's output order and
-// per-motor directions are recorded on the vehicle (issue #82). 1 is the arati-5
+// eight-thruster vehicle, and the default of every image but the vehicle's own. 1 is the arati-5
 // hull, whose roll axis is unactuated. 3 retains the historical proposed order.
 // 4 is the owner's seven-thruster Arati order, with the axial unit at the stern.
 // See src/control/frames.h and docs/THRUSTER_MAP.md.
@@ -662,7 +661,18 @@
 #if defined(SROT_ICM_ARATI_MOUNT) && (!defined(SROT_ICM_CONTROL) || !SROT_ENABLE_GEOMETRIC_FRAMES)
 #error "The measured Arati ICM mount requires ICM control and geometric frames"
 #endif
+// The vehicle's image starts as the hull it is built for: class 4 with the motor
+// directions read off the board on 2026-12-14 and driven in water that day (#48).
+// A reset to defaults used to leave the old hull's class, which will not arm, and
+// motor 4 turning the wrong way.
+#ifdef SROT_ICM_ARATI_MOUNT
+#define DEF_FRAME_CLASS         4.0f
+#define DEF_MOT_DIRECTIONS      { -1, 1, 1, -1, 1, 1, 1, 1 }
+#else
 #define DEF_FRAME_CLASS         0.0f
+#define DEF_MOT_DIRECTIONS      { -1, 1, 1, 1, 1, 1, 1, -1 }
+#endif
+static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 #define DEF_ALLOC_PRIO          0.0f
 
 // Air is at most this at any pool; the depth zero is taken by itself only below it.
