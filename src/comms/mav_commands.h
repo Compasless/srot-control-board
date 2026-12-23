@@ -20,7 +20,7 @@ void handle(const mavlink_message_t& msg, uint32_t received_ms = millis());
 bool enqueueLoRa(const mavlink_message_t& msg, uint32_t received_ms);
 
 // Live pilot gain (0.1..1.0), stepped by the JS_GAIN_* button functions. Runtime only —
-// JS_GAIN_DEFAULT stays the power-on value. Reported to the GCS as NAMED_VALUE_FLOAT
+// a write of JS_GAIN_DEFAULT sets it too, once disarmed. Reported to the GCS as NAMED_VALUE_FLOAT
 // "GAIN" so a joystick UI can show what the buttons are doing.
 float pilotGain();
 

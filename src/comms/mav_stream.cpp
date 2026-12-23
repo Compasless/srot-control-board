@@ -1851,7 +1851,7 @@ void update(uint32_t now) {
         }
 #endif
         // Live pilot gain — the gain buttons change this at runtime, so a joystick UI has
-        // no other way to know the current value (JS_GAIN_DEFAULT is only the boot value).
+        // no other way to know the current value (JS_GAIN_DEFAULT is what it was last reset to).
         diagnostic("GAIN", mav_commands::pilotGain());
         // BNO085 magnetic accuracy 0..3. Published because "mag not calibrated" was
         // previously an unfalsifiable claim: the operator could calibrate repeatedly with no

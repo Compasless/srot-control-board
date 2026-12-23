@@ -225,7 +225,7 @@ firmware updates. To roll back, set `DEPTH_P=0.5`, `DEPTH_I=0.1` and `DEPTH_D=0.
 | `PILOT_YAW_RATE` **[R]** | deg/s | 45 | Max yaw rate at full stick. **Lower (e.g. 10) for fine yaw.** Centre-stick then holds heading. |
 | `PILOT_EXPO` **[R]** | 0..1 | 0.30 | Stick expo (fine resolution near centre) for yaw + forward/lateral. |
 | `PILOT_SPEED` **[R]** | 0..1 | 1.0 | Forward/lateral scale. Lower for delicate translation. |
-| `JS_GAIN_DEFAULT` **[R]** | 0..1 | 0.5 | Pilot gain applied to manual-control inputs. |
+| `JS_GAIN_DEFAULT` **[R]** | 0..1 | 0.5 | Pilot gain applied to manual-control inputs. A write sets the live gain at once when disarmed, or at the next disarm. |
 
 ### Heading reference — one-shot magnetic alignment (`control/yaw_ref`)
 Attitude comes from the BNO085's **`SH2_GAME_ROTATION_VECTOR`** — the 6-axis accel+gyro
@@ -324,9 +324,10 @@ implements** — anything else is accepted by PARAM_SET and then silently ignore
 | 10 | Mode: Auto | | | |
 | 12 | Mode: Acro | | | |
 
-**Gain is runtime-only.** The gain buttons step the live pilot gain between 10 % and 100 %;
-`JS_GAIN_DEFAULT` remains the power-on value and nothing is written to NVS, so the vehicle
-always boots at a known gain (same as ArduSub). The live value is streamed to the GCS as
+**The gain buttons are runtime-only.** They step the live pilot gain between 10 % and 100 %
+and write nothing to NVS, so the vehicle always boots at `JS_GAIN_DEFAULT`. Writing that
+parameter also sets the live gain: at once when disarmed, at the next disarm otherwise, and
+not at all if a button is pressed in between. The live value is streamed to the GCS as
 `NAMED_VALUE_FLOAT "GAIN"` and shown in the Joystick tab.
 
 ### Stunt / pattern

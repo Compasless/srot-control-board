@@ -103,6 +103,7 @@ cases = {
     'authority_arati7': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'authority_icm': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'manual_axes': [],
+    'pilot_gain': [],
     'manual_control': ['comms/mavlink_bridge.cpp'],
 }
 failed = []
@@ -208,6 +209,14 @@ for name, modules in cases.items():
             start = source.index('                g_state.thrusters.pico_recovery_ack =')
             end = source.index(';', start) + 1
             (Path(d)/'recovery_publish_ack.inc').write_text(source[start:end])
+        if name=='pilot_gain':
+            source=(root/'src/comms/mav_commands.cpp').read_text()
+            start=source.index('static float s_gain_live')
+            constants=source[start:source.index('namespace mav_commands {',start)]
+            start=source.index('static void setGain(float g);')
+            (Path(d)/'pilot_gain.inc').write_text(constants+source[start:source.index('// Run one joystick button',start)])
+            start=source.index('if (strcmp(name, "JS_GAIN_DEFAULT") == 0)')
+            (Path(d)/'pilot_gain_write.inc').write_text(source[start:source.index('\n',start)+1])
         if name=='manual_control':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('static uint16_t s_prev_buttons')

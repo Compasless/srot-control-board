@@ -48,10 +48,13 @@ enum : int {
     JS_RELAY2_ON = 54, JS_RELAY2_OFF = 55, JS_RELAY2_TOGGLE = 56,
 };
 
-// Live pilot gain, stepped by the gain buttons. RUNTIME ONLY — JS_GAIN_DEFAULT stays the
-// power-on value and nothing is written to NVS, so the vehicle always boots at a known
-// gain (same behaviour as ArduSub). 0 = "not initialised yet, adopt the param".
+// Live pilot gain, stepped by the gain buttons. A button never writes NVS, so the vehicle
+// always boots at JS_GAIN_DEFAULT. Writing that parameter also sets the live gain, once the
+// vehicle is disarmed: read only at boot, a companion's write at connect did nothing until
+// the next power cycle and its MANUAL_CONTROL ran at half authority.
+// 0 = "not initialised yet, adopt the param".
 static float s_gain_live = 0.0f;
+static bool  s_gain_default_written = false;
 static const float GAIN_MIN = 0.10f, GAIN_MAX = 1.00f, GAIN_STEP = 0.10f;
 static const float GAIN_LOW = 0.25f, GAIN_HIGH = 0.75f;   // JS_GAIN_TOGGLE endpoints
 
@@ -385,10 +388,19 @@ static void adjustLights(int ch, float dir) {
 }
 
 // --- pilot gain (runtime, stepped by the gain buttons) -----------------------
-// Lazily adopts JS_GAIN_DEFAULT on first use so the param remains the power-on value.
+// Adopts JS_GAIN_DEFAULT on first use, and again after it is written. Never while armed: a
+// companion that reconnects writes it, and must not move a stick someone is holding.
+// Comms task only, and never called with a StateLock held.
 static void setGain(float g);
 
 float pilotGain() {
+    if (s_gain_default_written) {
+        StateLock lk(g_state.mtx_control);
+        if (lk.ok() && !g_state.control.armed) {
+            s_gain_default_written = false;
+            s_gain_live = 0.0f;
+        }
+    }
     if (s_gain_live <= 0.0f) {
         float d = g_params.js_gain_default;
         s_gain_live = (d > 0.0f) ? constrain(d, GAIN_MIN, GAIN_MAX) : 1.0f;
@@ -397,6 +409,7 @@ float pilotGain() {
 }
 
 static void setGain(float g) {
+    s_gain_default_written = false;   // the pilot's own step is the later word
     s_gain_live = constrain(g, GAIN_MIN, GAIN_MAX);
     char b[32];
     snprintf(b, sizeof(b), "Gain %d%%", (int)(s_gain_live * 100.0f + 0.5f));
@@ -1074,6 +1087,7 @@ static void onParamSet(const mavlink_message_t& msg) {
                 else if (!g_state.control.armed)   g_state.control.autotune_active = false;
             }
         }
+        if (strcmp(name, "JS_GAIN_DEFAULT") == 0) s_gain_default_written = true;
         // Pin assignments only take effect after a reboot (ArduPilot-style).
         if (strncmp(name, "PIN_", 4) == 0) {
             mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "Pin changed - reboot required");
@@ -1136,8 +1150,10 @@ static void onManualControl(const mavlink_message_t& msg) {
     // behaviour. ControlState documents these setpoints as -1..1; enforce it here, at the
     // one place they enter the vehicle.
     // Apply the joystick gain to the translational axes (JS_GAIN). This is the LIVE gain,
-    // which the gain buttons step at runtime; JS_GAIN_DEFAULT is only the power-on value.
+    // which the gain buttons step at runtime.
     // The mapping itself, including the pitch and roll extension axes, is manual_axes.h.
+    // Read before the lock below: pilotGain() may take the same one.
+    const float gain = pilotGain();
     {
         StateLock lk(g_state.mtx_control);
         if (!lk.ok()) return;
@@ -1170,7 +1186,7 @@ static void onManualControl(const mavlink_message_t& msg) {
             mav_stream::queueStatusText(MAV_SEVERITY_INFO, text);
         }
         const manual_axes::Setpoints sp = manual_axes::fromManualControl(
-            mc.x, mc.y, mc.z, mc.r, mc.enabled_extensions, mc.s, mc.t, pilotGain());
+            mc.x, mc.y, mc.z, mc.r, mc.enabled_extensions, mc.s, mc.t, gain);
         control.sp_forward  = sp.forward;
         control.sp_lateral  = sp.lateral;
         control.sp_throttle = sp.throttle;
