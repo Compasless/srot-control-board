@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 from arati_twin import choose, named  # noqa: E402
 
-STATES = {7: 'OPEN', 8: 'MERGED', 9: 'CLOSED'}
+STATES = {7: 'OPEN', 8: 'MERGED', 9: 'CLOSED', 6: 'FORK'}
 
 
 def refuses(call):
@@ -26,6 +26,9 @@ assert refuses(lambda: named('Arati: #7\nArati: #8'))
 assert choose('Arati: #7', STATES.get, [])[0] == 'refs/pull/7/head'
 assert choose('Arati: #8', STATES.get, [])[0] == 'refs/heads/main'
 assert refuses(lambda: choose('Arati: #9', STATES.get, []))
+# Code from a fork never runs here, named or left behind by an earlier merge.
+assert refuses(lambda: choose('Arati: #6', STATES.get, []))
+assert choose('', STATES.get, ['Arati: #6'])[0] == 'refs/heads/main'
 # Main already holds the firmware half of 7: nobody else's change may be judged without it.
 assert choose('', STATES.get, ['Arati: #8', 'Arati: #7'])[0] == 'refs/pull/7/head'
 assert choose('', STATES.get, ['Arati: #8', ''])[0] == 'refs/heads/main'
