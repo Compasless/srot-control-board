@@ -150,7 +150,12 @@ bool update(const int16_t rpm[NUM_THRUSTERS], const uint32_t rpm_stamp_ms[NUM_TH
                 if (meas > SPIN_RPM) { s_ff_acc += s_out / meas; s_ff_n++; }
                 s_ff_i++; s_t0 = now;
                 if (s_ff_i >= 3) {
-                    if (s_ff_n == 3) {
+                    // 1/RPM_MAX is full throttle at full speed. A slope 3 times away from it
+                    // is a bad RPM reading, not a thruster: leave the motor out, and the
+                    // tune says it is partial instead of saving the number.
+                    const float full = (g_params.rpm_max > 1.0f) ? g_params.rpm_max : DEF_RPM_MAX;
+                    const float slope = s_ff_n ? s_ff_acc / s_ff_n * full : 0.0f;
+                    if (s_ff_n == 3 && slope > 1.0f / 3.0f && slope < 3.0f) {
                         s_acc_ff += s_ff_acc / s_ff_n;
                         ++s_ff_n_motors;
                     }

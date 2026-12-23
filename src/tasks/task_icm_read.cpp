@@ -1,5 +1,6 @@
 #ifdef SROT_ICM42605
 #include "tasks.h"
+#include "tasks/flight_watchdog.h"
 #include <freertos/task.h>
 #include "state_types.h"
 #include "drivers/icm42605.h"
@@ -60,7 +61,9 @@ void Task_IcmRead(void*) {
     }
 #endif
 
+    flight_watchdog::watch();
     for (;;) {
+        flight_watchdog::feed();
         ++nav_timing::activity.icm;
         const uint32_t serviceUs = micros();
         const uint32_t serviceGap = serviceUs-previousServiceUs;

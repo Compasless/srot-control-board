@@ -83,6 +83,11 @@ static void encoderFault() {
 // Calibrated volts per ADC count for this board's divider. Same constant the control
 // board uses for its own pack (PM1_VMULT) — measure yours before trusting it.
 static const float PM1_VOLT_MULT = 0.009088f;
+// The raw count is not linear in volts on this ADC. pin_mv is the factory-calibrated reading
+// of the same pin, printed on the serial line: one multimeter reading of the pack divided by
+// it is the divider's ratio, which is what replaces this constant (audit H-17).
+static long  pm1_mv_sum = 0;
+static float pin_mv = 0.0f;
 static long  pm1_v_sum = 0;
 static int   volt_samples = 0;
 static float local_thruster_voltage = 0.0f;
@@ -243,14 +248,17 @@ void loop() {
     if (now - last_sample_time >= 50) {
         last_sample_time = now;
         pm1_v_sum += analogRead(PM1_VOLT_PIN);
+        pm1_mv_sum += analogReadMilliVolts(PM1_VOLT_PIN);
         volt_samples++;
     }
     if (now - last_update_time >= 500) {
         last_update_time = now;
         if (volt_samples > 0) {
             local_thruster_voltage = ((float)pm1_v_sum / volt_samples) * PM1_VOLT_MULT;
+            pin_mv = (float)pm1_mv_sum / volt_samples;
         }
         pm1_v_sum = 0;
+        pm1_mv_sum = 0;
         volt_samples = 0;
     }
 
@@ -266,7 +274,8 @@ void loop() {
     if (now - last_debug_time >= DEBUG_INTERVAL_MS) {
         last_debug_time = now;
         Serial.print("THR ");   Serial.print(local_thruster_voltage, 2);
-        Serial.print(" V | knob "); Serial.print((int)angle_deg);
+        Serial.print(" V (pin "); Serial.print(pin_mv, 0);
+        Serial.print(" mV) | knob "); Serial.print((int)angle_deg);
         Serial.print(" deg | power ");
         Serial.print(actual_output_state ? "ON " : "OFF");
         Serial.print(" | tx ");  Serial.print(tx_ok);

@@ -541,6 +541,19 @@ static uint8_t startManoeuvre(uint16_t command, float request_p1) {
     return MAV_RESULT_IN_PROGRESS;
 }
 
+// The relay tune takes every axis. It starts from a mode a person is flying, never over a
+// move, a pattern or a surfacing: whoever commanded those would only see them cancelled.
+static bool relayTuneMayStart(const ControlState& control) {
+    if (control.failsafe_surface || control.manoeuvre.pending) return false;
+    switch (control.mode) {
+        case FlightMode::AUTO:
+        case FlightMode::PATTERN:
+        case FlightMode::STUNT:
+        case FlightMode::SURFACE: return false;
+        default: return true;
+    }
+}
+
 // --- command dispatch --------------------------------------------------------
 // MAVLink transports selectors as floats. Validate the original value before
 // narrowing: truncating 9.9 to channel 9 can actuate a different physical output,
@@ -904,9 +917,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         case MAV_CMD_USER_5: {  // start relay auto-tune
             StateLock lk(g_state.mtx_control);
             if (!lk.ok()) return MAV_RESULT_TEMPORARILY_REJECTED;
-            if (!g_state.control.armed || g_state.control.failsafe_surface ||
-                g_state.control.manoeuvre.pending ||
-                g_state.control.mode == FlightMode::SURFACE) return MAV_RESULT_DENIED;
+            if (!g_state.control.armed || !relayTuneMayStart(g_state.control))
+                return MAV_RESULT_DENIED;
             g_state.control.autotune_active = true;
             return MAV_RESULT_ACCEPTED;
         }
@@ -1076,7 +1088,11 @@ static void onParamSet(const mavlink_message_t& msg) {
         if (strncmp(name, "ATUNE", 16) == 0) {
             StateLock lk(g_state.mtx_control);
             if (lk.ok()) {
-                if (ps.param_value >= 1.0f)        g_state.control.autotune_active = true;
+                if (ps.param_value >= 1.0f && g_state.control.armed &&
+                    !relayTuneMayStart(g_state.control))
+                    mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
+                                                "Auto-tune refused: a move is running");
+                else if (ps.param_value >= 1.0f)   g_state.control.autotune_active = true;
                 else if (!g_state.control.armed)   g_state.control.autotune_active = false;
             }
         }

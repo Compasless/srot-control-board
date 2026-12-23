@@ -96,5 +96,16 @@ int main() {
     updateManoeuvre(g_state.control.manoeuvre.admitted_ms + 600000);
     assert(sent.back().result == MAV_RESULT_FAILED && sent.back().result_param2 == 1);
     assert(g_state.control.mode == FlightMode::STABILIZE);
+    // The relay tune takes over a mode a person is flying, never a running move.
+    for (auto mode : {FlightMode::AUTO, FlightMode::PATTERN, FlightMode::STUNT, FlightMode::SURFACE}) {
+        ready(); g_state.control.mode = mode;
+        assert(!relayTuneMayStart(g_state.control));
+    }
+    for (auto mode : {FlightMode::STABILIZE, FlightMode::DEPTH_HOLD, FlightMode::MANUAL, FlightMode::AUTOTUNE}) {
+        ready(); g_state.control.manoeuvre.pending = false; g_state.control.mode = mode;
+        assert(relayTuneMayStart(g_state.control));
+        g_state.control.manoeuvre.pending = true;
+        assert(!relayTuneMayStart(g_state.control));
+    }
     puts("USER admission, duplicate, progress, terminal TX retry, address, replay, interruption and deadline PASS");
 }

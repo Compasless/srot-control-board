@@ -8,6 +8,7 @@
 
 #include "control/flight_iram.h"
 #include "tasks.h"
+#include "tasks/flight_watchdog.h"
 #include "config.h"
 #ifdef SROT_ICM42605
 #include "drivers/nav_timing.h"
@@ -77,7 +78,9 @@ SROT_FLIGHT_IRAM void Task_DShot_RMT(void* pv) {
     bool run_qualified = false;
 #endif
 
+    flight_watchdog::watch();
     for (;;) {
+        flight_watchdog::feed();
 #ifdef SROT_ICM42605
         ++nav_timing::activity.output;
 #endif

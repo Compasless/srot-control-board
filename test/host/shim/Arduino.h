@@ -38,6 +38,7 @@ inline void pinMode(int, int) {}
 inline void digitalWrite(int pin, int level) { host_pin[pin] = level; }
 inline int digitalRead(int pin) { return host_pin[pin]; }
 inline int analogRead(int) { return 1500; }
+inline unsigned analogReadMilliVolts(int) { return 1340; }
 inline int host_serial_room = 1 << 20;
 inline unsigned host_serial_written = 0;
 inline std::vector<uint8_t> host_serial_input;
