@@ -116,8 +116,10 @@ int main() {
     drain(0); assert(!delivered);
     room = 1024; drain(10); assert(delivered == 4);
     room = 542; drain(20); assert(delivered == 5 && room == 512);
-    room = 1024; drain(380); assert(delivered == 5);
-    batch.begin(390); drain(400); assert(delivered == 5);
+    room = 1024; drain(380); assert(delivered == 5 && batch.dropped == 5);
+    batch.begin(390); drain(400); assert(delivered == 5 && batch.dropped == 5);
+    // Replaced before it could go: lost just the same.
+    batch.add("ICM_N", 5); batch.add("ICM_N", 6); batch.begin(500); assert(batch.dropped == 7);
     w.lockWait(0, 9000, false);
     w.lockWait(36, 9000, false);
     w.lockWait(1, 2400, false);

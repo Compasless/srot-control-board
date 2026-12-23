@@ -13,7 +13,12 @@
 #define MAV_COMPONENT_ID 1
 
 static mavlink_message_t g_sent;
-namespace mav { static void tx(const mavlink_message_t& m) { g_sent = m; } }
+#include "comms/packed_names.h"
+using mav_stream::PackedNames;
+namespace mav {
+static bool tx(const mavlink_message_t& m) { g_sent = m; return true; }
+static void tapOnly(const mavlink_message_t&) {}
+}
 
 #include "send_named.inc"
 

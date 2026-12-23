@@ -7,6 +7,7 @@
 #include "control/movement.h"
 #endif
 #include "comms/mav_stream.h"
+#include "comms/packed_names.h"
 #include "control/body_frame.h"
 #include "comms/manual_axes.h"
 #include "tasks/tasks.h"
@@ -656,6 +657,18 @@ static bool sendPowerStatus(const Snap& s) {
     return mav::tx(m);
 }
 
+// Packed for a listener that asked for them (SET_MESSAGE_INTERVAL on TUNNEL): packed_names.h.
+static PackedNames s_packed;
+static uint32_t s_packed_ms = 0;      // when it was last asked for
+
+static bool sendTunnel(uint16_t type, const uint8_t* payload, unsigned length) {
+    uint8_t padded[MAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN] = {};
+    memcpy(padded, payload, length);
+    mavlink_message_t m;
+    mavlink_msg_tunnel_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, 0, 0, type, uint8_t(length), padded);
+    return mav::tx(m);
+}
+
 static void sendNamed(uint32_t t, const char* name, float v) {
     // The pack copies all ten name bytes whatever the string's length. Pad here, so a
     // shorter name is not read past its terminator and onto the wire.
@@ -663,7 +676,8 @@ static void sendNamed(uint32_t t, const char* name, float v) {
     strncpy(padded, name, sizeof(padded));
     mavlink_message_t m;
     mavlink_msg_named_value_float_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, t, padded, v);
-    mav::tx(m);
+    if (s_packed.add(t, name, v, sendTunnel)) mav::tapOnly(m);
+    else mav::tx(m);
 }
 
 static void sendPilotSource(const Snap& s, uint32_t now) {
@@ -1291,6 +1305,12 @@ bool setMessageInterval(uint32_t msgid, int32_t interval_us) {
     // anyway would make GET_MESSAGE_INTERVAL report a state the vehicle is not in — the
     // companion would believe it had silenced the one message its liveness test keys on.
     if (msgid == MAVLINK_MSG_ID_HEARTBEAT && interval_us < 0) return false;
+    if (msgid == MAVLINK_MSG_ID_TUNNEL) {     // named values packed (> 0) or plain; no rate of its own
+        s_packed_ms = millis();
+        if (interval_us > 0) s_packed.start(uint16_t(esp_random()));
+        else s_packed.stop();
+        return true;
+    }
     for (int i = 0; i < N_RATES; ++i) {
         if (s_rates[i].msgid != msgid) continue;
         if (interval_us < 0)       s_rates[i].ms = 0;                  // disable
@@ -1307,6 +1327,7 @@ bool setMessageInterval(uint32_t msgid, int32_t interval_us) {
 }
 
 int32_t getMessageInterval(uint32_t msgid) {
+    if (msgid == MAVLINK_MSG_ID_TUNNEL) return s_packed.on() ? 1000 : -1;
     for (int i = 0; i < N_RATES; ++i) {
         if (s_rates[i].msgid != msgid) continue;
         return s_rates[i].ms ? (int32_t)s_rates[i].ms * 1000 : -1;   // -1 = disabled
@@ -1699,6 +1720,7 @@ void update(uint32_t now) {
         t_nvf = now;
 #ifdef SROT_ICM42605
         batch.begin(now);
+        batch.add("NV_DROP", batch.dropped);
         auto diagnostic = [](const char* key, float value) { batch.add(key, value); };
 #else
         auto diagnostic = [now](const char* key, float value) { sendNamed(now, key, value); };
@@ -2029,13 +2051,19 @@ void update(uint32_t now) {
         sendEscReplyRate(s, iv_nvf, true);
     }
 #endif
-    if (iv_nvf) batch.drain(now, [] { return MAVLINK_SERIAL.availableForWrite(); }, sendNamed);
+    if (iv_nvf) batch.drain(now, [] { return MAVLINK_SERIAL.availableForWrite(); }, sendNamed, s_packed.on() ? 16 : 4);
     else batch.begin(now);
 #endif
-    if (!tracing) sendEscReplyRate(s, iv_nvf);
+    // One low-priority field a pass, or enough of them to fill a packed frame.
+    for (int left = s_packed.on() ? 12 : 1; left > 0; --left)
+        if (!tracing) sendEscReplyRate(s, iv_nvf);
 #ifdef SROT_ICM42605
-    sendNavTiming(now, iv_nvf);
+    for (int left = s_packed.on() ? 12 : 1; left > 0; --left) sendNavTiming(now, iv_nvf);
 #endif
+    s_packed.flush(sendTunnel);
+    s_packed.tell(now, sendTunnel);
+    // Whoever asked is gone: back to the form every ground station reads.
+    if (s_packed.on() && now - s_packed_ms > GCS_FAILSAFE_MS && !mav_commands::companionLinkOk()) s_packed.stop();
 }
 
 }  // namespace mav_stream

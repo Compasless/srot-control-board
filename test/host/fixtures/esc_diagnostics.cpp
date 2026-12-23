@@ -37,12 +37,16 @@ static void queueStatusText(uint8_t severity, const char* message) {
 #include "esc_diagnostics.inc"
 
 static std::vector<mavlink_named_value_float_t> rates;
+#include "comms/packed_names.h"
+using mav_stream::PackedNames;
 namespace mav {
-static void tx(const mavlink_message_t& m) {
+static void tapOnly(const mavlink_message_t&) {}
+static bool tx(const mavlink_message_t& m) {
     assert(m.msgid == MAVLINK_MSG_ID_NAMED_VALUE_FLOAT && m.sysid == 1 && m.compid == 1);
     mavlink_named_value_float_t v{};
     mavlink_msg_named_value_float_decode(&m, &v);
     rates.push_back(v);
+    return true;
 }
 }
 #include "esc_reply_rates.inc"

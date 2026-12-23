@@ -13,6 +13,7 @@ uint8_t activeOutputMask() { return 0xff; }
 SystemState g_state;
 Params g_params{};
 volatile uint32_t g_stack_hw[6]{};
+#include "comms/packed_names.h"
 namespace mav_stream {
 static std::vector<std::string> notices;
 void queueStatusText(uint8_t,const char* text) { notices.emplace_back(text); }

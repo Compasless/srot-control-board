@@ -97,6 +97,7 @@ cases = {
     'channel_selectors': [],
     'flare_order': [],
     'named_value': [],
+    'packed_values': [],
     'message_requests': [],
     'message_requests_fused': [],
     'esc_diagnostics': [],
@@ -233,7 +234,7 @@ for name, modules in cases.items():
             (Path(d)/'manual_control.inc').write_text(source[start:source.index('static void onSetMode(',start)])
             source=(root/'src/comms/mav_stream.cpp').read_text()
             snap=source[source.index('struct Snap {'):source.index('// (Thruster stalls')]
-            start=source.index('static void sendNamed(')
+            start=source.index('static PackedNames s_packed;')
             (Path(d)/'pilot_reporting.inc').write_text(snap+source[start:source.index('static bool trySendStatusText(',start)])
         if name=='status_queue':
             source=(root/'src/comms/mav_stream.cpp').read_text()
@@ -307,7 +308,7 @@ for name, modules in cases.items():
         if name in ('message_requests', 'message_requests_fused'):
             source=(root/'src/comms/mav_stream.cpp').read_text()
             snap=source[source.index('struct Snap {'):source.index('// (Thruster stalls')]
-            senders=source[source.index('static void sendEscStatus('):source.index('static void sendNamed(')]
+            senders=source[source.index('static void sendEscStatus('):source.index('// Packed for a listener')]
             version=source[source.index('bool sendAutopilotVersion('):source.index('// COMMAND_ACK addressed back')]
             (Path(d)/'requested_messages.inc').write_text(snap+senders+version)
             start=source.index('    if (now - t_hb >= iv_hb',source.index('void update(uint32_t now)'))
@@ -537,9 +538,18 @@ for name, modules in cases.items():
             start=source.index('        case MAV_CMD_USER_1:')
             end=source.index('        case MAV_CMD_USER_5:', start)
             (Path(d)/'pattern_commands.inc').write_text(source[start:end])
+        if name=='packed_values':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('static PackedNames s_packed;')
+            text=source[start:source.index('static void sendPilotSource(',start)]
+            start=source.index('struct StreamRate {')
+            text+=source[start:source.index('// CONFIG BANNER',start)]
+            start=source.index('    s_packed.flush(sendTunnel);')
+            text+='static void endOfPass(uint32_t now) {\n'+source[start:source.index('\n}\n',start)]+'\n}\n'
+            (Path(d)/'packed_values.inc').write_text(text)
         if name=='named_value':
             source=(root/'src/comms/mav_stream.cpp').read_text()
-            start=source.index('static void sendNamed(')
+            start=source.index('static PackedNames s_packed;')
             end=source.index('static void sendPilotSource(',start)
             (Path(d)/'send_named.inc').write_text(source[start:end])
         if name=='esc_diagnostics':
@@ -547,7 +557,7 @@ for name, modules in cases.items():
             start=source.index('static uint8_t s_esc_ever_seen = 0;')
             end=source.index('// Per-thruster RPM.', start)
             (Path(d)/'esc_diagnostics.inc').write_text(source[start:end])
-            start=source.index('static void sendNamed(')
+            start=source.index('static PackedNames s_packed;')
             pack=source[start:source.index('static void sendPilotSource(',start)]
             start=source.index('static void sendEscReplyRate(')
             (Path(d)/'esc_reply_rates.inc').write_text(pack+source[start:source.index('void update(',start)])
