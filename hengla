@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# The daily loop for this repository. Nothing here opens a serial port or flashes a board.
+#
+#   ./hengla check            every host test CI runs, no board and no toolchain download
+#   ./hengla build [ENV...]   the vehicle image and the Pico; or the environments named
+#   ./hengla same [REF]       prove a refactor: build REF (origin/main) and this tree, compare bytes
+#   ./hengla arati [DIR]      arati_ws's own checks of the shared wire, run against this tree
+set -euo pipefail
+cd "$(dirname "$0")"
+VEHICLE=(esp32-icm-arati pico)
+
+check() {
+    local out fail=0 name; out=$(mktemp -d)
+    run() { name=$1; shift; if "$@" > "$out/$name" 2>&1; then echo "ok    $name"; else echo "FAIL  $name"; tail -25 "$out/$name"; return 1; fi; }
+    export PYTHONDONTWRITEBYTECODE=1
+    run docs python3 test/host/test_docs.py || fail=1
+    run regressions python3 test/host/run_regressions.py || fail=1
+    run bar30 python3 test/bar30_poll/run.py || fail=1
+    run output-permission python3 test/output_permission/run.py || fail=1
+    run native bash tools/run_native_tests.sh || fail=1
+    for t in build_manifest icm_mount icm_timing; do run "$t" python3 "test/host/test_$t.py" || fail=1; done
+    return $fail
+}
+
+build() { local a=() e; for e in "${@:-${VEHICLE[@]}}"; do a+=(-e "$e"); done; pio run "${a[@]}"; }
+
+# The image carries its build date and, in one patched library, the folder it was built in. So
+# both sides are built with one date in one folder, one after the other.
+same() {
+    local ref=${1:-origin/main} box e rc=0; box=$(mktemp -d); export SOURCE_DATE_EPOCH=1700000000
+    one() {   # one NAME: build what is in $box/tree, keep the images as NAME
+        for e in "${VEHICLE[@]}"; do
+            (cd "$box/tree" && pio run -e "$e") > "$box/log" 2>&1 || { tail -20 "$box/log"; return 1; }
+            cp "$box/tree/.pio/build/$e/firmware.bin" "$box/$1-$e"
+        done
+        mv "$box/tree" "$box/tree-$1"
+    }
+    mkdir "$box/tree"; git archive "$ref" | tar -x -C "$box/tree"; one old || return 1
+    mkdir "$box/tree"; git ls-files -z -co --exclude-standard | tar --null -T - -c --ignore-failed-read 2>/dev/null | tar -x -C "$box/tree"; one new || return 1
+    for e in "${VEHICLE[@]}"; do
+        if cmp -s "$box/old-$e" "$box/new-$e"; then echo "same  $e"
+        else echo "DIFF  $e: this is not only a refactor"; rc=1; fi
+    done
+    return $rc
+}
+
+arati() {
+    local ws=${1:-${ARATI_WS:-../../Ros_workspaces/arati_ws}}
+    [ -d "$ws/src/arati_control" ] || { echo "arati_ws not found at $ws: pass its path, or set ARATI_WS"; return 1; }
+    local here; here=$(pwd)
+    (cd "$ws" && SROT_FIRMWARE="$here" SROT_FW_DIR="$here" python3 -m pytest -q \
+        src/arati_control/test/test_srot_protocol_drift.py src/arati_control/test/test_srot_protocol.py)
+}
+
+case ${1:-} in
+    check|build|same|arati) cmd=$1; shift; "$cmd" "$@" ;;
+    *) sed -n '2,8p' "$0" | cut -c3-; exit 2 ;;
+esac

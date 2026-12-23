@@ -402,8 +402,9 @@ each would start a scripted, full-authority manoeuvre the instant the vehicle ar
 flight mode, then select them.
 
 Entering **Depth Hold** captures the *current* depth as target (it doesn't dive to a
-preset); the throttle stick slews the target and re-locks on release. **No mode holds
-horizontal position** (no GPS/DVL/flow fusion yet) — current can drift the sub sideways.
+preset); the throttle stick slews the target and re-locks on release. **It does not hold
+horizontal position**, so a current can carry the sub sideways. `POS_HOLD` does, in builds with
+`SROT_FUSED_DISTANCE` and with fresh camera velocity from the companion; it has not run in water.
 
 The focused mode set covers everyday piloting, mission execution and service work.
 Richer mission sequences belong in the ROS workspace. DEPTH_HOLD, AUTO and PATTERN
@@ -519,7 +520,7 @@ are not the supported configuration path. See [docs/BLUEOS.md](docs/BLUEOS.md).
   scopes and after confirming disarm. Both CPUs can pause during these disarmed
   writes. Startup migrations and defaults resets retain their existing behavior.
 
-Start with [High-level Compute Integration](HIGH_LEVEL_COMPUTE_INTEGRATION.md);
+Start with [High-level Compute Integration](docs/HIGH_LEVEL_COMPUTE_INTEGRATION.md);
 [COMPANION_COMMS.md](COMPANION_COMMS.md) remains the authoritative wire contract.
 
 ---

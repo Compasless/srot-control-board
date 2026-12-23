@@ -7,41 +7,45 @@ sibling repo; the **Shared invariants** below preserve the same protocol guarant
 
 ## What this repo is
 
-The **SROT** control board firmware: an **ESP32** flight core + an **RP2350 Pico** thruster/RPM
-co-processor, for a `vectored_6dof` AUV (8× T200). It speaks **MAVLink 2** as sysid/compid
-**1/1** over **USB serial at 115200**, and owns every real-time control loop at **500 Hz**:
-attitude, depth, thrust allocation, the timed AUTO primitives, arming and all failsafes.
+The **SROT** control board firmware: an **ESP32** flight core and an **RP2350 Pico** thruster and
+RPM co-processor. The vehicle is **Arati**: seven thrusters, `FRAME_CLASS` 4, image
+`esp32-icm-arati`. The board speaks **MAVLink 2** as sysid/compid **1/1** over **USB serial at
+115200** and owns every real-time loop at **500 Hz**: attitude, depth, thrust allocation, the AUTO
+primitives, arming and all failsafes.
 
-Read `ARCHITECTURE.md` first, then `ALGORITHMS.md`. `AUDIT.md` is the record of what has
+Before a pull request run `./hengla check`; for a change that should not alter behaviour, also
+`./hengla same`; for anything on the wire, `./hengla arati`.
+
+Read `ARCHITECTURE.md` first, then `ALGORITHMS.md`. `docs/AUDIT.md` is the record of what has
 already gone wrong — read it before assuming a piece of oddly-shaped code is accidental.
 
 ## Where it sits
 
 ```
-Jetson Orin Nano  ──USB serial 115200──  SROT board  ──1 Mbaud UART──  RP2350 Pico ── 8× ESC
-  (ROS workspace:                         (this repo)                   (thruster/RPM)
-   ROS 2, YOLO11,
-   missions, payload)                          │
-                                               └── LoRa ── Bondor GCS (srot-ground-station)
+Raspberry Pi 5, "Kutum" ──USB serial 115200──  SROT board  ──1 Mbaud UART──  RP2350 Pico ── 7 ESCs
+  (arati_ws: ROS 2,                             (this repo)                   (thruster/RPM)
+   vision, missions)                                 │
+                                                     └── LoRa ── Bondor GCS (srot-ground-station)
 ```
 
-There is **no Raspberry Pi and no BlueOS**. The Jetson connects to this board's USB-C port
-directly. Bondor is a parallel, independent link — it is not in the control path.
+On the vehicle `mavlink-router` holds the serial port and shares it; one owner per port. Bondor is
+a parallel, independent link, not in the control path.
 
-**The division of labour is deliberate:** the Jetson does perception and mission logic; this
-board does all control. See `VISION_API.md` for the vision half of that contract, which is
-specified but not yet implemented.
+**The division of labour is deliberate:** the companion does perception and mission logic; this
+board does all control. `docs/VISION_API.md` specifies a vision half of that
+contract; it is not built.
 
 ## Companion documents
 
 | File | What it is |
 |---|---|
-| `COMPANION_COMMS.md` | the wire protocol the companion codes against — **treat as a contract** |
-| `HIGH_LEVEL_COMPUTE_INTEGRATION.md` | the companion-side migration guide |
-| `COMPANION_FEEDBACK.md` | findings sent **to us** by the companion team, ranked by what blocks them |
-| `VISION_API.md` | the vision-guided control spec (not yet implemented) |
-| `AUDIT.md` | three rounds of defect findings + what is deferred and why |
-| `ROADMAP.md` | phase status and the ranked upgrade list |
+| `COMPANION_COMMS.md` | the wire protocol the companion codes against: **treat as a contract** |
+| `docs/THRUSTER_MAP.md` | outputs, positions and signs |
+| `docs/AUDIT.md` | every defect found; comments cite it as R1, R2, ... |
+| `docs/README.md` | everything else, one line each |
+
+A dated record (a hand-off, a finding, a run sheet) goes in `docs/history/`, never in the root.
+`test/host/test_docs.py` holds that and every link.
 
 ---
 
@@ -125,36 +129,19 @@ upload has no CRC. Neither is on the ROS↔board path, but do not let them decay
 
 ---
 
-## ⛔ Repo ownership — who may commit where
+## Who works here
 
-This is a hard rule, not a convention. It exists because two agents work these repos in
-parallel and a direct push into the other's repo destroys the review step that catches
-cross-repo sign, units and contract errors — which is the failure mode this whole system
-keeps producing.
+Fahim and Rakibul both maintain this firmware, Bondor, the ESC tools and `arati_ws`, each with full
+authority to change any of them. What keeps two people and their agents in step:
 
-**We own, and commit directly to:**
-
-| Repo | What |
-|---|---|
-| `srot-control-board` | the board firmware, "Hengla" |
-| `srot-ground-station` | the LoRa bridge **and Bondor** |
-| `srot-esc-flasher` | the 4-way ESC tool |
-
-**Fahim and Rakibul both maintain both sides.** This firmware, Bondor, the ESC tools and the ROS
-workspace (`arati_ws`) are developed by the same two people, each with full authority to change
-any of them directly. What keeps them in step is not who may write, it is the checks: a change
-lands only with this repository's own build and host regressions green, and a change to a
-shared constant lands on both sides together, with `test_srot_protocol_drift.py` in `arati_ws`
-reading this tree to prove they still agree.
-
-Why it is worth the friction: a PR makes a cross-repo change *reviewable by the side that
-owns the consequences*. Several defects in this system's history — the `MOVE_STOP` brake
-double-applying, `SERVOn_FUNCTION` landing on both sides at once, a mirrored constant
-drifting — were only catchable by the other side reading the change before it shipped.
-Direct pushes remove exactly that check.
-
-Practically: `gh pr create --repo <theirs> --base <their branch> --head <your fork>:<branch>`,
-and say plainly in the PR what you could **not** verify from your side.
+- **Every change is a pull request**, merged with this repository's checks green. Sign, unit and
+  contract errors between two repositories are what this system keeps producing, and a diff is
+  where they are caught.
+- **A shared constant changes on both sides together.** `test_srot_protocol_drift.py` in `arati_ws`
+  reads this tree to prove they still agree.
+- **Look at the open pull requests before moving or deleting a file.** Do not rewrite someone
+  else's branch.
+- Say plainly in the pull request what you could **not** verify.
 
 ---
 
