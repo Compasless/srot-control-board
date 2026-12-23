@@ -174,6 +174,7 @@ struct Params {
     float depth_trim;       // DEPTH_TRIM       cascade: hold trim before a still hold teaches it (heave output)
     float turn_hold_i;      // TURN_HOLD_I      1: a board turn holds the yaw rate integrator until near its heading
     float move_yaw_rate;    // MOVE_YAW_RATE    default turn rate (deg/s)
+    float move_hold_xy;     // MOVE_HOLD_XY     on fresh camera flow a move stays over its point: 1 dives, 2 dives and turns, 0 neither
     // ArduSub motor-config params QGC's Motors page reads (informational — our
     // output is DShot150 on dedicated RMT pins).
     float mot_pwm_type;     // MOT_PWM_TYPE (4 = DShot150)

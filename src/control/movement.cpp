@@ -74,7 +74,7 @@ static fused_distance::Leg s_fused_leg;
 // One hold for POS_HOLD and the HOLD verb: the brake, the carried current and
 // the recovery when flow returns are the same in both.
 static pos_hold::Hold s_pos_hold;
-static bool s_hold_on_flow = false;   // this HOLD keeps position on the camera, not just depth and heading
+static bool s_hold_on_flow = false;   // this move keeps its point on the camera, not just depth and heading
 
 // The board's model velocity, for a leg (or a hold) to lean on in a camera gap.
 static void feedModel() {
@@ -125,6 +125,22 @@ bool holdSnapshot(hold_record::Snapshot& out) {
     // step_us is on the millis() clock (stepClockUs): only its staleness is read here.
     const uint64_t now = stepClockUs();
     return now >= out.step_us && now - out.step_us <= 100000;   // no step for 100 ms: none runs
+}
+
+// One tick of a move that stays where it began: the HOLD verb, a turn, a dive.
+static void holdPoint(uint8_t kind, float dt, float& fwd, float& lat) {
+    if (!s_hold_on_flow) return;
+    feedModel();
+    float f = 0, l = 0;
+    const pos_hold::Event ev = s_pos_hold.step(s_fused_leg, s_velocity_now, s_velocity, dt,
+        constrain(g_params.move_cruise_max, 0.0f, 1.0f), 0, 0, 0, 0, 0, f, l);
+    publishHold(kind, stepClockUs());
+    fwd = f;
+    lat = l;
+    if (ev.lost)
+        mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "HOLD lost flow: depth and heading only");
+    if (ev.regained)
+        mav_stream::queueStatusText(MAV_SEVERITY_INFO, "HOLD flow back: position held");
 }
 
 bool posHoldEnter() {
@@ -241,6 +257,18 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     s_span = s_remain = 0;
     s_settling = false;
     s_depth_rate_base_ms = s_depth_rate_stamp_ms = 0;
+#ifdef SROT_FUSED_DISTANCE
+    // A turn or a dive asks for no translation, so a current carried the hull off its
+    // point for as long as either ran. With fresh flow they hold it as HOLD does. A turn
+    // waits for MOVE_HOLD_XY 2: a camera whose offset nobody removed reads a turn as
+    // travel, and holding against that moves the hull 1.65 times the offset.
+    s_hold_on_flow = false;
+    if ((t == Type::DIVE && g_params.move_hold_xy > 0.5f) ||
+        (t == Type::TURN && g_params.move_hold_xy > 1.5f)) {
+        feedModel();
+        s_hold_on_flow = s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity, false);
+    }
+#endif
 
     // Lock the heading this command starts with. Every verb that is not itself a
     // heading change gets it, so "go forward 3 s" cannot yaw away mid-leg: the
@@ -475,6 +503,9 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             break;
         }
         case PH_TURN: {
+#ifdef SROT_FUSED_DISTANCE
+            holdPoint(3, dt, d.fwd, d.lat);
+#endif
             const bool yaw_valid = attitude_valid && isfinite(yaw);
             if (yaw_valid) {
                 // Unwrap each observed step so a relative full turn retains its direction.
@@ -518,6 +549,9 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             break;
         }
         case PH_DIVE: {
+#ifdef SROT_FUSED_DISTANCE
+            holdPoint(3, dt, d.fwd, d.lat);
+#endif
             s_remain = fabsf(depth - s_depth_goal);   // progress() divides by the latched span
             const bool slow = diveSlow(depth, depth_valid, depth_stamp_ms, now);
             if (settled(slow && fabsf(s_depth_ramp - s_depth_goal) < 0.01f &&
@@ -538,20 +572,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             // the velocity the hold carries on without it rather than ending the verb.
             // A 0-second hold runs until the global timeout brakes it out.
 #ifdef SROT_FUSED_DISTANCE
-            if (s_hold_on_flow) {
-                feedModel();
-                float fwd = 0, lat = 0;
-                const pos_hold::Event ev = s_pos_hold.step(s_fused_leg, s_velocity_now, s_velocity, dt,
-                    constrain(g_params.move_cruise_max, 0.0f, 1.0f), 0, 0, 0, 0, 0, fwd, lat);
-                publishHold(2, stepClockUs());
-                d.fwd = fwd;
-                d.lat = lat;
-                if (ev.lost)
-                    mav_stream::queueStatusText(MAV_SEVERITY_WARNING,
-                                                "HOLD lost flow: depth and heading only");
-                if (ev.regained)
-                    mav_stream::queueStatusText(MAV_SEVERITY_INFO, "HOLD flow back: position held");
-            }
+            holdPoint(2, dt, d.fwd, d.lat);
 #endif
             if (s_dur_ms && (now - s_start_ms) >= s_dur_ms) {
                 s_phase = PH_DONE; s_outcome = MoveOutcome::REACHED;

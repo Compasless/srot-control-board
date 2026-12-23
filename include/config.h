@@ -761,6 +761,7 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 #define DEF_DEPTH_SEAT_M        0.10f       // m: the hull is 171 mm tall, its centre is the depth
 #define DEF_DEPTH_TRIM          0.05f       // heave held at 0.2 m on 2026-12-15 (+0.044 to +0.066)
 #define DEF_MOVE_YAW_RATE       45.0f       // default turn rate (deg/s)
+#define DEF_MOVE_HOLD_XY        1.0f        // dives hold their point on camera flow; 2: turns too, once the camera's offset is taped (movement_fused)
 #define DEF_TURN_HOLD_I         1.0f        // board turns hold the yaw rate integrator (auto_turn host case)
 
 // Depth hold maps metre error to normalized heave. D damps the filtered
