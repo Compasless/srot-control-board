@@ -19,7 +19,7 @@ check() {
     run bar30 python3 test/bar30_poll/run.py || fail=1
     run output-permission python3 test/output_permission/run.py || fail=1
     run native bash tools/run_native_tests.sh || fail=1
-    for t in arati_twin build_manifest icm_mount icm_timing; do run "$t" python3 "test/host/test_$t.py" || fail=1; done
+    for t in arati_twin build_manifest i2c_recovery icm_mount icm_timing; do run "$t" python3 "test/host/test_$t.py" || fail=1; done
     return $fail
 }
 
