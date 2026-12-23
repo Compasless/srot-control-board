@@ -16,7 +16,9 @@
 //    speed (NUDGE_SPEED at the deadband's edge), as other autopilots treat
 //    every stick as a velocity on the point: a vision verb's last centimetres
 //    are flown by the hold's loop, current and all, not dropped.
-//  - Sticks drive the hull. On release it brakes: the anchor follows the hull
+//  - Sticks drive the hull, on top of the effort that holds the current off: a
+//    push goes where it points, and a vision verb closing on a target does not
+//    settle to one side of it. On release it brakes: the anchor follows the hull
 //    until it is slower than SETTLE_SPEED (or BRAKE_MAX_S), then holds that
 //    point, so it does not spring back to where the sticks were let go
 //    (ArduSub's stopping point).
@@ -107,6 +109,12 @@ public:
         } else if (sticks) {
             state_ = State::PILOT;
             brake_ = true;                     // a pilot's release rides the braking
+            if (carrying(now)) {
+                float f, r;
+                leg.toBody(north_, east_, f, r);
+                fwd = std::fmax(-1.0f, std::fmin(1.0f, fwd + f));
+                lat = std::fmax(-1.0f, std::fmin(1.0f, lat + r));
+            }
             return ev;
         } else if (state_ == State::PILOT) {
             if (!restart(leg, now, flow)) {
@@ -150,6 +158,10 @@ private:
     uint32_t anchor_ = 0, reacquisitions_ = 0, invocation_ = 0;
     fused_distance::Leg::Loss last_loss_ = fused_distance::Leg::Loss::NONE;
 
+    bool carrying(uint64_t now) const {
+        return carried_us_ && now >= carried_us_ && now - carried_us_ <= CARRY_US;
+    }
+
     bool note_loss(const fused_distance::Leg& leg) {
         last_loss_ = leg.loss();
         return true;
@@ -158,7 +170,7 @@ private:
     bool restart(fused_distance::Leg& leg, uint64_t now, const vision_speed_bench::Receiver& flow) {
         if (!leg.startHold(SPEED_CAP, now, flow)) return false;
         ++anchor_;
-        if (carried_us_ && now >= carried_us_ && now - carried_us_ <= CARRY_US)
+        if (carrying(now))
             leg.setIntegralsEarth(north_, east_);
         state_ = brake_ ? State::BRAKING : State::HOLDING;
         brake_s_ = 0;

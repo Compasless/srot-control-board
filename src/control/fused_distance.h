@@ -92,6 +92,10 @@ public:
         const bool sway = controller_.sway();
         controller_.setIntegrals(sway ? y : x, sway ? x : y);
     }
+    // An earth-frame effort as the hull's demand at its heading now.
+    void toBody(float north, float east, float& forward, float& right) const {
+        rotate(-pose_.yaw, north, east, forward, right);
+    }
     float crossTrack() const { return controller_.crossTrack(); }
     float travelled() const { return controller_.travelled(); }
 
