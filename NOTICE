@@ -6,6 +6,7 @@ Part of the SROT suite by Compasless: https://github.com/Compasless
 Bundled third-party code keeps its own licence:
 
   lib/MS5837            MIT, Copyright (c) 2023-2026 Rob Tillaart (modified here)
+  vendor/idf-i2c        Apache-2.0, Copyright 2015-2021 Espressif Systems (modified here)
   lib/mavlink           Generated MAVLink C headers; mavlink_sha256.h is BSD,
                         Copyright (c) 1995-2001 Kungliga Tekniska Högskolan
 
