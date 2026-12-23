@@ -1788,7 +1788,8 @@ void update(uint32_t now) {
         // for ONE release as a deprecated duplicate so the companion has a migration window --
         // pymavlink caches one message per msgid, so LEAK sharing NAMED_VALUE_FLOAT with
         // MV_STATE/WTEMP/GAIN made leak REPORTING probabilistic. Their finding, and a good one.
-        diagnostic("LEAK", s.leak ? 1.0f : 0.0f);
+        // Not sent when LEAK_EN is off: nobody is looking, and a 0 would read as a dry hull.
+        if (g_params.leak_en > 0.5f) diagnostic("LEAK", s.leak ? 1.0f : 0.0f);
         // Suppressed when the baro is unhealthy or stale. A consumer caching NAMED_VALUE_FLOAT
         // simply ages it out; a fabricated -160 it cannot distinguish from a measurement.
         if (s.depth_ok) diagnostic("WTEMP", s.wtemp);

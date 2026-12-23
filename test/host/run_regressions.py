@@ -101,6 +101,7 @@ cases = {
     'message_requests': [],
     'message_requests_fused': [],
     'esc_diagnostics': [],
+    'leak_report': [],
     'status_queue': [],
     'pico_stall': [],
     'authority': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp'],
@@ -562,6 +563,12 @@ for name, modules in cases.items():
             start=source.index('static void sendEscReplyRate(')
             (Path(d)/'esc_reply_rates.inc').write_text(pack+source[start:source.index('void update(',start)])
             assert 'sendEscReplyRate(s, iv_nvf);' in source[source.index('void update(',start):]
+        if name=='leak_report':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('        // LEAK also rides SYS_STATUS')
+            (Path(d)/'leak_report.inc').write_text(source[start:source.index('        // Suppressed when the baro',start)])
+            start=source.index('    const uint32_t ext_present =')
+            (Path(d)/'leak_bits.inc').write_text(source[start:source.index('    // EXTENSION_USED belongs',start)])
         if name=='pico_stall':
             source=(root/'src/pico/main.cpp').read_text()
             start=source.index('static const int16_t  RPM_FAULT_RPM')
