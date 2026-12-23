@@ -31,7 +31,7 @@ jobs:
           set -o pipefail
           python3 -m venv "$RUNNER_TEMP/pio-venv"
           "$RUNNER_TEMP/pio-venv/bin/python" -m pip install --disable-pip-version-check 'platformio==6.2.0'
-          "$RUNNER_TEMP/pio-venv/bin/python" -m platformio run -e esp32-icm-arati -e esp32-icm-arati-qemu -j 2
+          "$RUNNER_TEMP/pio-venv/bin/python" -m platformio run -e esp32-icm-arati -e esp32-icm-arati-qemu -e esp32-icm-arati-qemu-hang -j 2
       - name: Install the pinned emulator, checksum verified
         run: |
           sudo apt-get update -q
@@ -51,6 +51,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/no-radio"
           QEMU="$RUNNER_TEMP/qemu/bin/qemu-system-xtensa" BOOT_OUT="$RUNNER_TEMP/no-radio" \
             bash test/qemu/boot.sh esp32-icm-arati-qemu 120 no-radio
+      - name: A control loop that hangs is caught by the watchdog
+        run: |
+          mkdir -p "$RUNNER_TEMP/hang"
+          QEMU="$RUNNER_TEMP/qemu/bin/qemu-system-xtensa" BOOT_OUT="$RUNNER_TEMP/hang" \
+            bash test/qemu/boot.sh esp32-icm-arati-qemu-hang 60 hang
       - name: Keep the serial logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -59,4 +64,5 @@ jobs:
           path: |
             ${{ runner.temp }}/radio/serial.log
             ${{ runner.temp }}/no-radio/serial.log
+            ${{ runner.temp }}/hang/serial.log
           if-no-files-found: ignore

@@ -312,9 +312,13 @@ void Task_MAVLink(void* pv) {
     announceBoot();
     for (;;) {
         // Bound USB dispatch per pass so a continuous RX stream cannot starve
-        // the LoRa inbox, reporting or housekeeping on this single owner.
+        // the LoRa inbox, reporting or housekeeping on this single owner. The bound is
+        // twice what the link can bring in one pass (20 bytes is a short message), so a
+        // backlog always drains; below the line rate the RX buffer overflows in silence.
+        constexpr unsigned maxPerPass = 2 * MAVLINK_USB_BAUD / 10 / TASK_MAVLINK_HZ / 20;
+        static_assert(maxPerPass >= 8 && maxPerPass <= 100, "check the link's rate");
         mavlink_message_t msg;
-        for (uint8_t n=0; n<4 && mav::poll(msg); ++n) {
+        for (unsigned n=0; n<maxPerPass && mav::poll(msg); ++n) {
 #ifdef SROT_VISION_SPEED_BENCH
             if (msg.msgid == MAVLINK_MSG_ID_VISION_SPEED_ESTIMATE) {
                 inspectBenchVelocity(msg);

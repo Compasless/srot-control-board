@@ -3,7 +3,7 @@
 # image boots into its tasks and announces itself; it says nothing about control,
 # and no sensor, Pico or ESC is attached.
 #
-#   test/qemu/boot.sh ENV SECONDS radio|no-radio
+#   test/qemu/boot.sh ENV SECONDS radio|no-radio|hang
 #
 # radio:    the vehicle image as built. It must print "<version> ready"; the one
 #           panic allowed is the radio PHY bring-up, which QEMU does not emulate,
@@ -16,6 +16,9 @@
 # no-radio: ENV built with SROT_QEMU_BOOT (no Wi-Fi PHY, no SAR ADC: QEMU has
 #           neither). It must print the banner, stream telemetry and run SECONDS
 #           with no panic and no reset.
+#
+# hang:     ENV built with SROT_QEMU_SPIN_S, whose control loop never returns after that
+#           many seconds. The task watchdog must name ControlLoop and reset the board.
 #
 # QEMU is $QEMU (default qemu-system-xtensa on PATH); extra arguments for it, such
 # as -L for its ROM folder, in $QEMU_ARGS.
@@ -54,6 +57,13 @@ grep -aq "$version ready" "$log" || { echo "FAIL: no '$version ready' banner"; e
 resets=$(grep -ac 'rst:0xc\|rst:0x8\|rst:0x7\|rst:0x10' "$log" || true)
 [ "$rc" -eq 0 ] && resets=$((resets + 1))      # -no-reboot: QEMU left at the reset
 panics=$(grep -ac 'Guru Meditation\|abort() was called\|Backtrace:' "$log" || true)
+if [ "$mode" = hang ]; then
+    grep -aq 'Task watchdog got triggered' "$log" && grep -aq ' - ControlLoop' "$log" \
+        || { echo "FAIL: the control loop hung and no watchdog named it"; exit 1; }
+    [ "$resets" -ge 1 ] || { echo "FAIL: the watchdog fired without a reset"; exit 1; }
+    echo "ok: a hung control loop is named by the watchdog and the board restarts"
+    exit 0
+fi
 if [ "$mode" = no-radio ]; then
     if [ "$panics" -ne 0 ] || [ "$resets" -ne 0 ]; then
         grep -ao -m3 'Guru Meditation[^.]*\.\|abort() was called\|Backtrace:[ 0-9a-fx:]*' "$log"

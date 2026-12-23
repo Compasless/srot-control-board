@@ -6,6 +6,7 @@
 
 #include "control/flight_iram.h"
 #include "tasks.h"
+#include "tasks/flight_watchdog.h"
 #include "config.h"
 #ifdef SROT_ICM_CONTROL
 #include "control_trace.h"
@@ -513,7 +514,12 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
     extern volatile uint32_t g_stack_hw[6];
     extern volatile bool g_mtune_active;   // tells the DShot task to send RAW during MOTOR_TUNE
 
+    flight_watchdog::watch();
     for (;;) {
+        flight_watchdog::feed();
+#ifdef SROT_QEMU_SPIN_S
+        while (millis() > SROT_QEMU_SPIN_S * 1000u) {}   // test/qemu/boot.sh hangs this task
+#endif
 #ifdef SROT_ICM42605
         const uint32_t profileStart = micros();
 #endif

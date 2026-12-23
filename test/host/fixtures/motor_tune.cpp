@@ -107,5 +107,17 @@ int main() {
     assert(!motor_tune::update(rpm, rpm_stamps, .002f, host_millis, am, mtthr));
     assert(am == -1 && mtthr == 0 && saves == 1 && motor_tune::failureReason());
     assert(g_params.mot_spin_min == retained.mot_spin_min);
+    // A motor whose RPM reads ten times too low must not set everyone's feed-forward.
+    motor_tune::start();
+    motor_tune::s_phase = motor_tune::P_FF;
+    motor_tune::s_t0 = host_millis;
+    while (motor_tune::s_phase == motor_tune::P_FF) {
+        rpm[0] = static_cast<int16_t>(lroundf(motor_tune::s_out * 400)) + 201;
+        rpm_stamps[0] = host_millis;
+        motor_tune::update(rpm, rpm_stamps, .002f, host_millis, am, mtthr);
+        host_millis += 2;
+    }
+    assert(motor_tune::s_ff_n == 3 && motor_tune::s_ff_n_motors == 0);
+    motor_tune::abort();
     puts("motor tune: raw duty, held break-away, valid-result averages, Pico Ki units, frame count and abort PASS");
 }

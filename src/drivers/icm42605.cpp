@@ -132,9 +132,14 @@ int16_t signedWord(const uint8_t* data) { return static_cast<int16_t>(word(data)
 // can disagree (an edge missed while the interrupt was detached); the timestamps show it
 // and a backlog drains on the passes that follow at once.
 bool fill(Sample& sample, bool& deferred) {
-    const uint32_t sequence = edges;
+    // The count and its time come from one edge: an interrupt between the two reads
+    // would give an older sample the newer edge's time.
+    uint32_t sequence, edgeStamp;
+    do {
+        sequence = edges;
+        edgeStamp = edge_us;
+    } while (sequence != edges);
     if (sequence == consumed && !fifoBacklog) return false;
-    const uint32_t edgeStamp = edge_us;
     const uint32_t wanted = sequence-consumed+(fifoBacklog ? 1 : 0);
     const unsigned take = wanted < 1 ? 1 : wanted > fifoBatch ? fifoBatch : wanted;
     const uint32_t available = wanted;

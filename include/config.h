@@ -214,8 +214,8 @@
 
 // -----------------------------------------------------------------------------
 // SECTION 4 — DSHOT
-// 8 thrusters on RMT ch 0..7. DShot150 chosen for signal integrity over long
-// tether-side wiring; bump to 300/600 later if latency demands it.
+// The RMT fallback backend only (THRUSTER_BACKEND 0): 8 thrusters on RMT ch 0..7 at
+// DShot150. The vehicle's outputs come from the Pico at DShot300 (src/pico/main.cpp).
 // Throttle range: 0 = disarmed/idle, 48..2047 = active (per DShot spec).
 // -----------------------------------------------------------------------------
 #define DSHOT_MODE_150          1           // informational; DShotRMT selects DSHOT150

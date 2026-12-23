@@ -1,7 +1,9 @@
 #pragma once
 
 // =============================================================================
-//  drivers/dshot_out — 8-channel DShot150 on the legacy ESP32 RMT peripheral
+//  drivers/dshot_out — 8-channel DShot150 on the legacy ESP32 RMT peripheral.
+//  The fallback backend: the vehicle's thrusters run from the Pico at DShot300.
+//
 //
 //  One RMT channel (0..7) per thruster on THRUSTER_PINS[]. All 8 channels are
 //  consumed here, which is why the WS2812B is bit-banged elsewhere.
