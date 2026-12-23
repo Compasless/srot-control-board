@@ -63,10 +63,10 @@ bool posHoldEnter();
 // `fwd`/`lat` go in as the pilot's demand and come back as the demand to fly.
 void posHoldStep(float stick_fwd, float stick_lat, float stick_yaw, float dt,
                  float& fwd, float& lat);
-// Which point is held, while a flow hold runs (POS_HOLD, or the HOLD move on flow):
+// Which point is held, while a flow hold runs (POS_HOLD, or a HOLD, TURN or DIVE move on flow):
 // false otherwise. The control task's own snapshot of its last hold step
 // (hold_record.h), so a reader never mixes two steps. `kind` 1 POS_HOLD, 2 HOLD
-// move; `state` pos_hold::State; `loss` fused_distance::Leg::Loss of the last
+// move, 3 a TURN or DIVE (MOVE_HOLD_XY); `state` pos_hold::State; `loss` fused_distance::Leg::Loss of the last
 // leg that ended.
 bool holdSnapshot(hold_record::Snapshot& out);
 #endif

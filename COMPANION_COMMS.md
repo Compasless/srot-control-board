@@ -1001,6 +1001,7 @@ off by default for that reason.
 | `MOVE_BRAKE_K`   | 0.60      | brake duration = `K · cruise_speed` (s)            |
 | `MOVE_DEPTH_RATE`| 0.10 m/s  | dive/ascend target speed (no splash)                |
 | `MOVE_DEPTH_ACC` | 0.10 m/s^2 | the target brakes into its goal at this rate (0 = stops dead) |
+| `MOVE_HOLD_XY`   | 1         | on fresh camera flow a move that asks for no travel stays over its point: 1 = dives, 2 = dives and turns (only once the companion removes the camera's offset: an unremoved one moves the hull 1.65 times itself), 0 = neither. Without fresh flow the move runs as before |
 | `TURN_HOLD_I`    | 1         | a board turn holds the yaw rate integrator until near its heading (0 = integrate through the turn) |
 | `DEPTH_VEL_MAX`  | 0.10 m/s  | depth cascade on: the fastest vertical speed depth error may ask. 0 = the single loop on `DEPTH_P/I/D` |
 | `DEPTH_POS_P`    | 1.0 /s    | cascade: desired vertical speed per metre of depth error |

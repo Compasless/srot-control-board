@@ -113,6 +113,83 @@ static void checkTurn(float degrees, bool absolute, float initial_degrees, float
     assert(halfway && movement::outcome() == MoveOutcome::REACHED);
     assert(fabsf(travelled - expected_degrees * radians) < 0.031f);
 }
+#ifdef SROT_FUSED_DISTANCE
+// MOVE_HOLD_XY on a hull in a current: how far the hull is from where a turn or a dive
+// began, at its worst and at its end. The body is test_pos_hold.cpp's: linear drag, full
+// demand 1 m/s^2, the camera 25 Hz and 60 ms late. `arm` is a camera offset nobody
+// removed, metres ahead of the point the hull turns about.
+struct Stay { float worst, end, seconds; };
+static Stay stay(movement::Type type, float primary, float current, bool camera, float arm) {
+    static uint32_t sample = 0;
+    float n = 0, e = 0, vn = 0, ve = current, yaw = 0, rate = 0, depth = .4f;
+    struct { uint32_t t; float vx, vy; } late[4]{};
+    auto& flow = g_state.control.companion_velocity;
+    Stay out{0, 0, 0};
+    ++pose_generation;
+    movement::enter(depth);
+    const auto step = [&](bool move) {
+        const float c = cosf(yaw), s_ = sinf(yaw);
+        ++sample;
+        late[sample % 4] = {host_millis, c*vn + s_*ve, -s_*vn + c*ve + rate*arm};
+        const auto& seen = late[(sample + 1) % 4];           // three ticks, 60 ms ago
+        if (camera && seen.t && sample % 2 == 0) {
+            const uint64_t now = esp_timer_get_time();
+            flow.observe(true, now, uint64_t(seen.t)*1000, seen.vx, seen.vy, 4e-4f, 4e-4f);
+        }
+        const auto d = tick(depth, true, yaw, rate);
+        if (!move) return;
+        const float want = isfinite(d.yaw_rate_rad_s) ? d.yaw_rate_rad_s : 0;
+        rate += (want - rate) * .2f;
+        yaw = atan2f(sinf(yaw + rate*.02f), cosf(yaw + rate*.02f));
+        depth = d.depth_target;
+        // The current is water moving at `current` east: drag pulls the hull to its speed.
+        vn += (c*d.fwd - s_*d.lat - .5f*vn) * .02f;
+        ve += (s_*d.fwd + c*d.lat - .5f*(ve - current)) * .02f;
+        n += vn*.02f; e += ve*.02f;
+        out.seconds += .02f;
+        out.end = hypotf(n, e);
+        out.worst = fmaxf(out.worst, out.end);
+    };
+    for (int i = 0; i < 20; ++i) step(false);                // poses and samples to start from
+    movement::start(type, primary, 0, 0, 0, 20, 0, .4f);
+    for (int i = 0; i < 1000 && movement::outcome() == MoveOutcome::NONE; ++i) step(true);
+    assert(movement::outcome() == MoveOutcome::REACHED);
+    return out;
+}
+static void checkMovesHoldTheirPoint() {
+    using movement::Type;
+    const float rate = g_params.move_depth_rate, yaw_rate = g_params.move_yaw_rate;
+    g_params.move_depth_rate = .1f; g_params.move_yaw_rate = 45;
+    // Bars, set before the first run: a 90 degree turn and a 0.4 m dive in a 5 cm/s
+    // current end within 5 cm of where they began and under half of what the current
+    // takes; still water costs under 1 cm; no longer to finish; without flow, or with
+    // the switch off, exactly the old move. A 5 cm camera offset nobody removed was to
+    // cost a turn under its own chord, 7.1 cm, and cost 8.7: so 1 holds dives alone, and
+    // the bar here is that it stays bounded, under twice the offset.
+    for (const auto& [type, primary] : {std::pair<Type, float>{Type::TURN, 90}, {Type::DIVE, .8f}}) {
+        const char* name = type == Type::TURN ? "turn" : "dive";
+        g_params.move_hold_xy = 0;
+        const Stay off = stay(type, primary, .05f, true, 0);
+        g_params.move_hold_xy = type == Type::TURN ? 2 : 1;
+        const Stay on = stay(type, primary, .05f, true, 0);
+        const Stay blind = stay(type, primary, .05f, false, 0);
+        const Stay still = stay(type, primary, 0, true, 0);
+        const Stay arm = stay(type, primary, 0, true, .05f);
+        printf("%s in 5 cm/s: free %.3f m, held %.3f (worst %.3f), no flow %.3f; still %.3f, 5 cm arm %.3f; %.1f s against %.1f s\n",
+               name, off.end, on.end, on.worst, blind.end, still.worst, arm.worst, on.seconds, off.seconds);
+        assert(on.worst < .05f && on.end < .5f * off.end);
+        assert(fabsf(blind.end - off.end) < 1e-4f);
+        assert(still.worst < .01f);
+        assert(arm.worst < .1f);
+        assert(fabsf(on.seconds - off.seconds) < .1f);
+        hold_record::Snapshot snap;
+        assert(movement::holdSnapshot(snap) && snap.kind == 3 && snap.holding);
+    }
+    g_params.move_hold_xy = DEF_MOVE_HOLD_XY;                // a turn as shipped: the old move
+    assert(stay(Type::TURN, 90, .05f, true, 0).end > .1f);
+    g_params.move_hold_xy = 0; g_params.move_depth_rate = rate; g_params.move_yaw_rate = yaw_rate;
+}
+#endif
 int main() {
     g_state.initMutexes(); host_millis=100;
     g_state.control.armed = true;
@@ -423,5 +500,8 @@ int main() {
     sent.clear();
     updateMove(s, 10501);
     assert(ack().result == MAV_RESULT_FAILED && ack().result_param2 == SROT_MOVE_DETAIL_NOT_STARTED);
+#ifdef SROT_FUSED_DISTANCE
+    checkMovesHoldTheirPoint();
+#endif
     puts("movement: command bounds, heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries, signed ARC and full relative turns");
 }
