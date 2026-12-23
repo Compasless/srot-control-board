@@ -706,12 +706,38 @@ whenever the yaw demand is centred**. Concretely:
 `MANUAL` (mode 19) is raw passthrough with **no stabilization at all** — no heading hold, no
 attitude hold. It is the escape hatch, not a driving mode. Fly `STABILIZE`.
 
+### Named values, packed
+
+A `NAMED_VALUE_FLOAT` is 30 bytes for a 4-byte number. In the pool logs of 2026-12-18 they took
+about 43 % of the 115200 link. A listener that can read the packed form asks for it with
+`SET_MESSAGE_INTERVAL` on message 385 (`TUNNEL`), any interval above zero. Zero or less turns it
+off. `GET_MESSAGE_INTERVAL` tells which form is running. A firmware without it answers `DENIED`
+and keeps sending plain values, and so does this one until it is asked.
+
+| `payload_type` | Payload, little-endian |
+|---|---|
+| `0xA702` names | epoch `u16`, first number `u8`, then names, each ended by a zero byte |
+| `0xA701` values | epoch `u16`, board time in ms `u32`, then number `u8` and value `f32` for each |
+
+- The board tells the names; no table is shared between the repositories. The epoch is random
+  at each boot. When it changes, forget every name.
+- A value goes plain until the frame with its name has been sent, so read both forms.
+- The names repeat, one frame a second. A listener that meets a number it cannot name asks
+  again with the same command and gets them all.
+- Every listener on the link gets the packed form once one of them has asked. It ends 5 s after
+  the last request if there is no companion heartbeat, or when that heartbeat is lost.
+- The LoRa radio still gets plain values.
+
+The host's reader is `arati_control/fc/packed_names.py`; its test compiles
+`src/comms/packed_names.h` and reads what it makes.
+
 ### `NAMED_VALUE_FLOAT` names
 
 | name       | Meaning                                                             |
 |------------|---------------------------------------------------------------------|
 | `MV_STATE` | movement phase: 0 idle · 1 cruise · 2 brake · 3 turn · 4 dive · 5 style · **6 hold** · **7 done** |
 | `MV_PROG`  | move progress 0..1                                                   |
+| `NV_DROP`  | named values dropped since boot because the link had no room for them within 400 ms. Vehicle image only |
 | `MOVE_CAP` | once a second, bit flags for what `SROT_MOVE` does here. Bit 0 (`1`): request tokens. Also relayed over LoRa |
 | `MV_TYPE`  | active `movement::Type` (1 fwd … 10 arc; 0 = idle)                  |
 | `LEAK`     | leak detected (1/0)                                                  |

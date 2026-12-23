@@ -24,6 +24,8 @@ namespace mav {
 // (never blocks the caller). Telemetry ignores the result and re-sends next
 // interval; the param stream must NOT advance its index on a false return.
 bool tx(const mavlink_message_t& msg);
+// Offer a message to the LoRa link only: one the USB link carries in another form.
+void tapOnly(const mavlink_message_t& msg);
 
 // Reliable send for messages QGC must not lose (COMMAND_ACK, PARAM_VALUE,
 // STATUSTEXT): waits (yielding, feeding the watchdog) up to `timeout_ms` for TX

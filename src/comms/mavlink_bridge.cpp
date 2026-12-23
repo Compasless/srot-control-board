@@ -158,6 +158,12 @@ uint16_t loraTapPop(uint8_t* buf, uint16_t cap) {
     return len;
 }
 
+void tapOnly(const mavlink_message_t& msg) {
+    if (!s_lora_tap) return;
+    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+    tapMaybe(msg, buf, mavlink_msg_to_send_buffer(buf, &msg));
+}
+
 bool tx(const mavlink_message_t& msg) {
     uint8_t buf[MAVLINK_MAX_PACKET_LEN];
     uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
