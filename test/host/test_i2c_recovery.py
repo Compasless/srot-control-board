@@ -1,11 +1,11 @@
-"""Run the completion handler from the actual pinned IDF build against fake bus events."""
+"""Run the completion handler of our I2C driver against fake bus events."""
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 
-source = Path(sys.argv[1]).read_text(encoding="utf8")
+source = (Path(__file__).resolve().parents[2]/"vendor/idf-i2c/i2c.c").read_text(encoding="utf8")
 start = source.index("if (evt.type == I2C_CMD_EVT_DONE)", source.index("static esp_err_t srot_master_run("))
 end = source.index("if (evt.type == I2C_CMD_EVT_ALIVE)", start)
 limit = re.search(r"^#define I2C_ACKERR_CNT_MAX\s+\((\d+)\)", source, re.M)
