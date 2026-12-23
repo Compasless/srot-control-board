@@ -45,6 +45,7 @@ void previewVertical(const float out[NUM_THRUSTERS], VerticalPreview& result);
 // and must not be able to move what the controllers are told.
 struct Authority {
     float roll = 1.0f, pitch = 1.0f, yaw = 1.0f, heave = 1.0f;
+    float level = 1.0f;     // surge and sway, which are always cut together
 };
 void mix(float roll, float pitch, float yaw,
          float throttle, float forward, float lateral,
