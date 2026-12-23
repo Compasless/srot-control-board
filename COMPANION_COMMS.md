@@ -199,6 +199,18 @@ horizontal demand and retains the existing mode-safety precedence. The terminal
 failure detail is 3 for velocity unavailable or stale. The path keeps the
 existing sequence-bound completion and cancellation rules.
 
+**A curve (rev 26, fused builds).** On a surge leg, p7 is the number of degrees the hull turns
+through along the way, clockwise positive, and p2 is then the length along the arc (negative runs it
+astern). The board moves its reference point along the arc and holds the hull on it with the camera,
+so a current does not bend it. The leg ends REACHED at the arc's end and heading, or
+fails as a straight leg does. DENIED: a turn on a sway leg, more than 360 degrees, or more than
+45 deg/s at the asked speed (`|p7| * p3 / |p2|`). Before rev 26 the board ignored p7 and flew
+straight, so do not send one to an older board.
+
+**Timed legs in a current (rev 26, fused builds).** FWD, BACK, LEFT, RIGHT and ARC add the effort a
+hold or a measured leg learnt against the current in the last 60 s, while the camera's velocity is fresh. They are
+still timed: nothing closes them on a distance.
+
 The velocity-only controller is a candidate for the rig. The historic #23
 controller also used BNO acceleration, which still has a four-pose axis check
 pending in the Arati evidence. This candidate needs measured stopping and

@@ -96,6 +96,7 @@
 #define SROT_DIST_MAX_M                20.0f
 #define SROT_DIST_MAX_SPEED_MPS        0.5f
 #define SROT_DIST_MAX_TIMEOUT_S        300.0f
+#define SROT_DIST_MAX_CURVE_DPS        45.0f   // turn * speed / metres: MOVE_YAW_RATE as shipped
 #endif
 
 // -----------------------------------------------------------------------------
@@ -1039,7 +1040,11 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // added to gravity was already turned, so motion reached the host on the wrong axes. The
 // magnetic yaw reference is taken in the body frame too: before, it was right only at the
 // heading where it was taken.
-#define SROT_FW_BEHAVIOUR_REV   25
+// Revision 26 flies DIST with a turn in p7 as a curve, closed on the camera all the way,
+// and a timed leg (FWD, BACK, LEFT, RIGHT, ARC) keeps the effort a hold or a measured leg
+// learnt against the current. Before it p7 was ignored: a curve was flown straight, so the
+// companion must not send one to an older board.
+#define SROT_FW_BEHAVIOUR_REV   26
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

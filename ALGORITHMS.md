@@ -803,7 +803,9 @@ Both modes command the yaw-rate controller with angle error times `ATC_ANG_YAW_P
 clamped to the requested rate. Near the destination, heading hold takes over.
 Completion requires 300 ms within 0.03 rad and 5 deg/s. The command deadline
 continues through settlement. `ARC` combines forward translation with a signed
-yaw-rate target.
+yaw-rate target, on a clock. `DIST` with a turn is the measured one: a point runs along the arc from
+rest to rest (0.10 m/s²), the position loop holds the hull on the point, and the yaw rate is the
+arc's own plus 1 rad/s for each radian off its heading (`fused_distance.h`, `runCurve`).
 
 ### 11.5 Style, preemption, safety, feedback
 `STYLE` delegates to the spin controller (§ stunt: N×360° roll) then re-levels.

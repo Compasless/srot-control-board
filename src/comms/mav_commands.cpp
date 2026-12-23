@@ -596,6 +596,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
         case MAV_CMD_SROT_MOVE: {
             // High-level Jetson move. p1=type(0..9) p2=primary p3=speed|yawrate
             //   p4=turn submode | arc yawrate  p5=timeout_s  p6=request token (0 = none).
+            //   p7=DIST on surge: degrees the leg turns through (0 = straight).
             //   Auto-enters AUTO; preempts.
             //   Braking is on-board. See COMPANION_COMMS.md.  (wire type + 1 = movement::Type)
             constexpr int last_wire_type =
@@ -655,6 +656,16 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                              p[4] <= 0 || p[4] > SROT_DIST_MAX_TIMEOUT_S)) {
                 return MAV_RESULT_DENIED;
             }
+#ifdef SROT_FUSED_DISTANCE
+            // p7: the turn over a surge leg, degrees. No tighter than a hull can follow.
+            if (measured && p[6] != 0 &&
+                (p[3] != 0 || fabsf(p[6]) > SROT_MOVE_MAX_TURN_DEG ||
+                 fabsf(p[6]) * p[2] > SROT_DIST_MAX_CURVE_DPS * fabsf(p[1]))) {
+                return MAV_RESULT_DENIED;
+            }
+#else
+            if (measured && p[6] != 0) return MAV_RESULT_DENIED;
+#endif
             bool waiting_for_distance = false;
             const uint64_t now_us = esp_timer_get_time();
 #endif
@@ -701,7 +712,11 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #else
                         c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
 #endif
+#ifdef SROT_DISTANCE_CONTROL
+                        c.mv_aux      = measured ? p[6] : p[3];
+#else
                         c.mv_aux      = p[3];
+#endif
                         c.mv_timeout  = p[4];
                         c.mv_src_sys  = s_cmd_src_sys;
                         c.mv_src_comp = s_cmd_src_comp;
