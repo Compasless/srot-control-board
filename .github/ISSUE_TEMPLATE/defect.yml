@@ -1,0 +1,35 @@
+name: Defect
+description: Something the firmware does that it should not, with the value that shows it.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: The value you saw, where, and what it should have been.
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: A host test, a log, bench steps, or the code path with file:line at a commit.
+    validations: {required: true}
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: The environment, commit and behaviour revision the board reports at boot.
+      placeholder: esp32-icm-arati, 21b6257, rev 23
+    validations: {required: true}
+  - type: dropdown
+    id: seen
+    attributes:
+      label: Where it was seen
+      options: [code reading, host test, bench without propellers, water]
+    validations: {required: true}
+  - type: dropdown
+    id: safety
+    attributes:
+      label: Can it arm, move, or keep the vehicle armed?
+      options: ['No', 'Yes', 'Not sure']
+    validations: {required: true}

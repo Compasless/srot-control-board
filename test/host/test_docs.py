@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-AT_ROOT = {'README.md', 'AGENTS.md', 'ARCHITECTURE.md', 'ALGORITHMS.md', 'COMPANION_COMMS.md',
+AT_ROOT = {'README.md', 'AGENTS.md', 'SECURITY.md', 'ARCHITECTURE.md', 'ALGORITHMS.md', 'COMPANION_COMMS.md',
            'JETSON_COMMS.md', 'HARDWARE.md', 'PARAMETERS.md'}
 
 

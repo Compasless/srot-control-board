@@ -4,7 +4,8 @@
 #   ./hengla check            every host test CI runs, no board and no toolchain download
 #   ./hengla build [ENV...]   the vehicle image and the Pico; or the environments named
 #   ./hengla same [REF]       prove a refactor: build REF (origin/main) and this tree, compare bytes
-#   ./hengla arati [DIR]      arati_ws's own checks of the shared wire, run against this tree
+#   ./hengla arati [DIR]      arati_ws's checks of the shared wire, run against this tree;
+#                             with --bench, also fly its bench on these controllers (4 min)
 set -euo pipefail
 cd "$(dirname "$0")"
 VEHICLE=(esp32-icm-arati pico)
@@ -44,15 +45,21 @@ same() {
     return $rc
 }
 
+# arati_ws finds this tree by these two names; every test that reads one of them is a check of
+# the seam between the two repositories.
 arati() {
-    local ws=${1:-${ARATI_WS:-../../Ros_workspaces/arati_ws}}
+    local ws=../../Ros_workspaces/arati_ws bench=0 a here tests; here=$(pwd); ws=${ARATI_WS:-$ws}
+    for a in "$@"; do if [ "$a" = --bench ]; then bench=1; else ws=$a; fi; done
     [ -d "$ws/src/arati_control" ] || { echo "arati_ws not found at $ws: pass its path, or set ARATI_WS"; return 1; }
-    local here; here=$(pwd)
-    (cd "$ws" && SROT_FIRMWARE="$here" SROT_FW_DIR="$here" python3 -m pytest -q \
-        src/arati_control/test/test_srot_protocol_drift.py src/arati_control/test/test_srot_protocol.py)
+    cd "$ws"; export SROT_FIRMWARE="$here" SROT_FW_DIR="$here" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+    bash tools/bench/control_bench/build.sh > /dev/null 2>&1 || { echo "Arati's bench does not compile this firmware"; bash tools/bench/control_bench/build.sh 2>&1 | tail -25; return 1; }
+    mapfile -t tests < <(grep -lE 'SROT_FW_DIR|SROT_FIRMWARE' -r src/*/test --include='*.py')
+    [ "${#tests[@]}" -ge 3 ] || { echo "found only ${#tests[@]} files that read the firmware: did Arati rename its variables?"; return 1; }
+    [ "$bench" = 1 ] && tests+=(tools/bench/control_bench)
+    python3 -m pytest -q -p no:cacheprovider "${tests[@]}"
 }
 
 case ${1:-} in
     check|build|same|arati) cmd=$1; shift; "$cmd" "$@" ;;
-    *) sed -n '2,8p' "$0" | cut -c3-; exit 2 ;;
+    *) sed -n '2,9p' "$0" | cut -c3-; exit 2 ;;
 esac
