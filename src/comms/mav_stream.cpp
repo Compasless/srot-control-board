@@ -3,11 +3,11 @@
 // =============================================================================
 
 #ifdef SROT_FUSED_DISTANCE
-#include "control/body_frame.h"
 #include "control/dead_reckoning.h"
 #include "control/movement.h"
 #endif
 #include "comms/mav_stream.h"
+#include "control/body_frame.h"
 #include "comms/manual_axes.h"
 #include "tasks/tasks.h"
 #include "comms/mavlink_bridge.h"
