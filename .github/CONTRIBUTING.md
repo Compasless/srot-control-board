@@ -27,8 +27,16 @@ None of these opens a port or flashes a board.
    the hull and build it was measured on.
 4. **The documents change in the same commit** as the behaviour they describe. A dated record goes in
    `docs/history/`.
-5. **If the wire changes, both sides change together.** Open the matching pull request in `arati_ws`
-   (or Bondor) and link the two. Say what a side that has not been updated will see.
+5. **If the wire changes, both sides change together.** Hengla and Arati are one vehicle in two
+   repositories:
+   1. Open the matching pull request in `arati_ws`, and name it here on a line of its own:
+      `Arati: Compasless/arati_ws#123`. The check **Arati on this firmware** then flies the two
+      branches together.
+   2. Merge this side first. Until the other is merged, every pull request here is tested against it.
+   3. In the Arati pull request run `python3 tools/ci/firmware_pin.py --update`, which moves its
+      firmware to the commit you merged, and merge it.
+
+   Say what a side that has not been updated will see: a board in a hull may be older than both.
 
 ## What has to pass
 

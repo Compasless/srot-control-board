@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   host:
@@ -44,10 +45,18 @@ jobs:
         with:
           persist-credentials: false
           path: hengla
-      - name: Check out Arati's main
+      # A change to what the two share is two pull requests. This finds the other one.
+      - name: Which Arati it flies with
+        id: twin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: echo "ref=$(python3 hengla/tools/arati_twin.py)" >> "$GITHUB_OUTPUT"
+      - name: Check out Arati
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           repository: Compasless/arati_ws
+          ref: ${{ steps.twin.outputs.ref }}
           persist-credentials: false
           path: arati_ws
       - name: Install what the tests import
