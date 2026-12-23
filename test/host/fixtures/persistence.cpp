@@ -75,6 +75,20 @@ int main() {
     assert(params::paramValueValid(hull_reference, 101.02f));
     assert(!params::paramValueValid(hull_reference, -1.0f));
     assert(!params::paramValueValid(hull_reference, 110.1f));
+    {   // First column flew (read from the 2026-12-14 and 15 pool logs); the second cannot.
+        const struct { const char* name; float flew; float bad[3]; } rows[] = {
+            {"FRAME_REVERSE", 0, {-1, .5f, 2}},        {"MOT_1_DIRECTION", -1, {0, .5f, -2}},
+            {"MOT_8_DIRECTION", 1, {0, 2, NAN}},       {"MOVE_BRAKE_GAIN", .55f, {-.1f, 1.1f, NAN}},
+            {"DEPTH_P", 1.2f, {-1.2f, NAN, INFINITY}}, {"ATC_RAT_YAW_D", 0, {-.01f, NAN, -INFINITY}},
+            {"SERVO16_TRIM", 1500, {0, 499, 70000}},   {"SERVO1_MIN", 1100, {-1100, 1.1f, NAN}},
+        };
+        for (const auto& row : rows) {
+            assert(params::paramValueValid(row.name, row.flew));
+            for (float bad : row.bad) assert(!params::paramValueValid(row.name, bad));
+        }
+        assert(params::paramValueValid("SERVO1_ROLE", 0) && params::paramValueValid("SERVO1_FUNCTION", 0));
+        assert(params::paramValueValid("CAL_MAG_OZ", -10.75f));   // an offset may be negative
+    }
     Preferences::on_begin = [] {
         assert(!g_state.control.armed);
         assert(!g_state.mtx_control->held && !g_state.mtx_cal->held);
