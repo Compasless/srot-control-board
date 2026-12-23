@@ -21,7 +21,7 @@ static float s_target = 0;
 static float s_target_rate = 0;
 static const float STICK_DEADBAND = 0.05f;
 static constexpr float MAX_INTEGRATED_DEPTH_ERROR = 1.0f; // metre-seconds
-static constexpr uint32_t PRESSURE_RATE_MAX_GAP_MS = 150; // three nominal Bar30 periods
+static constexpr uint32_t PRESSURE_RATE_MAX_GAP_MS = 150; // three periods of the slower, 20 Hz profile
 static constexpr float PRESSURE_RATE_RC = .12f;          // seconds
 static bool s_pressure_timing = false;
 static uint32_t s_pressure_stamp_ms = 0, s_rate_stamp_ms = 0;

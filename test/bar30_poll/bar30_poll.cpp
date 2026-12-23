@@ -259,7 +259,8 @@ int main(int argc, char** argv) {
         const Run bad = tick(5600);
         // The 1.5 s freshness deadline now preempts ten half-second
         // conversion retries. Require the PROM reloads themselves instead.
-        assert(bad.failed >= 4 && bad.samples == 0 && !bar30::healthy());
+        // The pressure conversion already running when the fault began may still arrive.
+        assert(bad.failed >= 4 && bad.samples <= 1 && !bar30::healthy());
         assert(idle >= 2 && stops == 0 && takeovers == 0 && g_fake.reset_commands >= 3 && bar30::initStatus()==InitStatus::PROM_INVALID);
         assert(bad.delays == 0 && bad.max_tx <= 3);
 
@@ -277,7 +278,23 @@ int main(int argc, char** argv) {
                recovered.samples);
     } else if (scenario == "deferred") {
         tick(200);
-        for (unsigned stage = 0; stage < 3; ++stage) {
+        // Refuse one transfer at every phase of the cycle: conversions run back to back at
+        // OSR 8192, so this meets the D1 start, both fetches and the D2 start.
+        for (unsigned phase = 0; phase < 300; phase += 2) {
+            tick(200 + phase);
+            g_fake.defer_next = 1;
+            unsigned waited = 0;
+            while (g_fake.defer_next) { assert(!tick(2).failed); assert((waited += 2) <= 60); }
+            const auto refused = host_millis;
+            bar30::Sample next;
+            while (bar30::poll(next, 1013.25f) != bar30::Poll::SAMPLE || int32_t(next.stamp_ms-refused) < 0) {
+                assert(host_millis - refused < 120);
+                host_millis += 2;
+            }
+            assert(bar30::healthy() && !g_fake.early_adc_reads);
+        }
+        // With a period between samples each stage can be met by name.
+        if (OSR_BITS == 8) for (unsigned stage = 0; stage < 3; ++stage) {
             // Synchronize just after a sample, then defer D1, the D1
             // fetch or the D2 fetch. No partial pair may be published.
             bar30::Sample out;
@@ -329,15 +346,17 @@ int main(int argc, char** argv) {
         unsigned samples = 0;
         float depth = 0, maxAcquisitionError = 0, maxPublicationError = 0;
         for (unsigned elapsed = 0; elapsed < 2000; elapsed += 2, host_millis += 2) {
-            g_fake.d1 = initialD1 + uint32_t(speed * elapsed * .001f * MBAR_PER_METRE * D1_COUNTS_PER_MBAR);
-            // Alternate an extra 20 ms wait after D2. Pressure D1 has
-            // already been read and no other sensor task has to wait.
-            if ((samples % 2) && g_fake.convert_kind == 1 &&
+            // The converter holds the pressure of its own conversion, however late it is read.
+            if (g_fake.convert_kind != 0 || millis() - g_fake.convert_ms < wait)
+                g_fake.d1 = initialD1 + uint32_t(speed * elapsed * .001f * MBAR_PER_METRE * D1_COUNTS_PER_MBAR);
+            // Every other sample is collected 20 ms late, as a busy bus would.
+            if ((samples % 2) && g_fake.convert_kind == 0 &&
                 millis() - g_fake.convert_ms < wait + 20) continue;
             bar30::Sample current;
             if (bar30::poll(current, 1013.25f) != bar30::Poll::SAMPLE) continue;
-            assert(current.stamp_ms == g_fake.pressure_ms + wait/2);
-            assert(millis() - current.stamp_ms >= wait);
+            // At OSR 8192 the next conversion already runs, so the stamp is checked by the rate.
+            if (OSR_BITS == 8) assert(current.stamp_ms == g_fake.pressure_ms + wait/2);
+            assert(millis() - current.stamp_ms >= wait/2);
             if (samples > 1) {
                 const float change = current.depth_m - depth;
                 const float onAcquisition = change * 1000 / (current.stamp_ms - stamp);
@@ -354,6 +373,47 @@ int main(int argc, char** argv) {
         assert(maxAcquisitionError < .004f && maxPublicationError > .04f);
         printf("pressure_time: peak rate error %.4f at fetch and %.4f at acquisition PASS\n",
                maxPublicationError, maxAcquisitionError);
+    } else if (scenario == "temperature_reuse") {
+        // The hull goes from air into water: 0.23 C/s, the fastest seen on the vehicle, at
+        // one true pressure. The raw D1 moves with the temperature, as the part's does.
+        MS5837 part(&Wire); assert(part.begin(MS5837_TYPE_30));
+        const auto pressureOf = [&](uint32_t d1, uint32_t d2) { part.compute(d1, d2); return part.getPressure(); };
+        constexpr float countsPerDegree = 32084, truth = 1013;
+        const uint32_t warm = g_fake.d2 + uint32_t(10 * countsPerDegree);     // about 30 C
+        const auto climate = [&](float seconds) {
+            g_fake.d2 = warm - uint32_t(.23f * seconds * countsPerDegree);
+            const float low = pressureOf(1000000, g_fake.d2), high = pressureOf(5000000, g_fake.d2);
+            g_fake.d1 = 1000000 + uint32_t((truth - low) / (high - low) * 4000000);
+        };
+        climate(0);
+        bar30::requestRecovery();
+        tick(400);
+        g_fake.osr_seen.clear();
+        unsigned samples = 0, temperatures = 0;
+        int last = -1;
+        float worst = 0;
+        for (unsigned elapsed = 0; elapsed < 10000; elapsed += 2, host_millis += 2) {
+            climate(elapsed * .001f);
+            bar30::Sample now;
+            const auto result = bar30::poll(now, 1013.25f);
+            assert(result != bar30::Poll::FAILED);
+            if (g_fake.convert_kind == 1 && last != 1) ++temperatures;
+            last = g_fake.convert_kind;
+            if (result != bar30::Poll::SAMPLE) continue;
+            ++samples;
+            worst = fmaxf(worst, fabsf(now.pressure_mbar - truth));
+        }
+        assert(temperatures >= 40 && temperatures <= 51);      // about five a second
+        if (OSR_BITS == 13) assert(samples >= 440);            // it was 263 with D2 every time
+        assert(worst < .2f);
+        // A failed read discards the temperature too: the next sample converts both.
+        g_fake.fail_next = 1;
+        assert(tick(100).failed == 1);
+        while (g_fake.convert_kind != 0) tick(2);
+        while (g_fake.convert_kind == 0) tick(2);
+        assert(g_fake.convert_kind == 1);
+        printf("temperature_reuse: %.1f samples/s, %u temperatures in 10 s, worst error %.2f mbar PASS\n",
+               samples / 10., temperatures, worst);
     } else if (scenario == "smooth_motion") {
         // Bring the pressure schedule forward in steps below half the clock
         // range, then put the simulated dive across the wrap.

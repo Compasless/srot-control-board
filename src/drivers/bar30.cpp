@@ -79,7 +79,12 @@ static const float PRESS_MAX_MB = 40000.0f;    // ~300 m depth, past the Bar30's
 //
 // The board is the right place for this even though the ROS workspace added a host-side check too:
 // they can only refuse to ARM, the board can refuse AUTO.
-static const uint8_t JITTER_N          = 8;      // samples in the window (~0.4 s at 20 Hz)
+// 0.3 to 0.4 s of samples in either profile (about 50 Hz at OSR 8192, 20 Hz at OSR 256).
+#ifdef SROT_BAR30_OSR8192
+static const uint8_t JITTER_N          = 16;
+#else
+static const uint8_t JITTER_N          = 8;
+#endif
 // DEFAULT only -- the live limit is the BARO_JIT_MAX parameter. It was compile-time, which
 // meant the one knob most likely to need adjusting could not be touched without a USB flash,
 // and this gate trips MID-RUN at the water where no flash is possible. The gate stays (a
@@ -185,7 +190,13 @@ static bool publishSample(Sample& out, float surface_mbar, bool& implausible, ui
 // two per sample, and the old blocking read() spent all of it inside the sensor task,
 // which polls the IMU every 2 ms. A higher OSR "made the read fail outright" for that
 // reason. Here the task starts a conversion, keeps polling the IMU, and collects the
-// result on a later tick. A poll fetches one ADC value and may start D2.
+// result on a later tick. A poll fetches one ADC value and may start the next conversion.
+//
+// D2 is the temperature, and only compensates D1. Converting it for every sample halved the
+// depth rate for a value that changes over seconds. It is renewed when it is older than
+// TEMP_REUSE_MS. An old temperature costs at most 1.7 mbar per degree (the datasheet's
+// coefficients, 15 to 32 C), and the fastest change on the vehicle was 0.23 C/s, air to
+// water (2026-12-18): 0.1 mbar, 1 mm of depth.
 #ifdef SROT_BAR30_OSR8192
 static const uint8_t  OSR_BITS = 13;
 static const uint32_t SAMPLE_PERIOD_MS = 0;  // continuous high-resolution conversions
@@ -193,6 +204,7 @@ static const uint32_t SAMPLE_PERIOD_MS = 0;  // continuous high-resolution conve
 static const uint8_t  OSR_BITS = 8;
 static const uint32_t SAMPLE_PERIOD_MS = 50; // retain standard OSR 256 at 20 Hz
 #endif
+static const uint32_t TEMP_REUSE_MS = 200;
 static const uint32_t FAIL_BACKOFF_MS = 500;  // after a failed step, before the next start
 
 enum class Step : uint8_t { IDLE, PRESSURE, TEMPERATURE };
@@ -200,7 +212,9 @@ static Step     s_step = Step::IDLE;
 static uint32_t s_step_ms = 0;      // when the current conversion was commanded
 static uint32_t s_sample_ms = 0;    // pressure conversion start for wall-clock cadence
 static uint32_t s_next_ms = 0;      // earliest start of the next sample
-static uint32_t s_d1 = 0;
+static uint32_t s_d1 = 0, s_d2 = 0;
+static uint32_t s_d2_ms = 0;        // when s_d2 was fetched
+static bool     s_d2_ready = false; // cleared by every failure: a new pair follows
 // SensorRead is the sole owner of 0x76. Wire collapses admission refusal
 // into a generic error, so keep that one bit across the synchronous call.
 static bool s_deferred = false;
@@ -210,7 +224,7 @@ void noteDeferredTransfer() { s_deferred = true; }
 void begin() {
     s_attempt = 0;
     s_need_clear = s_waiting_sample = false;
-    s_retried = false;
+    s_retried = s_d2_ready = false;
     s_calibrated = false;
     s_has_sample = false;
     s_reset_pending = false;
@@ -226,6 +240,7 @@ void requestRecovery() {
     // SensorRead only. Discard both halves and require a validated PROM
     // plus a new pressure conversion before depth becomes available.
     s_step = Step::IDLE;
+    s_d2_ready = false;
     s_calibrated = s_has_sample = s_retried = s_reset_pending = false;
     s_next_reset_ms = millis();
     s_init_status = InitStatus::PRESSURE_INVALID;
@@ -235,6 +250,7 @@ void requestRecovery() {
 
 static Poll failStep(uint32_t now) {
     s_step = Step::IDLE;
+    s_d2_ready = false;
     // Never re-read a potentially consumed ADC result. Discard the pair
     // and start a fresh D1 on the next poll. Bound retries even when the
     // bus never admits a transfer. Actual wire errors always back off.
@@ -335,25 +351,34 @@ Poll poll(Sample& out, float surface_mbar) {
         if (now - s_step_ms < wait) return Poll::PENDING;
         s_d1 = s_ms.fetchConversion();
         if (s_ms.getLastError() != 0) return failStep(now);
+        if (s_d2_ready && now - s_d2_ms < TEMP_REUSE_MS) break;
         if (s_ms.startConversion(true, OSR_BITS) != 0) return failStep(now);
         s_step = Step::TEMPERATURE; s_step_ms = millis();
         return Poll::PENDING;
     case Step::TEMPERATURE:
         if (now - s_step_ms < wait) return Poll::PENDING;
+        s_d2 = s_ms.fetchConversion();
+        if (s_ms.getLastError() != 0) return failStep(now);
+        s_d2_ms = now;
+        s_d2_ready = true;
         break;
     }
 
-    const uint32_t d2 = s_ms.fetchConversion();
-    if (s_ms.getLastError() != 0) return failStep(now);
     s_step = Step::IDLE;
     s_next_ms = s_sample_ms + SAMPLE_PERIOD_MS;
     s_retried = false;
-    s_ms.compute(s_d1, d2);
+    s_ms.compute(s_d1, s_d2);
+    // The next pressure conversion starts now, not a tick later: it owns the cadence.
+    const uint32_t sampled_ms = s_sample_ms;
+    if (!SAMPLE_PERIOD_MS && s_ms.startConversion(false, OSR_BITS) == 0) {
+        s_step = Step::PRESSURE;
+        s_sample_ms = s_step_ms = millis();
+    }
 
     bool implausible = false;
     // D2 compensates D1 for temperature. Its completion and subsequent task
     // scheduling do not change the time at which pressure was sampled.
-    const uint32_t pressure_ms = s_sample_ms + wait/2;
+    const uint32_t pressure_ms = sampled_ms + wait/2;
     if (publishSample(out, surface_mbar, implausible, pressure_ms)) return Poll::SAMPLE;
     return implausible ? failStep(now) : Poll::FAILED;
 }
