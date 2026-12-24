@@ -271,6 +271,56 @@ static void verifyBiasSeedWithVibration() {
     }
 }
 
+// A hull held in the water never lies still for a second (the pool log of 2026-12-15: 4.6 deg/s
+// rms in roll, 3 in pitch and yaw). A board that loses its attitude there must find it again
+// without being lifted out, and must refuse a gyro that does not agree with the reference.
+static void verifySeedInMovingWater() {
+    const Vector bias{.012f,-.008f,.015f};
+    const Vector down{0,0,1};
+    enum { Water, Still, Armed, Wandering, Violent, Off };
+    for (unsigned variant = Water; variant <= Off; ++variant) {
+        inertial::Attitude f;
+        Quaternion truth = Quaternion::fromEuler(.02f,.09f,1.f), ref = truth;
+        uint32_t t = 400000, refStamp = t, seededAt = 0;
+        unsigned noise = 1;
+        const auto random = [&] { noise = noise*1103515245u+12345u; return ((noise>>16)&0x7fff)/16384.f-1.f; };
+        for (unsigned i = 0; i < 500*12 && !seededAt; ++i, t += 2000) {
+            const float s = i*.002f, k = variant == Still ? 0 : variant == Violent ? 9 : 1;
+            const Vector rate{k*.113f*sinf(4.2f*s), k*.055f*sinf(2.9f*s+1), k*.06f*sinf(1.7f*s+2)};
+            truth = (truth*Quaternion::fromVector(rate*.002f)).normalized();
+            if (i % 5 == 0) {                    // the BNO: 100 Hz, 3 ms old, a tenth of a degree of noise
+                ref = (truth*Quaternion::fromVector(rate*-.003f+
+                       Vector{random(),random(),random()}*.002f)).normalized();
+                refStamp = t;
+            }
+            Vector drift = bias;
+            if (variant == Wandering) drift = drift+Vector{.03f*sinf(1.3f*s),0,0};
+            if (variant == Off) drift = Vector{.09f,0,0};
+            f.advance(t, rate+drift, truth.inverse().rotate(down)*-inertial::Attitude::gravity, refStamp, ref,
+                      variant == Armed ? ArmState::Armed : ArmState::Disarmed, variant != Armed);
+            if (f.fresh(t)) seededAt = i+1;
+        }
+        const bool expected = variant == Water || variant == Still;
+        assert(bool(seededAt) == expected);
+        if (variant == Still) assert(seededAt <= 505);       // the still second is as quick as it was
+        if (variant != Water) continue;
+        assert(seededAt < 500*6 && (f.bias()-bias).norm() < .004f);
+        assert(rotation::tiltError(f.attitude(), truth).norm() < .02f);
+        // The heading reference locks and north moves: the attitude turns with it and is never lost.
+        const uint32_t generation = f.generation();
+        const float before = f.attitude().euler().z;
+        f.turnHeading(-2.5f);
+        const Quaternion north = Quaternion::fromVector({0,0,-2.5f});
+        assert(f.generation() != generation && f.fresh(t));
+        for (unsigned i = 0; i < 1000; ++i, t += 2000) {
+            assert(f.advance(t, bias, truth.inverse().rotate(down)*-inertial::Attitude::gravity, t,
+                             (north*truth).normalized(), ArmState::Disarmed, true));
+        }
+        assert(std::fabs(std::remainder(f.attitude().euler().z-before+2.5f, 2*float(M_PI))) < .02f);
+        assert(rotation::tiltError(f.attitude(), truth).norm() < .02f);
+    }
+}
+
 // Truth test for bias tracking: the reference is the true attitude, the ICM reads the
 // true rate plus its seed bias plus a ramp (a warming hull), five minutes of turns.
 struct TrackResult { float yaw, tilt, biasZ; };
@@ -339,6 +389,7 @@ int main() {
     verifyAngleBraking();
     verifyShapedModelFeedforward();
     verifyBiasSeedWithVibration();
+    verifySeedInMovingWater();
     verifyBiasTracking();
     // Quaternion sign ambiguity and coupled tilt/yaw at a steep pitch.
     const Quaternion attitude = Quaternion::fromEuler(.2f,.9f,3.13f);
