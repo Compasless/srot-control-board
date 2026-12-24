@@ -8,6 +8,9 @@
 #include "comms/params.h"
 #include "comms/mavlink_bridge.h"
 #include "control/movement.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "control/target_leg.h"
+#endif
 #include "control/attitude_control.h"
 #include "move_token.h"
 #include "control/frames.h"
@@ -157,6 +160,46 @@ struct Sea {
         n += vn*.02f; e += ve*.02f;
     }
 };
+// The whole way of a sighting: queue, place, SROT_MOVE type 11, the outcome and its reason. A thing 3 m
+// ahead and 0.8 to the right, seen 12 times a second and 120 ms late, in a current.
+static void checkFlightToASeenThing() {
+    using movement::Type;
+    const auto fly = [](uint8_t axes, int number, bool seen, float& aside, float& left, float& took) {
+        g_state.control.companion_velocity = {};
+        Sea sea(.03f, true, 0);
+        const float tn = 3, te = .8f;
+        struct { uint64_t us = 0; float bearing = 0, range = 0; } late[6];
+        const auto look = [&](int i) {
+            movement::trackTargets(esp_timer_get_time());
+            const auto old = late[i % 6];
+            late[i % 6] = {esp_timer_get_time(), std::remainder(std::atan2(te - sea.e, tn - sea.n) - sea.yaw, 6.2831853f),
+                           std::hypot(te - sea.e, tn - sea.n)};
+            if (!seen || !old.us || i % 4) return;
+            target_track::Sighting s;
+            s.capture_us = old.us; s.bearing = old.bearing; s.range = old.range; s.name = 7;
+            assert(movement::offerSighting(s));
+        };
+        for (int i = 0; i < 100; ++i) { sea.step(false); look(i); }
+        movement::start(Type::TARGET, 1.0f, .3f, axes, float(number), 30, sea.yaw, .4f, sea.yaw);
+        int i = 0;
+        for (; i < 2000 && movement::outcome() == MoveOutcome::NONE; ++i) { sea.step(true); look(i); }
+        aside = std::remainder(std::atan2(te - sea.e, tn - sea.n) - sea.yaw, 6.2831853f) * std::hypot(te - sea.e, tn - sea.n);
+        left = std::hypot(te - sea.e, tn - sea.n);
+        took = i * .02f;
+        return movement::outcome();
+    };
+    float aside, left, took;
+    assert(fly(target_leg::ASIDE | target_leg::AHEAD, 7, true, aside, left, took) == MoveOutcome::REACHED);
+    printf("a seen thing, aside and ahead: %.1f s, %.3f m aside, %.2f m left of 1.00\n", took, aside, left);
+    assert(std::fabs(aside) < .06f && std::fabs(left - 1) < .12f);
+    movement::TargetRecord record;
+    assert(movement::targetRecord(record) && record.data[3] == 7 && record.data[1] > 50 &&
+           std::fabs(record.data[4] - 1) < .15f && std::fabs(record.data[5]) < .1f);
+    assert(fly(target_leg::TURN, 7, true, aside, left, took) == MoveOutcome::REACHED && std::fabs(aside) < .12f);
+    // Another number than what is seen: nothing to fly to, and it says so.
+    assert(fly(target_leg::ASIDE, 8, true, aside, left, took) == MoveOutcome::TARGET_LOST);
+    assert(mav_stream::said == "TARGET lost: not seen" && took > 2.9f && took < 3.3f);
+}
 static Stay stay(movement::Type type, float primary, float current, bool camera, float arm) {
     Sea sea(current, camera, arm);
     Stay out{0, 0, 0};
@@ -538,6 +581,25 @@ int main() {
     g_state.control.mode = FlightMode::DEPTH_HOLD;
     g_state.control.mv_tracked_seq = g_state.control.mv_seq;
 #endif
+#ifdef SROT_FUSED_DISTANCE
+    const float no[][7] = {
+        {SROT_MOVE_TARGET_WIRE, 1, .2f, 3, 5, 0, 7},         // turning and going aside are one or the other
+        {SROT_MOVE_TARGET_WIRE, 1, .2f, 0, 5, 0, 7}, {SROT_MOVE_TARGET_WIRE, 1, .2f, 7, 5, 0, 7},
+        {SROT_MOVE_TARGET_WIRE, -1, .2f, 6, 5, 0, 7}, {SROT_MOVE_TARGET_WIRE, 1, 0, 6, 5, 0, 7},
+        {SROT_MOVE_TARGET_WIRE, 1, .6f, 6, 5, 0, 7}, {SROT_MOVE_TARGET_WIRE, 1, .2f, 6, 0, 0, 7},
+        {SROT_MOVE_TARGET_WIRE, 1, .2f, 6, 5, 0, 256}, {SROT_MOVE_TARGET_WIRE + 1, 1, .2f, 6, 5, 0, 7},
+    };
+    for (const auto& one : no) {
+        float params[7];
+        for (int i=0; i<7; ++i) params[i] = one[i];
+        assert(command(params)==MAV_RESULT_DENIED);
+    }
+    float seen[7] = {SROT_MOVE_TARGET_WIRE, 1, .2f, 6, 5, 0, 7};
+    assert(command(seen)==MAV_RESULT_IN_PROGRESS);
+    assert(g_state.control.mv_type==uint8_t(movement::Type::TARGET) && g_state.control.mv_aux==7 && g_state.control.mv_submode==6);
+    g_state.control.mode = FlightMode::DEPTH_HOLD;
+    g_state.control.mv_tracked_seq = g_state.control.mv_seq;
+#endif
     assert(command(measured)==MAV_RESULT_IN_PROGRESS);
     assert(g_state.control.mv_aux==0 && g_state.control.mv_submode==1);
     assert(g_state.control.mode==FlightMode::AUTO);
@@ -628,6 +690,7 @@ int main() {
     assert(ack().result == MAV_RESULT_FAILED && ack().result_param2 == SROT_MOVE_DETAIL_NOT_STARTED);
 #ifdef SROT_FUSED_DISTANCE
     checkMovesHoldTheirPoint();
+    checkFlightToASeenThing();
     checkLegsInACurrent();
     checkMovesKeepTheHeldHeading();
 #endif

@@ -67,6 +67,20 @@ public:
     }
     bool holding() const { return hold_; }
 
+    // A hold whose point is set from outside, every tick: where a seen thing stands (target_leg.h).
+    // What it stands on is the camera ahead, so the way covered may be as unsure as it likes.
+    bool startAim(float speed, uint64_t now, const vision_speed_bench::Receiver& sample, float heading) {
+        if (!start(0.0f, speed, false, now, sample, heading)) return false;
+        hold_ = aimed_ = true;
+        return true;
+    }
+    // The point, metres ahead of and to the right of the hull on the leg's heading; an axis not
+    // given keeps the point it holds.
+    void aim(bool x, float ahead, bool y, float right) {
+        estimator_.shiftDisplacement(x ? -ahead - estimator_.displacement(false) : 0.0f,
+                                     y ? -right - estimator_.displacement(true) : 0.0f);
+    }
+
     // A curve: `metres` along an arc that turns the hull by `turn` radians on the way.
     // The held point runs along it, from rest to rest, at up to `speed`; the hull is held on
     // the point by the same loop that holds it still, so a current does not bend the curve.
@@ -147,7 +161,7 @@ public:
         if (!controller.start(metres, speed, sway, candidate)) return false;
         estimator_ = candidate;
         controller_ = controller;
-        hold_ = false;
+        hold_ = aimed_ = false;
         curve_m_ = 0;
         loss_ = Loss::NONE;
         reference_yaw_ = reference;
@@ -233,6 +247,7 @@ public:
     // SIGMA_BUDGET_M. A leg's errors add up along it, so one fixed length ended every long leg after
     // about two metres while it was right to a few centimetres. A held point covers no way.
     float sigmaBudget() const {
+        if (aimed_) return 1.0f;
         const float gone = hold_ ? 0.0f : curving() ? curve_gone_ : std::fabs(controller_.travelled());
         return std::fmax(SIGMA_BUDGET_M, SIGMA_SHARE * gone);
     }
@@ -324,7 +339,7 @@ private:
     uint64_t last_heading_us_ = 0, last_capture_us_ = 0, last_predict_us_ = 0;
     uint32_t leg_generation_ = 0;
     float reference_yaw_ = 0;
-    bool hold_ = false;
+    bool hold_ = false, aimed_ = false;
     velocity_estimator::Estimator estimator_;
     estimated_leg::Controller controller_;
 

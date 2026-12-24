@@ -1142,6 +1142,7 @@ static void updateMove(const Snap& s, uint32_t now) {
         if (outcome == MoveOutcome::REACHED) s_detail = SROT_MOVE_DETAIL_REACHED;
 #ifdef SROT_DISTANCE_CONTROL
         if (outcome == MoveOutcome::VELOCITY_LOST) s_detail = SROT_MOVE_DETAIL_VELOCITY_LOST;
+        if (outcome == MoveOutcome::TARGET_LOST) s_detail = SROT_MOVE_DETAIL_TARGET_LOST;
 #endif
     };
 
@@ -1682,6 +1683,18 @@ void update(uint32_t now) {
     // the velocity the companion's filter falls back on in a camera gap.
     static uint32_t t_vm = 0;
     if (now - t_vm >= 100 && sendVelocityModel()) t_vm = now;
+    // Where everything the cameras see stands, five times a second (movement.h, TargetRecord).
+    static uint32_t t_target = 0;
+    movement::TargetRecord targets;
+    if (now - t_target >= 200 && movement::targetRecord(targets)) {
+        t_target = now;
+        float data[58]{};
+        memcpy(data, targets.data, sizeof targets.data);
+        static constexpr char name[10] = "TGT_REC";
+        mavlink_message_t m;
+        mavlink_msg_debug_float_array_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &m, esp_timer_get_time(), name, 1, data);
+        mav::tx(m);
+    }
     // Which point a flow hold is holding, 10 Hz while one runs, as ONE record
     // (hold_record.h: DEBUG_FLOAT_ARRAY PH_REC), and one exit record when it
     // stops. PH_V and PH_STAT stay for older companions: PH_V x the anchor ID,

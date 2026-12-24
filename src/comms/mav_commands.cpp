@@ -14,6 +14,9 @@
 #include "control/arming.h"
 #include "control/calibration.h"
 #include "control/movement.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "control/target_leg.h"
+#endif
 #include "drivers/analog_mon.h"   // voltMultLooksStale() — PM1_VMULT advisory on set
 #include "drivers/espnow_link.h"
 #include "drivers/hull_pressure_gauge.h"
@@ -601,7 +604,11 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             //   Braking is on-board. See COMPANION_COMMS.md.  (wire type + 1 = movement::Type)
             constexpr int last_wire_type =
 #ifdef SROT_DISTANCE_CONTROL
+#ifdef SROT_FUSED_DISTANCE
+                SROT_MOVE_TARGET_WIRE;
+#else
                 SROT_MOVE_DIST_WIRE;
+#endif
 #else
                 SROT_MOVE_MAX_STANDARD_WIRE;
 #endif
@@ -666,6 +673,22 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #else
             if (measured && p[6] != 0) return MAV_RESULT_DENIED;
 #endif
+#ifdef SROT_FUSED_DISTANCE
+            // Fly to a seen thing. Only moving over the floor needs its speed and the frame it is learnt on.
+            const bool target = wire == SROT_MOVE_TARGET_WIRE;
+            if (target && (!integerInRange(p[3], 1, 6) || !target_leg::allowed(int(p[3])) ||
+                           p[1] < 0 || p[1] > SROT_DIST_MAX_M || p[2] <= 0 || p[2] > SROT_DIST_MAX_SPEED_MPS ||
+                           p[4] <= 0 || p[4] > SROT_DIST_MAX_TIMEOUT_S || !integerInRange(p[6], 0, 255)))
+                return MAV_RESULT_DENIED;
+            const bool target_flies = target && int(p[3]) != target_leg::TURN;
+            if (target_flies && mixer::activeFrameClass() != frames::CLASS_ARATI7 &&
+                mixer::activeFrameClass() != frames::CLASS_ARATI) {
+                mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "TARGET needs seven-thruster frame 3 or 4");
+                return MAV_RESULT_DENIED;
+            }
+#else
+            const bool target = false, target_flies = false;
+#endif
             bool waiting_for_distance = false;
             const uint64_t now_us = esp_timer_get_time();
 #endif
@@ -689,7 +712,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                         tracking_busy = true;
                     } else
 #ifdef SROT_DISTANCE_CONTROL
-                    if (measured && ((c.mode != FlightMode::DEPTH_HOLD &&
+                    if ((measured || target_flies) && ((c.mode != FlightMode::DEPTH_HOLD &&
                                       c.mode != FlightMode::POS_HOLD) ||
                                      !c.companion_velocity.fresh(now_us))) {
                         waiting_for_distance = true;
@@ -708,12 +731,12 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                         c.mv_primary  = p[1];
                         c.mv_speed    = p[2];
 #ifdef SROT_DISTANCE_CONTROL
-                        c.mv_submode  = ((wire == 4 || measured) && p[3] == 1.0f) ? 1u : 0u;
+                        c.mv_submode  = target ? uint8_t(p[3]) : ((wire == 4 || measured) && p[3] == 1.0f) ? 1u : 0u;
 #else
                         c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
 #endif
 #ifdef SROT_DISTANCE_CONTROL
-                        c.mv_aux      = measured ? p[6] : p[3];
+                        c.mv_aux      = measured || target ? p[6] : p[3];
 #else
                         c.mv_aux      = p[3];
 #endif
@@ -729,7 +752,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #ifdef SROT_DISTANCE_CONTROL
             if (waiting_for_distance) {
                 mav_stream::sendStatusText(MAV_SEVERITY_WARNING,
-                                           "DIST needs DEPTH_HOLD and fresh velocity");
+                                           target_flies ? "TARGET needs DEPTH_HOLD and fresh velocity"
+                                                        : "DIST needs DEPTH_HOLD and fresh velocity");
                 return MAV_RESULT_DENIED;
             }
 #endif

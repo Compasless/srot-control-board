@@ -705,6 +705,7 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 in.imu_generation
             });
 #endif
+            movement::trackTargets(now_us);
         }
 #endif
         if (s_fs_surface) {
