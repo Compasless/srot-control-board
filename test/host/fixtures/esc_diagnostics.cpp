@@ -40,6 +40,8 @@ static std::vector<mavlink_named_value_float_t> rates;
 #include "comms/packed_names.h"
 using mav_stream::PackedNames;
 namespace mav {
+static int waiting = 0;
+static int pending() { return waiting; }
 static void tapOnly(const mavlink_message_t&) {}
 static bool tx(const mavlink_message_t& m) {
     assert(m.msgid == MAVLINK_MSG_ID_NAMED_VALUE_FLOAT && m.sysid == 1 && m.compid == 1);
@@ -61,10 +63,10 @@ static void checkRates() {
     s.esc_stats.window_ms = 1050;
     for (auto& c : s.esc_stats.counts) c = {1050, 210, 21, 819};
     sendEscReplyRate(s, 0);
-    host_serial_room = 128;
+    mav::waiting = 61;                     // more than 5 ms of wire already taken
     sendEscReplyRate(s, 500);
     assert(rates.empty());
-    host_serial_room = 1024;
+    mav::waiting = 0;
     const char* stems[] = {"ESC_ERPM", "ESC_EDT", "ESC_CRC", "ESC_NONE"};
     const float expected[] = {1000, 200, 20, 780};
     for (int i = 0; i < 32; ++i) {

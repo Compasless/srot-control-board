@@ -24,6 +24,8 @@ namespace mav {
 // (never blocks the caller). Telemetry ignores the result and re-sends next
 // interval; the param stream must NOT advance its index on a false return.
 bool tx(const mavlink_message_t& msg);
+// Bytes handed to the serial port that the wire has not carried yet: what a message sent now waits for.
+int pending();
 // Offer a message to the LoRa link only: one the USB link carries in another form.
 void tapOnly(const mavlink_message_t& msg);
 

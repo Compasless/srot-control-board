@@ -17,12 +17,11 @@ struct NamedBatch {
         if (size < sizeof(fields)/sizeof(fields[0])) fields[size++] = {name, value};
     }
 
-    template<class Room, class Send>
-    void drain(uint32_t now, Room room, Send send, unsigned most = 4) {
+    // `quiet` says whether the link has room for one more: mav_stream.cpp, linkQuiet().
+    template<class Quiet, class Send>
+    void drain(uint32_t now, Quiet quiet, Send send) {
         if (now-stamp >= 400) { dropped += size-cursor; cursor = size; return; }
-        // At 115200 baud about 115 bytes drain per 10 ms task cycle: four fields, or `most`
-        // when they go packed.
-        for (unsigned i=0; i<most && cursor<size && room() >= 512+30; ++i) {
+        while (cursor < size && quiet()) {
             const auto& f = fields[cursor++];
             send(stamp, f.name, f.value);
         }

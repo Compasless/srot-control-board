@@ -18,6 +18,8 @@ static uint32_t esp_random() { return 0x51230000; }       // a zero low half is 
 namespace mav_commands { static bool companionLinkOk() { return companion; } }
 static std::vector<mavlink_message_t> sent, radio;
 namespace mav {
+static int waiting = 0;
+static int pending() { return waiting; }
 static bool tx(const mavlink_message_t& m) { sent.push_back(m); return true; }
 static void tapOnly(const mavlink_message_t& m) { radio.push_back(m); }
 }
@@ -55,6 +57,21 @@ int main() {
     assert(t.payload_type == PackedNames::VALUES && t.payload_length == 16 && epoch != 0);
     // The radio link is still offered every one by name.
     assert(radio.size() == 2 && radio[0].msgid == MAVLINK_MSG_ID_NAMED_VALUE_FLOAT);
+
+    // What waits in the buffer delays the next attitude: past 5 ms of wire nothing more is let
+    // in, whether it stands in the buffer or in the frame being packed.
+    mav::waiting = 61;
+    assert(!linkQuiet());
+    mav::waiting = 60;
+    assert(linkQuiet());
+    sendNamed(1025, "KILL", 0);
+    assert(!linkQuiet());
+    mav::waiting = 0;
+    endOfPass(1025);
+    unsigned fields = 0;
+    for (sent.clear(); linkQuiet(); ++fields) sendNamed(1026, "KILL", 0);
+    assert(fields == 11);                                  // one frame of 61 bytes a pass, not a buffer full
+    endOfPass(1026);
 
     // It lasts while the companion is there, and ends once it has gone.
     pass(60000);

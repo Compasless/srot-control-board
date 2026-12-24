@@ -661,6 +661,14 @@ static bool sendPowerStatus(const Snap& s) {
 static PackedNames s_packed;
 static uint32_t s_packed_ms = 0;      // when it was last asked for
 
+// Diagnostics, names and traces go out only while the wire is nearly idle. 115200 baud carries
+// 115 bytes in a 10 ms pass, and whatever stands in the buffer delays the next ATTITUDE. They
+// were let in while half the buffer (512 bytes, 45 ms) was free: the gyro reached the companion
+// 33 ms late and 61 ms at the 95th percentile (pool, 2026-12-15), and the camera's speed is
+// corrected with it. 60 bytes are 5 ms, plus the one message that started within them.
+static constexpr int BACKGROUND_BYTES = 60;
+static bool linkQuiet() { return mav::pending() + int(s_packed.waiting()) <= BACKGROUND_BYTES; }
+
 static bool sendTunnel(uint16_t type, const uint8_t* payload, unsigned length) {
     uint8_t padded[MAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN] = {};
     memcpy(padded, payload, length);
@@ -1462,10 +1470,11 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
     // (about 0.8 kB) instead of 163 named values (about 5 kB), which the trace leaves
     // no room for. Before this, every water test ran with the trace on and the bus
     // timeouts, loop overruns and link drops were never seen in water.
-    if (g_params.ctrl_trace == 1) {
+    // Packed too for a companion that takes packed names: 163 more names do not fit in the
+    // name table, and what does not fit goes out whole, at 30 bytes a value.
+    if (g_params.ctrl_trace == 1 || s_packed.on()) {
         using nav_timing::Window;
-        if (!closed || field >= Window::fieldCount || now-end >= 2500 ||
-            MAVLINK_SERIAL.availableForWrite() < 512 + MAVLINK_MAX_PACKET_LEN) return;
+        if (!closed || field >= Window::fieldCount || now-end >= 2500 || !linkQuiet()) return;
         float data[58];
         char unused[11];
         data[0] = Window::packedSchema;
@@ -1479,9 +1488,7 @@ static void sendNavTiming(uint32_t now, uint16_t namedInterval) {
         return;
     }
 #endif
-    constexpr int bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
-    if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 ||
-        MAVLINK_SERIAL.availableForWrite() < 512 + bytes) return;
+    if (!closed || field >= nav_timing::Window::fieldCount || now-end >= 2500 || !linkQuiet()) return;
     char name[11];
 #if defined(SROT_ICM_ARATI_MOUNT) && !defined(SROT_ICM_OUTPUT_ISOLATED)
     // Only publish the detailed lock profile once per six windows. Never
@@ -1516,9 +1523,7 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms, bool edt
         field = 0;
     }
     if (edtOnly && field < 4 * TL_NUM_THRUSTERS) field = 4 * TL_NUM_THRUSTERS;
-    constexpr int tx_reserve = 512;
-    constexpr int frame_bytes = MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN + MAVLINK_NUM_NON_PAYLOAD_BYTES;
-    if (field >= 7 * TL_NUM_THRUSTERS || MAVLINK_SERIAL.availableForWrite() < tx_reserve + frame_bytes) return;
+    if (field >= 7 * TL_NUM_THRUSTERS || !linkQuiet()) return;
     if (field >= 4 * TL_NUM_THRUSTERS) {
         if (s.edt.schema != TL_EDT_SCHEMA || s.edt.uptime_ms != s.esc_stats.uptime_ms) return;
         // Skip unsupported fields. Zero temperature/status is meaningful.
@@ -1550,9 +1555,8 @@ static void sendEscReplyRate(const Snap& s, uint16_t named_interval_ms, bool edt
 
 #ifdef SROT_ICM_CONTROL
 static void sendControlTrace() {
-    // MAVLink 2 truncates the unused zero tail. Leave at least 256 bytes
-    // for higher priority traffic even if the full array is serialized.
-    if (g_params.ctrl_trace != 1 || MAVLINK_SERIAL.availableForWrite() < 256 + MAVLINK_MAX_PACKET_LEN) return;
+    // MAVLink 2 truncates the unused zero tail.
+    if (g_params.ctrl_trace != 1 || !linkQuiet()) return;
     float data[58]{};
     uint64_t stamp;
     {
@@ -2043,6 +2047,8 @@ void update(uint32_t now) {
         // HEAP never shows in a current value.
         sendNamed(now, "HEAP_MIN", (float)ESP.getMinFreeHeap());
     }
+    // The names first: until they are told, every value goes whole and fills the quiet link itself.
+    if (linkQuiet()) s_packed.tell(now, sendTunnel);
 #ifdef SROT_ICM42605
 #ifdef SROT_ICM_CONTROL
     // Under load the diagnostic batch can consume every spare TX slot.
@@ -2052,7 +2058,7 @@ void update(uint32_t now) {
         sendEscReplyRate(s, iv_nvf, true);
     }
 #endif
-    if (iv_nvf) batch.drain(now, [] { return MAVLINK_SERIAL.availableForWrite(); }, sendNamed, s_packed.on() ? 16 : 4);
+    if (iv_nvf) batch.drain(now, linkQuiet, sendNamed);
     else batch.begin(now);
 #endif
     // One low-priority field a pass, or enough of them to fill a packed frame.
@@ -2062,7 +2068,6 @@ void update(uint32_t now) {
     for (int left = s_packed.on() ? 12 : 1; left > 0; --left) sendNavTiming(now, iv_nvf);
 #endif
     s_packed.flush(sendTunnel);
-    s_packed.tell(now, sendTunnel);
     // Whoever asked is gone: back to the form every ground station reads.
     if (s_packed.on() && now - s_packed_ms > GCS_FAILSAFE_MS && !mav_commands::companionLinkOk()) s_packed.stop();
 }

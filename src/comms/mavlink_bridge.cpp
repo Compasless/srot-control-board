@@ -164,6 +164,13 @@ void tapOnly(const mavlink_message_t& msg) {
     tapMaybe(msg, buf, mavlink_msg_to_send_buffer(buf, &msg));
 }
 
+int pending() {
+    static int empty = 0;                       // the room of an empty buffer: the most ever seen
+    const int room = MAVLINK_SERIAL.availableForWrite();
+    if (room > empty) empty = room;
+    return empty - room;
+}
+
 bool tx(const mavlink_message_t& msg) {
     uint8_t buf[MAVLINK_MAX_PACKET_LEN];
     uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
