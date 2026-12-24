@@ -44,6 +44,15 @@ int main() {
         assert(rolled.loss() == fused_distance::Leg::Loss::TILT);
     }
 
+    {   // The newest speed is 330 ms old because one was missed: the leg starts. At 400 ms it does not.
+        for (uint64_t age : {330000, 400000}) {
+            fused_distance::Leg late;
+            vision_speed_bench::Receiver old;
+            for (uint64_t now = 200000; now <= 490000 + age; now += 10000) late.observePose(pose(now));
+            assert(old.observe(true, 500000, 500000 - 10000, .1f, 0, .0004f, .0004f));
+            assert(late.start(1, .2f, false, 490000 + age, old) == (age < 400000));
+        }
+    }
     {   // A sway leg's along integral is the leg frame's y: east at heading 0.
         fused_distance::Leg sway;
         warmup(sway);

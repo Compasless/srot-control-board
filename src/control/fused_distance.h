@@ -126,8 +126,9 @@ public:
 
     bool start(float metres, float speed, bool sway, uint64_t now,
                const vision_speed_bench::Receiver& sample) {
-        if (!poseValid(now) || !sample.fresh(now) || now - sample.capture_us > settle_age_us)
-            return false;
+        // Any speed the receiver would still take: Arati's are 130 to 190 ms old when they come, every 70 ms, so
+        // the 250 ms this once asked for refused a leg when a single one was missed.
+        if (!poseValid(now) || !sample.fresh(now)) return false;
         float vx, vy, vx_variance, vy_variance;
         if (!cameraInLegFrame(sample, now, pose_.yaw, vx, vy, vx_variance, vy_variance)) return false;
         velocity_estimator::Estimator candidate;
@@ -138,6 +139,7 @@ public:
         estimated_leg::Limits limits;
         limits.cross_tolerance_m = 0.05f;
         limits.combined_output_cap = true;
+        limits.blind_after_s = 1e-6f * vision_speed_bench::Receiver::maxAgeUs;     // or it refuses what is fresh above
         estimated_leg::Controller controller;
         controller.configure(limits);
         if (!controller.start(metres, speed, sway, candidate)) return false;
