@@ -489,8 +489,5 @@ Two documents are specifically about this integration and are not linked above:
 
 - [`COMPANION_FEEDBACK.md`](history/COMPANION_FEEDBACK.md) — findings sent to the firmware team *by* the companion
   team, ranked by what blocks them. Read it before filing anything.
-- [`VISION_API.md`](VISION_API.md) — a **specification, not an implementation**. It proposes moving
-  the vision servo loop on-board (bearings in, 500 Hz loop on the board), which would contradict §2
-  and §6 of this document. None of it is in the firmware today: there is no `LANDING_TARGET`,
-  `VISION_POSITION_ESTIMATE`, `DISTANCE_SENSOR` or `ODOMETRY` handling. Until that changes, **the
-  vision servo stays in Python** exactly as §2 says.
+- [`VISION_API.md`](VISION_API.md) — how the board takes what the cameras see (`LANDING_TARGET`) and flies
+  to it (`SROT_MOVE` type 11), from behaviour revision 27. Choosing which thing stays with the companion.
