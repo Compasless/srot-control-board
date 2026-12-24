@@ -15,6 +15,7 @@
 #include "comms/mav_commands.h"
 #include "comms/params.h"            // g_params.leak_en — the LEAK health bit's "enabled" state
 #include "comms/flare_order.h"       // FLARE_* — the latched run order, absent until one arrives
+#include "control/attitude_control.h"
 #include "control/depth_control.h"   // preview()/lastError() — depth-loop observability
 #include "control/allocator.h"
 #include "control/mixer.h"           // mix() is pure — preview the depth chain disarmed
@@ -1988,6 +1989,10 @@ void update(uint32_t now) {
 #endif
             }
         }
+        // The heading being held, degrees 0-360 like VFR_HUD's; absent while none is. ATTITUDE says
+        // where a wave has the bow now, and what stands on the course is judged from the course.
+        const float held = attitude::heldHeading();
+        if (isfinite(held)) diagnostic("HDG_HOLD", held * RAD_TO_DEG + (held < 0 ? 360.0f : 0.0f));
         // MIXER SIGN, previewed with NOTHING SPINNING.
         //
         // depth::update()'s output goes straight into mixer::mix()'s THROTTLE column
