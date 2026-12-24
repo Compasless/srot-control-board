@@ -26,6 +26,8 @@ static void sendNamed(uint32_t stamp, const char* key, float value) {
     ++sent;
 }
 
+static bool link_quiet = true, packed_on = false;
+static bool linkQuiet() { return link_quiet; }
 #define MAVLINK_MSG_ID_NAMED_VALUE_FLOAT_LEN 18
 #define MAVLINK_NUM_NON_PAYLOAD_BYTES 12
 #include "nav_timing.inc"
@@ -50,6 +52,7 @@ static void mavlink_msg_debug_float_array_pack(int, int, mavlink_message_t* m, u
 }
 static std::vector<mavlink_message_t> packed;
 namespace mav { static void tx(const mavlink_message_t& m) { packed.push_back(m); } }
+static struct { bool on() const { return packed_on; } } s_packed;
 #define SROT_ICM_CONTROL
 namespace traced {
 #include "nav_timing.inc"
@@ -105,18 +108,18 @@ int main() {
     mav_stream::NamedBatch batch{};
     batch.begin(UINT32_MAX-19);
     for (int i=0; i<10; ++i) batch.add("ICM_N", i);
-    int room = 541, delivered = 0;
+    int room = 0, delivered = 0;                  // how many more the link takes now
     auto drain = [&](uint32_t now) {
-        batch.drain(now, [&] { return room; }, [&](uint32_t stamp, const char* name, float v) {
+        batch.drain(now, [&] { return room > 0; }, [&](uint32_t stamp, const char* name, float v) {
             assert(stamp == UINT32_MAX-19 && !strcmp(name,"ICM_N") && v == delivered);
             ++delivered;
-            room -= 30;
+            --room;
         });
     };
     drain(0); assert(!delivered);
-    room = 1024; drain(10); assert(delivered == 4);
-    room = 542; drain(20); assert(delivered == 5 && room == 512);
-    room = 1024; drain(380); assert(delivered == 5 && batch.dropped == 5);
+    room = 4; drain(10); assert(delivered == 4);
+    room = 1; drain(20); assert(delivered == 5 && room == 0);
+    room = 9; drain(380); assert(delivered == 5 && batch.dropped == 5);
     batch.begin(390); drain(400); assert(delivered == 5 && batch.dropped == 5);
     // Replaced before it could go: lost just the same.
     batch.add("ICM_N", 5); batch.add("ICM_N", 6); batch.begin(500); assert(batch.dropped == 7);
@@ -164,10 +167,10 @@ int main() {
     snapshot = w;
     sendNavTiming(5000, 0);
     assert(!closed);
-    host_serial_room = 541;
+    link_quiet = false;
     sendNavTiming(5010, 500);
     assert(closed == 5010 && !sent);
-    host_serial_room = 1024;
+    link_quiet = true;
     for (unsigned i=0; i<Window::fieldCount; ++i) {
         sendNavTiming(5020 + i*10, 500);
         assert(sent == i + 1);
@@ -194,7 +197,6 @@ int main() {
         snapshot = w;
         sent = 0;
         packed.clear();
-        host_serial_room = 1024;
         for (unsigned i = 0; i < 10; ++i) traced::sendNavTiming(40000 + 10*i, 500);
         assert(sent == 0 && packed.size() == Window::packedParts);
         char name[11];
@@ -225,10 +227,17 @@ int main() {
             for (const auto& n : names) fprintf(stderr, "%s\n", n.c_str());
             assert(false);
         }
-        // A full serial buffer sends nothing and loses nothing: the part waits.
+        // A busy link sends nothing and loses nothing: the part waits.
         packed.clear();
-        host_serial_room = 100;
+        link_quiet = false;
         traced::sendNavTiming(45000, 500);
         assert(packed.empty());
+        // A companion that takes packed names gets the packed window with the trace off too:
+        // 163 more names do not fit in the name table.
+        link_quiet = packed_on = true;
+        g_params.ctrl_trace = 0;
+        sent = 0;
+        for (unsigned i = 0; i < 10; ++i) traced::sendNavTiming(60000 + 10*i, 500);
+        assert(sent == 0 && packed.size() == Window::packedParts);
     }
 }

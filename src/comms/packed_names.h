@@ -29,6 +29,7 @@ public:
     }
     void stop() { on_ = false; length_ = 0; }
     bool on() const { return on_; }
+    unsigned waiting() const { return length_; }                 // bytes packed and not yet sent
 
     // False: send it as a NAMED_VALUE_FLOAT.
     template<class Send> bool add(uint32_t stamp, const char* name, float value, Send send) {

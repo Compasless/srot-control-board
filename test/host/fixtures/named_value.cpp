@@ -16,6 +16,7 @@ static mavlink_message_t g_sent;
 #include "comms/packed_names.h"
 using mav_stream::PackedNames;
 namespace mav {
+static int pending() { return 0; }
 static bool tx(const mavlink_message_t& m) { g_sent = m; return true; }
 static void tapOnly(const mavlink_message_t&) {}
 }

@@ -546,7 +546,10 @@ for name, modules in cases.items():
             start=source.index('struct StreamRate {')
             text+=source[start:source.index('// CONFIG BANNER',start)]
             start=source.index('    s_packed.flush(sendTunnel);')
-            text+='static void endOfPass(uint32_t now) {\n'+source[start:source.index('\n}\n',start)]+'\n}\n'
+            names='    if (linkQuiet()) s_packed.tell(now, sendTunnel);\n'
+            # The names go before the batch that would fill the link with whole values.
+            assert source.index(names)<source.index('batch.drain(now, linkQuiet')<start
+            text+='static void endOfPass(uint32_t now) {\n'+names+source[start:source.index('\n}\n',start)]+'\n}\n'
             (Path(d)/'packed_values.inc').write_text(text)
         if name=='named_value':
             source=(root/'src/comms/mav_stream.cpp').read_text()

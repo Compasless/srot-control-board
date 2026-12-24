@@ -740,6 +740,9 @@ and keeps sending plain values, and so does this one until it is asked.
   the last request if there is no companion heartbeat, or when that heartbeat is lost.
 - The LoRa radio still gets plain values.
 
+While packed names are on, the 5 s timing window goes packed too (`NAV_TIMING`), trace or no
+trace: its 163 names do not fit in the table of 200.
+
 The host's reader is `arati_control/fc/packed_names.py`; its test compiles
 `src/comms/packed_names.h` and reads what it makes.
 
@@ -795,7 +798,7 @@ ICM builds stream a diagnostic window every five seconds over USB as
 `NAMED_VALUE_FLOAT`. Group fields by the common window end `time_boot_ms`.
 `NAV_WIN` gives its actual duration in ms, including any parameter-download
 pause. Discard partial or missing fields after 2.5 s. The stream respects
-the named-value enable and leaves 512 bytes free for higher priority TX.
+the named-value enable and goes out only while at most 60 bytes wait in the TX buffer (`linkQuiet()`).
 
 Each device has the following fields, prefixed with `BNO_` (0x4A or 0x4B),
 `ICM_` (0x68) or `BAR_` (0x76).
