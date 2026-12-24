@@ -207,7 +207,9 @@ public:
         }
         const uint64_t blind_limit = model_carries ? model_blind_max_us : vision_speed_bench::Receiver::maxAgeUs;
         if (capture_age >= blind_limit) return lost(Loss::CAMERA_GAP);
-        if (estimator_.displacementSigma(!controller_.sway()) > 0.05f) return lost(Loss::UNCERTAINTY);
+        controller_.allowSigma(sigmaBudget());
+        if (estimator_.displacementSigma(!controller_.sway()) > sigmaBudget() ||
+            estimator_.displacementSigma(controller_.sway()) > sigmaBudget()) return lost(Loss::UNCERTAINTY);
         if (!camera_fresh) {
             camera_gap_travel_ += std::hypot(estimator_.vx(), estimator_.vy()) * dt;
             if (!model_carries && (!acceleration_valid || camera_gap_travel_ > 0.05f))
@@ -227,6 +229,15 @@ public:
         }
         return status;
     }
+
+    // How unsure the place may become (1 sigma, m): 5 % of the way covered so far, and never less than
+    // SIGMA_BUDGET_M. A leg's errors add up along it, so one fixed length ended every long leg after
+    // about two metres while it was right to a few centimetres. A held point covers no way.
+    float sigmaBudget() const {
+        const float gone = hold_ ? 0.0f : curving() ? curve_gone_ : std::fabs(controller_.travelled());
+        return std::fmax(SIGMA_BUDGET_M, SIGMA_SHARE * gone);
+    }
+    static constexpr float SIGMA_BUDGET_M = 0.05f, SIGMA_SHARE = 0.05f;
 
     float remaining() const {
         return curving() ? std::copysign(std::fabs(curve_m_) - curve_gone_, curve_m_) : controller_.remaining();
@@ -342,9 +353,13 @@ private:
         float heading;
         if (!sample.fresh(now) || !headingAt(sample.capture_us, heading)) return false;
         rotate(heading - reference_yaw, sample.x, sample.y, vx, vy);
-        // Use the horizontal variance trace as an upper bound after rotation.
-        // The filter holds independent axes and the wire ingress keeps the diagonals.
-        var_x = var_y = sample.variance_x + sample.variance_y;
+        // The wire keeps the diagonals, so how the two axes' errors go together is not known: this is
+        // the most each can be after the rotation, whatever that is. On a leg flown straight it is the
+        // axis's own; the sum of both said twice as much.
+        const float c = std::fabs(std::cos(heading - reference_yaw)), s = std::fabs(std::sin(heading - reference_yaw));
+        const float sx = std::sqrt(sample.variance_x), sy = std::sqrt(sample.variance_y);
+        var_x = (c * sx + s * sy) * (c * sx + s * sy);
+        var_y = (s * sx + c * sy) * (s * sx + c * sy);
         return true;
     }
 
