@@ -139,6 +139,7 @@ public:
         estimated_leg::Limits limits;
         limits.cross_tolerance_m = 0.05f;
         limits.combined_output_cap = true;
+        limits.blind_after_s = 1e-6f * vision_speed_bench::Receiver::maxAgeUs;     // or it refuses what is fresh above
         estimated_leg::Controller controller;
         controller.configure(limits);
         if (!controller.start(metres, speed, sway, candidate)) return false;
