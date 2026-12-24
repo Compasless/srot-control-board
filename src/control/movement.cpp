@@ -52,6 +52,11 @@ static constexpr uint32_t SETTLE_MS = 300;
 static constexpr uint32_t DEPTH_RATE_WINDOW_MS = 100;
 static constexpr uint32_t DEPTH_SETTLE_SAMPLE_AGE_MS = 100;
 static constexpr float TURN_ERROR_RAD = 0.03f;
+// Further than this off the heading being held, the hull is not holding it: a leg ends there too.
+static constexpr float HELD_YAW_MAX_OFF = 0.35f;
+#ifdef SROT_FUSED_DISTANCE
+static_assert(HELD_YAW_MAX_OFF == fused_distance::Leg::OFF_HEADING, "a leg must accept the heading it is given");
+#endif
 static constexpr float TURN_SETTLE_RATE_RAD_S = 0.0873f;  // 5 deg/s
 // Command-to-motion delay plus the yaw rate loop's lag, fitted from the 2026-12-15
 // trace (about 100 ms); test/host/fixtures/auto_turn.cpp holds it across plants.
@@ -255,7 +260,9 @@ void enter(float cur_depth) {
 }
 
 void start(Type t, float primary, float speed, uint8_t submode, float aux,
-           float timeout_s, float cur_yaw, float cur_depth) {
+           float timeout_s, float cur_yaw, float cur_depth, float held_yaw) {
+    const float along = isfinite(held_yaw) && fabsf(wrapPi(held_yaw - cur_yaw)) <= HELD_YAW_MAX_OFF
+                      ? wrapPi(held_yaw) : cur_yaw;
     s_type = t; s_start_ms = millis(); s_running = true;
     s_outcome = MoveOutcome::NONE;
     s_timeout_ms = (timeout_s > 0) ? (uint32_t)(timeout_s * 1000.0f) : 60000;
@@ -295,7 +302,7 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
 #ifdef SROT_DISTANCE_CONTROL
         case Type::DIST:
 #endif
-            s_yaw_lock = cur_yaw; s_yaw_lock_pending = true;
+            s_yaw_lock = along; s_yaw_lock_pending = true;
             break;
         default:
             break;
@@ -307,8 +314,8 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
 #ifdef SROT_FUSED_DISTANCE
             // `aux` is the turn over the leg, in degrees: a curve, or 0 for a straight one.
             const bool started = aux != 0.0f
-                ? s_fused_leg.startCurve(primary, speed, aux * DEGREES_TO_RADIANS, s_velocity_now, s_velocity)
-                : s_fused_leg.start(primary, speed, submode == 1, s_velocity_now, s_velocity);
+                ? s_fused_leg.startCurve(primary, speed, aux * DEGREES_TO_RADIANS, s_velocity_now, s_velocity, along)
+                : s_fused_leg.start(primary, speed, submode == 1, s_velocity_now, s_velocity, along);
 #else
             const bool started = s_distance.start(primary, speed, submode == 1, s_velocity_now, s_velocity);
 #endif
@@ -335,8 +342,8 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
             s_turn_relative = submode != 1;
             s_turn_previous_yaw = cur_yaw;
             s_target_yaw = wrapPi(primary * DEGREES_TO_RADIANS +
-                                  (s_turn_relative ? cur_yaw : 0.0f));
-            s_turn_remaining = s_turn_relative ? primary * DEGREES_TO_RADIANS
+                                  (s_turn_relative ? along : 0.0f));
+            s_turn_remaining = s_turn_relative ? primary * DEGREES_TO_RADIANS + wrapPi(along - cur_yaw)
                                                : wrapPi(s_target_yaw - cur_yaw);
             s_span = s_remain = fabsf(s_turn_remaining);
             s_phase = PH_TURN; return;

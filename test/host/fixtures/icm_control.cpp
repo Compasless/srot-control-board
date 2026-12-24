@@ -827,6 +827,30 @@ int main() {
     attitude::reset();
     yawTick(0,0,NAN);
     assert(r == 0 && attitude::rateIntegralOutput(0) == 0);
+    // A held heading outlives a change of mode; a steered one, or one an ACRO spell left behind, does not.
+    attitude::reset();
+    for (int i=0;i<200;++i) yawTick(.2f,0,NAN);
+    assert(std::fabs(attitude::heldHeading()-.2f) < 1e-5f);
+    attitude::handoff();
+    yawTick(.3f,0,NAN);
+    assert(std::fabs(attitude::heldHeading()-.2f) < 1e-5f && y < 0);
+    yawTick(.3f,.2f,.2f);
+    assert(std::isnan(attitude::heldHeading()));
+    attitude::handoff();
+    for (int i=0;i<200;++i) yawTick(.3f,0,NAN);
+    assert(std::fabs(attitude::heldHeading()-.3f) < 1e-5f);
+    for (int i=0;i<50;++i) {
+        yawStamp += 2000;
+        attitude::setMeasurement({},yawStamp);
+        attitude::acro(0,0,0,0,0,0,tick,r,p,y);
+    }
+    assert(std::isnan(attitude::heldHeading()));
+    attitude::handoff();
+    for (int i=0;i<200;++i) yawTick(.6f,0,NAN);
+    assert(std::fabs(attitude::heldHeading()-.6f) < 1e-5f);
+    attitude::reset();
+    assert(std::isnan(attitude::heldHeading()));
+    yawTick(0,0,NAN);
     // Target feedforward shares FLTT with feedback and keeps its steady gain.
     g_params = Params{};
     g_params.rat_rll_ff = .5f;

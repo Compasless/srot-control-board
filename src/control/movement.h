@@ -75,8 +75,10 @@ bool holdSnapshot(hold_record::Snapshot& out);
 // Start a command. `primary` = duration_s | degrees | depth_m | style-count; `speed` = 0..1
 // (translation/arc fwd) | yaw-rate deg/s (turn); `aux` = arc signed yaw-rate / dive descent
 // speed; `submode` = turn 0 relative / 1 absolute. cur_yaw (rad), cur_depth (m) at start.
+// `held_yaw` is the heading the hull is being held on (attitude::heldHeading()); a move keeps it, and
+// a relative turn counts from it. NaN, or further off than a leg may be, and cur_yaw is used.
 void start(Type t, float primary, float speed, uint8_t submode, float aux,
-           float timeout_s, float cur_yaw, float cur_depth);
+           float timeout_s, float cur_yaw, float cur_depth, float held_yaw = NAN);
 
 void abort(float cur_depth = NAN, bool depth_valid = false); // brake, then CANCELLED
 
