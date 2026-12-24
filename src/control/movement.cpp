@@ -313,6 +313,7 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
             const bool started = s_distance.start(primary, speed, submode == 1, s_velocity_now, s_velocity);
 #endif
             if (!started) {
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "DIST lost: no fresh speed to start from");
                 s_outcome = MoveOutcome::VELOCITY_LOST;
                 s_phase = PH_DONE;
                 return;
