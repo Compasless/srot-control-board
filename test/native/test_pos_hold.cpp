@@ -183,6 +183,23 @@ int main() {
         printf("hold in a 0.1 m/s^2 current: worst %.3f m from entry over 20 s\n", (double)w);
         assert(w < .05f);
     }
+    {   // a late, noisy camera: the side pair also steers, so its push must not keep reversing
+        ModelRig r; r.period_us = 126000; r.age_us = 180000; r.learn(); r.drive(0, 0, 2);
+        assert(r.hold.enter(r.leg, r.now, r.cam));
+        for (int i = 0; i < 2500; ++i) r.step();
+        const float n0 = r.hull.n, e0 = r.hull.e;
+        double turned = 0; float w = 0;         // how far the sideways ask travels, up and down
+        for (int i = 0; i < 15000; ++i) {
+            const float before = r.lat;
+            r.step();
+            turned += std::fabs(r.lat - before);
+            w = std::fmax(w, std::hypot(r.hull.n - n0, r.hull.e - e0));
+        }
+        printf("camera 8 Hz, 180 ms late, 2 cm/s: the sideways ask travels %.2f a second, worst %.3f m\n",
+               turned / 30, (double)w);
+        assert(w < .10f);
+        assert(turned / 30 < .13);          // .19 with the sideways loop as quick as the one ahead
+    }
     {   // a stick push, then hold where it stopped
         Rig r; r.warm();
         assert(r.hold.enter(r.leg, r.now, r.cam));
