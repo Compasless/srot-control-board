@@ -11,6 +11,7 @@
 #include "comms/mav_stream.h"
 #include "comms/mavlink_bridge.h"   // MAV_SEVERITY_*
 #include <math.h>
+#include <stdio.h>
 #ifdef SROT_DISTANCE_CONTROL
 #include "control/distance_leg.h"
 #ifdef SROT_DISTANCE_CONTROL
@@ -476,6 +477,13 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
                         s_pos_hold.remember(s_fused_leg, s_velocity_now);
                     s_outcome = status == fused_distance::Leg::Status::REACHED
                         ? MoveOutcome::REACHED : MoveOutcome::VELOCITY_LOST;
+                    if (status != fused_distance::Leg::Status::REACHED) {
+                        char why[50];
+                        snprintf(why, sizeof(why), "DIST lost: %s, known to %d mm",
+                                 fused_distance::lossName(s_fused_leg.loss()),
+                                 int(1000.0f * s_fused_leg.displacementSigma()));
+                        mav_stream::queueStatusText(MAV_SEVERITY_WARNING, why);
+                    }
                     s_phase = PH_DONE;
                 }
                 s_cur_speed = hypotf(d.fwd, d.lat);

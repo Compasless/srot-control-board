@@ -362,4 +362,16 @@ private:
     }
 };
 
+// Why a leg was lost, as an operator reads it.
+inline const char* lossName(Leg::Loss why) {
+    switch (why) {
+        case Leg::Loss::POSE:        return "no attitude";
+        case Leg::Loss::HEADING:     return "turned off its heading";
+        case Leg::Loss::CAMERA_GAP:  return "camera silent";
+        case Leg::Loss::UNCERTAINTY: return "distance unsure";
+        case Leg::Loss::CONTROLLER:  return "nothing to vouch";
+        default:                     return "unknown";
+    }
+}
+
 }  // namespace fused_distance
