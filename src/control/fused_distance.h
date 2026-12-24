@@ -163,8 +163,8 @@ public:
         // move refuses a heading that wandered off; a hold keeps its point
         // through a pilot's turn.
         if (pose_.generation != leg_generation_ || !poseValid(now) || !last_capture_us_ || now < last_predict_us_ ||
-            now - last_predict_us_ > 30000) return lost(Loss::POSE);
-        if (!hold_ && std::fabs(angle(pose_.yaw - (curving() ? curveHeading() : reference_yaw_))) > 0.17f)
+            now - last_predict_us_ > 30000) return lost(tilted() ? Loss::TILT : Loss::POSE);
+        if (!hold_ && std::fabs(angle(pose_.yaw - (curving() ? curveHeading() : reference_yaw_))) > OFF_HEADING)
             return lost(Loss::HEADING);
         last_predict_us_ = now;
 
@@ -237,6 +237,11 @@ public:
         const float gone = hold_ ? 0.0f : curving() ? curve_gone_ : std::fabs(controller_.travelled());
         return std::fmax(SIGMA_BUDGET_M, SIGMA_SHARE * gone);
     }
+    // Arati turns every picture level before it reads a speed, and says it to 0.6 cm/s in a hull held at
+    // 30 degrees and rocking 10 more. The leg's frame is fixed to the earth, so a hull that swings off its
+    // heading still knows its place; past OFF_HEADING the heading loop has lost it. Both were 0.17, and a
+    // 12 degree roll as a thruster restarted ended a leg (simulated board, 2026-12-24).
+    static constexpr float TILT = 0.52f, OFF_HEADING = 0.35f;       // rad
     static constexpr float SIGMA_BUDGET_M = 0.05f, SIGMA_SHARE = 0.05f;
 
     float remaining() const {
@@ -244,7 +249,7 @@ public:
     }
 
     // Why the last update ended the leg, for whoever must say which point is held.
-    enum class Loss : uint8_t { NONE = 0, POSE, HEADING, CAMERA_GAP, UNCERTAINTY, CONTROLLER };
+    enum class Loss : uint8_t { NONE = 0, POSE, HEADING, CAMERA_GAP, UNCERTAINTY, CONTROLLER, TILT };
     Loss loss() const { return loss_; }
     // How well the point is known now (1 sigma, metres, the larger axis), and the
     // capture time of the last camera observation the leg took.
@@ -329,8 +334,9 @@ private:
 
     bool poseValid(uint64_t now) const {
         return pose_.attitude_us && now >= pose_.attitude_us && now - pose_.attitude_us <= 60000 &&
-               std::isfinite(pose_.yaw) && std::fabs(pose_.roll) < 0.17f && std::fabs(pose_.pitch) < 0.17f;
+               std::isfinite(pose_.yaw) && !tilted();
     }
+    bool tilted() const { return !(std::fabs(pose_.roll) < TILT && std::fabs(pose_.pitch) < TILT); }
 
     bool headingAt(uint64_t stamp, float& yaw) const {
         const unsigned first = (next_ + history_capacity - count_) % history_capacity;
@@ -385,6 +391,7 @@ inline const char* lossName(Leg::Loss why) {
         case Leg::Loss::CAMERA_GAP:  return "camera silent";
         case Leg::Loss::UNCERTAINTY: return "distance unsure";
         case Leg::Loss::CONTROLLER:  return "nothing to vouch";
+        case Leg::Loss::TILT:        return "tipped over";
         default:                     return "unknown";
     }
 }
