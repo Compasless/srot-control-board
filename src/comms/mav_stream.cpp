@@ -1683,10 +1683,12 @@ void update(uint32_t now) {
     // the velocity the companion's filter falls back on in a camera gap.
     static uint32_t t_vm = 0;
     if (now - t_vm >= 100 && sendVelocityModel()) t_vm = now;
-    // Where everything the cameras see stands, five times a second (movement.h, TargetRecord).
+    // Where everything the cameras see stands (movement.h, TargetRecord): five times a second while
+    // a move flies to one, else twice, because the link is five sixths full.
     static uint32_t t_target = 0;
     movement::TargetRecord targets;
-    if (now - t_target >= 200 && movement::targetRecord(targets)) {
+    const uint32_t iv_target = s.mv_type == uint8_t(movement::Type::TARGET) && s.mode == uint8_t(FlightMode::AUTO) ? 200 : 500;
+    if (now - t_target >= iv_target && movement::targetRecord(targets)) {
         t_target = now;
         float data[58]{};
         memcpy(data, targets.data, sizeof targets.data);
@@ -1742,6 +1744,29 @@ void update(uint32_t now) {
         auto diagnostic = [](const char* key, float value) { batch.add(key, value); };
 #else
         auto diagnostic = [now](const char* key, float value) { sendNamed(now, key, value); };
+#endif
+        // What a companion waits for goes first: a batch the link has no room for loses its tail,
+        // and a measured leg was refused because DIST_CAP was in the tail for 4 s.
+        // Which MANUAL_CONTROL extension axes this board reads (manual_axes.h), once
+        // a second. A board that does not send it drops s and t without a word, so a
+        // companion must hear this before it believes a commanded pitch or roll.
+        static constexpr char manual_ext_name[10] = "MC_EXT";
+        static uint32_t last_manual_ext_ms = 0;
+        if (now - last_manual_ext_ms >= 1000) {
+            last_manual_ext_ms = now;
+            diagnostic(manual_ext_name,
+                      (float)(manual_axes::EXT_PITCH | manual_axes::EXT_ROLL));
+        }
+#ifdef SROT_DISTANCE_CONTROL
+        static constexpr char distance_cap_name[10] = "DIST_CAP";
+        static uint32_t last_distance_cap_ms = 0;
+        if (now - last_distance_cap_ms >= 1000) {
+            last_distance_cap_ms = now;
+            diagnostic(distance_cap_name, 1.0f);
+#ifdef SROT_FUSED_DISTANCE
+            diagnostic("FLOW_CAP", 1.0f);
+#endif
+        }
 #endif
 #ifdef SROT_ICM42605
         diagnostic("ICM_OK", s.icm_fresh ? 1 : 0);
@@ -1877,27 +1902,6 @@ void update(uint32_t now) {
             diagnostic("RPM_CAP", TL_RPM_SCHEMA);
             sendPicoBuildIdentity(now);
         }
-        // Which MANUAL_CONTROL extension axes this board reads (manual_axes.h), once
-        // a second. A board that does not send it drops s and t without a word, so a
-        // companion must hear this before it believes a commanded pitch or roll.
-        static constexpr char manual_ext_name[10] = "MC_EXT";
-        static uint32_t last_manual_ext_ms = 0;
-        if (now - last_manual_ext_ms >= 1000) {
-            last_manual_ext_ms = now;
-            diagnostic(manual_ext_name,
-                      (float)(manual_axes::EXT_PITCH | manual_axes::EXT_ROLL));
-        }
-#ifdef SROT_DISTANCE_CONTROL
-        static constexpr char distance_cap_name[10] = "DIST_CAP";
-        static uint32_t last_distance_cap_ms = 0;
-        if (now - last_distance_cap_ms >= 1000) {
-            last_distance_cap_ms = now;
-            diagnostic(distance_cap_name, 1.0f);
-#ifdef SROT_FUSED_DISTANCE
-            diagnostic("FLOW_CAP", 1.0f);
-#endif
-        }
-#endif
         // Live pilot gain — the gain buttons change this at runtime, so a joystick UI has
         // no other way to know the current value (JS_GAIN_DEFAULT is only the boot value).
         diagnostic("GAIN", mav_commands::pilotGain());
