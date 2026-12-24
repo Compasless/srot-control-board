@@ -41,6 +41,9 @@ struct Limits {
     float sway_velocity_rad_s = 2.5f;
     float sway_integral_per_s = 0.65f;
     float sway_position_per_s = 0.8f;
+    // And its speed is asked for gradually: the two never start at the same moment, and at full
+    // strength that turned the bow 16 degrees, 25 at worst; so, 5 and 6 (same simulator, 0.8 m at 0.3 m/s).
+    float sway_accel = 0.3f;        // m/s^2
     float decel          = 0.25f;   // m/s^2: the deceleration the approach plans for
     float fallback_gain  = 0.6f;    // demand per m/s^2 when the thrust model is unknown
     bool combined_output_cap = false;
@@ -62,7 +65,7 @@ public:
         est.zeroDisplacement();
         goal_ = metres; cap_ = cap_mps; sway_ = sway;
         position_ = 0; cross_ = 0; integral_ = 0; cross_integral_ = 0; settled_s_ = 0;
-        starved_s_ = 0; dwell_observations_ = 0;
+        starved_s_ = 0; dwell_observations_ = 0; asked_ = NAN;
         sigma_m_ = 0; blind_travel_m_ = 0;
         return true;
     }
@@ -120,13 +123,14 @@ public:
         const Gains to = gains(sway_), aside = gains(!sway_);
         const float speed = std::fmin(cap_, std::fmin(to.position * magnitude,
                                                       std::sqrt(2.0f * lim_.decel * magnitude)));
-        const float reference = std::copysign(speed, error);
+        const float reference = sway_ ? ramped(std::copysign(speed, error), va, dt) : std::copysign(speed, error);
         const float velocity_error = reference - va;
         const float raw = est.holdingDemand(sway_, reference)
                         + perAccel(est, sway_) * to.velocity
                           * (velocity_error + to.integral * integral_);
         // Across the leg: come back to the line it started on.
-        const float cross_reference = clamp(-aside.position * cross_, cap_);
+        const float cross_wanted = clamp(-aside.position * cross_, cap_);
+        const float cross_reference = sway_ ? cross_wanted : ramped(cross_wanted, vc, dt);
         const float cross_error = cross_reference - vc;
         const float cross_raw = est.holdingDemand(!sway_, cross_reference)
             + perAccel(est, !sway_) * aside.velocity
@@ -171,6 +175,13 @@ public:
     bool sway() const { return sway_; }
 
 private:
+    // The sideways speed asked for grows no faster than sway_accel, from the speed the hull
+    // starts with; it falls at once.
+    float ramped(float want, float now, float dt) {
+        if (!std::isfinite(asked_)) asked_ = now;
+        const float grown = (want * asked_ > 0 ? std::fabs(asked_) : 0.0f) + lim_.sway_accel * dt;
+        return asked_ = clamp(want, grown);
+    }
     struct Gains { float velocity, integral, position; };
     Gains gains(bool sway) const {
         return sway ? Gains{lim_.sway_velocity_rad_s, lim_.sway_integral_per_s, lim_.sway_position_per_s}
@@ -187,6 +198,7 @@ private:
     }
 
     Limits lim_;
+    float asked_ = NAN;             // the sideways speed asked for last
     float goal_ = 0, cap_ = 0, position_ = 0, cross_ = 0, integral_ = 0, cross_integral_ = 0;
     float settled_s_ = 0, starved_s_ = 0;
     unsigned dwell_observations_ = 0;

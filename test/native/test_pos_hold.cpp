@@ -466,5 +466,22 @@ int main() {
         printf("model, 0.1 m/s^2 current: 1 s gap %s, worst %.3f m\n", lost ? "LOST" : "held", w1);
         assert(!lost && w1 < .03f);
     }
+    for (const float already : {0.0f, .2f}) {   // a sideways leg opens gently, and does not brake a hull already on its way
+        ModelRig r; r.learn(); r.drive(0, 0, 2);
+        if (already > 0) r.drive(0, .5f, .5f);
+        const float v0 = r.hull.ve;
+        assert(r.leg.start(.8f, .3f, true, r.now, r.cam));
+        float opens = 0, slowest = v0;
+        for (int i = 0; i < 500; ++i) {
+            r.now += 2000; r.sense();
+            float f = 0, l = 0;
+            assert(r.leg.update(r.now, r.cam, .002f, .5f, f, l) == fused_distance::Leg::Status::RUNNING);
+            r.hull.step(f, l, .002f); r.fwd = f; r.lat = l;
+            if (i < 100) opens = std::fmax(opens, std::fabs(l));
+            slowest = std::fmin(slowest, r.hull.ve);
+        }
+        printf("sideways leg from %.2f m/s: opens with %.2f of .5, slowest in 1 s %.2f m/s\n", (double)v0, (double)opens, (double)slowest);
+        assert(already > 0 ? slowest > .8f * v0 : opens < .3f);
+    }
     puts("POS_HOLD: entry, current, push-and-hold, hold through yaw, re-entry carry, silent re-anchor, flow loss and return PASS");
 }
