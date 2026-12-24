@@ -142,6 +142,16 @@ A missed arming snapshot pauses collection without using the unverified
 sample. After 20 ms without confirmed disarm, the observer clears the seed.
 Arming, disagreement, 100 ms without tilt agreement, motion, or an ICM
 discontinuity also clears it.
+
+A hull held in the water never gives that still second. There the observer integrates
+the gyro from the BNO attitude over 2.5 s; the turn the BNO did not see, divided by the
+time, is the bias. It is accepted, as the mean of two windows in a row, when they agree
+within 0.006 rad/s and each is at most 0.045 rad/s. The hull must be disarmed throughout
+and turn slower than 0.6 rad/s. A still hull is seeded by the still second first.
+
+When the heading reference locks while disarmed, the attitude, its history and its bias
+turn with the new north under a new generation. Only a change of the level trim drops
+the estimate.
 Each new ICM sample propagates the estimate using the edge-to-edge interval.
 In both ICM profiles the BNO rotation and gyro report rates are 100 Hz to
 share the bus. The I2C SH-2 library lacks host-clock capture timestamps, so

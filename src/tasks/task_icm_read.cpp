@@ -95,11 +95,13 @@ void Task_IcmRead(void*) {
             // icm_control_sample::publishQuiet).
             if (!disarmed) propulsionQuiet = icm_control_sample::quiet(millis(), CTRL_OUTPUT_MAX_AGE_MS);
             if (disarmed && (bno.level_roll != previousLevelRoll ||
-                             bno.level_pitch != previousLevelPitch ||
-                             bno.yaw_offset != previousYawOffset)) {
+                             bno.level_pitch != previousLevelPitch)) {
                 estimate.invalidate();
                 previousLevelRoll = bno.level_roll;
                 previousLevelPitch = bno.level_pitch;
+                previousYawOffset = bno.yaw_offset;
+            } else if (disarmed && bno.yaw_offset != previousYawOffset) {
+                estimate.turnHeading(bno.yaw_offset-previousYawOffset);
                 previousYawOffset = bno.yaw_offset;
             }
             const auto trim = rotation::Quaternion::fromEuler(previousLevelRoll, previousLevelPitch, 0);

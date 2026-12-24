@@ -56,7 +56,12 @@ public:
         const Vector referenceDown = ref.inverse().rotate(down);
         const bool agreesWithRef = refRecent && gravityLike &&
             referenceDown.dot(accel*(-1/force)) > .990f;
-        if (!initialized_) {
+        Vector moving;
+        if (!initialized_ && moving_.add(stamp, gyro, armState, latestReference_.stamp == refStamp,
+                                         agreesWithRef, refStamp, ref, moving)) {
+            // In the hands or in moving water there is no still second to wait for.
+            start(stamp, moving, ref);
+        } else if (!initialized_) {
             // The gyro bias is measured by the ICM during continuous
             // stillness. Check the BNO frame whenever a fresh report exists,
             // and require a fresh agreement both to start and to seed tilt.
@@ -105,10 +110,7 @@ public:
                 resetBiasSeed();
                 return false;
             }
-            bias_ = seedBias_ = mean;
-            attitude_ = ref;
-            initialized_ = true;
-            lastBnoTilt_ = stamp;
+            start(stamp, mean, ref);
         } else {
             const float halfDt = gap*.5e-6f;
             const Vector delta = (rate_+gyro-bias_)*halfDt;
@@ -199,10 +201,23 @@ public:
     Vector bias() const { return bias_; }
     Vector biasChange() const { return bias_-seedBias_; }
 
+    // North has moved by this much (the heading reference locked). The attitude and its bias
+    // stand; only the frame turns, and the new generation tells the controllers so. Dropping
+    // the estimate instead cost a hull in the water its attitude until it next lay still.
+    void turnHeading(float by) {
+        if (!initialized_) return invalidate();
+        const Quaternion turn = Quaternion::fromVector({0,0,by});
+        attitude_ = (turn*attitude_).normalized();
+        for (Point& point : history_) point.attitude = (turn*point.attitude).normalized();
+        latestReference_ = previousReference_ = {};   // these were read against the old north
+        ++generation_;
+    }
+
     void invalidate() {
         if (initialized_) ++generation_;
         initialized_ = false;
         resetBiasSeed();
+        moving_ = {};
         next_ = used_ = 0;
         lastReference_ = observed_ = 0;
         latestReference_ = previousReference_ = {};
@@ -227,6 +242,57 @@ private:
     static constexpr uint32_t quietTimeUs = 500000;
     static constexpr uint32_t holdoverMaxUs = 8000000;
     static constexpr float gravityCorrectionLimit = .02618f; // 1.5 degrees per outage
+
+    // The gyro's bias on a hull that will not lie still. Over a window the gyro is integrated
+    // from the BNO's attitude; what the BNO then says it turned less is the bias. Two windows
+    // in a row must agree, so neither a wandering gyro nor a wrong reference passes. The
+    // reference's own bias is as unknown to this as to the still seed.
+    class MovingSeed {
+    public:
+        // True once, with the bias, when ref is where the attitude starts.
+        bool add(uint32_t stamp, Vector gyro, ArmState armState, bool newest, bool agrees,
+                 uint32_t refStamp, Quaternion ref, Vector& bias) {
+            const uint32_t gap = stamp-previous_;
+            previous_ = stamp;
+            const Vector middle = (gyro+last_)*.5f;
+            last_ = gyro;
+            if (armState != ArmState::Disarmed || gyro.norm() > peakRate) {
+                begun_ = have_ = false;
+                return false;
+            }
+            if (begun_) turned_ = (turned_*Quaternion::fromVector(middle*(gap*1e-6f))).normalized();
+            // An end is a sample whose own reference is fresh and has gravity on its side.
+            if (!newest || !agrees || refStamp == lastRef_) return false;
+            lastRef_ = refStamp;
+            if (begun_ && stamp-start_ < spanUs) return false;
+            const bool ended = begun_ && stamp-start_ < 2*spanUs;
+            const Vector left = (ref.inverse()*turned_).shortestVector()*(1e6f/(stamp-start_));
+            const bool sound = ended && left.norm() <= seedMeanLimit;
+            const bool agreed = sound && have_ && (left-first_).norm() <= agreement;
+            bias = (left+first_)*.5f;
+            have_ = sound;
+            first_ = left;
+            begun_ = true;
+            start_ = stamp;
+            turned_ = ref;
+            return agreed;
+        }
+    private:
+        static constexpr uint32_t spanUs = 2500000;
+        static constexpr float peakRate = .6f;     // rad/s: held in water stays under half of it
+        static constexpr float agreement = .006f;  // rad/s between two windows: twice the BNO's noise over one
+        Quaternion turned_;
+        Vector last_, first_;
+        uint32_t start_ = 0, previous_ = 0, lastRef_ = 0;
+        bool begun_ = false, have_ = false;
+    };
+
+    void start(uint32_t stamp, Vector bias, Quaternion ref) {
+        bias_ = seedBias_ = bias;
+        attitude_ = ref;
+        initialized_ = true;
+        lastBnoTilt_ = stamp;
+    }
 
     void trackBias(Vector worldError, Quaternion ref, Quaternion estimate, uint32_t sinceLastUs) {
         if (biasTau_ <= 0) return;
@@ -312,6 +378,7 @@ private:
     uint32_t seedStart_ = 0, lastSeed_ = 0;
     bool initialized_ = false, gravityHoldover_ = false;
     float gravityCorrectionUsed_ = 0;
+    MovingSeed moving_;
     Quaternion attitude_, seedReference_;
     float biasSumSq_ = 0;
     Vector biasSum_, bias_, seedBias_, rate_, linear_, previousDown_;
