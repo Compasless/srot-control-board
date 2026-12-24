@@ -2,6 +2,8 @@
 #include <atomic>
 #include <cassert>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include "state_types.h"
 #include "comms/params.h"
 #include "comms/mavlink_bridge.h"
@@ -30,7 +32,8 @@ bool txReliable(const mavlink_message_t& m,uint32_t) {
 namespace mav_stream {
 static void sendNamed(uint32_t,const char*,float) {}
 static unsigned handoffs = 0;
-void queueStatusText(uint8_t,const char*) { ++handoffs; }
+static std::string said;
+void queueStatusText(uint8_t,const char* text) { ++handoffs; said = text ? text : ""; }
 void sendStatusText(uint8_t,const char*) {}
 #include "move_reporting.inc"
 }
@@ -520,6 +523,18 @@ int main() {
     assert(expired.fwd==0 && expired.lat==0);
     tick(1.0f);
     assert(movement::outcome()==MoveOutcome::VELOCITY_LOST);
+#ifdef SROT_FUSED_DISTANCE
+    // A leg that ends early says which of its reasons it was, inside the 50 bytes of a STATUSTEXT.
+    assert(mav_stream::said.rfind("DIST lost: no attitude, known to ", 0) == 0);
+    using Loss = fused_distance::Leg::Loss;
+    std::vector<std::string> names;
+    for (Loss why : {Loss::POSE, Loss::HEADING, Loss::CAMERA_GAP, Loss::UNCERTAINTY, Loss::CONTROLLER}) {
+        const std::string name = fused_distance::lossName(why);
+        assert(name != "unknown" && std::string("DIST lost: " + name + ", known to 999 mm").size() <= 50);
+        for (const auto& other : names) assert(name != other);
+        names.push_back(name);
+    }
+#endif
     sent.clear(); s.mv_seq=27; s.mv_done_seq=27;
     s.mv_done_outcome=movement::outcome();
     updateMove(s,5000);
