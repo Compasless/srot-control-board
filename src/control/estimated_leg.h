@@ -43,6 +43,8 @@ public:
     enum class Status { RUNNING, REACHED, LOST_VELOCITY };
 
     void configure(const Limits& l) { lim_ = l; }
+    // How uncertain the distance may be from now on (a long leg may be more unsure at its end).
+    void allowSigma(float metres) { lim_.sigma_budget_m = metres; }
 
     // Refused unless the estimator has a camera sample to start from.
     bool start(float metres, float cap_mps, bool sway,
