@@ -528,7 +528,7 @@ int main() {
     assert(mav_stream::said.rfind("DIST lost: no attitude, known to ", 0) == 0);
     using Loss = fused_distance::Leg::Loss;
     std::vector<std::string> names;
-    for (Loss why : {Loss::POSE, Loss::HEADING, Loss::CAMERA_GAP, Loss::UNCERTAINTY, Loss::CONTROLLER}) {
+    for (Loss why : {Loss::POSE, Loss::HEADING, Loss::CAMERA_GAP, Loss::UNCERTAINTY, Loss::CONTROLLER, Loss::TILT}) {
         const std::string name = fused_distance::lossName(why);
         assert(name != "unknown" && std::string("DIST lost: " + name + ", known to 999 mm").size() <= 50);
         for (const auto& other : names) assert(name != other);

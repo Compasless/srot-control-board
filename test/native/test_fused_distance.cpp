@@ -27,8 +27,22 @@ int main() {
     assert(leg.update(502000, flow, .002f, .2f, fwd, right) == Status::RUNNING);
     assert(fwd > 0 && std::fabs(right) < 1e-5f);
     leg.observePose(pose(504000, .3f));
-    assert(leg.update(504000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
-    assert(fwd == 0 && right == 0);
+    assert(leg.update(504000, flow, .002f, .2f, fwd, right) == Status::RUNNING);    // 17 degrees off: it still knows its place
+    leg.observePose(pose(506000, .4f));
+    assert(leg.update(506000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
+    assert(fwd == 0 && right == 0 && leg.loss() == fused_distance::Leg::Loss::HEADING);
+    {   // A roll of 25 degrees as it starts is ridden out; past 30 the leg ends, and says that it tipped.
+        fused_distance::Leg rolled;
+        warmup(rolled);
+        assert(rolled.start(1, .2f, false, 500000, flow));
+        auto over = pose(502000); over.roll = .44f;
+        rolled.observePose(over);
+        assert(rolled.update(502000, flow, .002f, .2f, fwd, right) == Status::RUNNING);
+        over = pose(504000); over.roll = .55f;
+        rolled.observePose(over);
+        assert(rolled.update(504000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
+        assert(rolled.loss() == fused_distance::Leg::Loss::TILT);
+    }
 
     {   // A sway leg's along integral is the leg frame's y: east at heading 0.
         fused_distance::Leg sway;
