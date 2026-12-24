@@ -150,7 +150,6 @@ public:
         leg_generation_ = pose_.generation;
         last_capture_us_ = sample.capture_us;
         last_predict_us_ = now;
-        camera_gap_travel_ = 0;
         last_model_aid_us_ = 0;
         return true;
     }
@@ -178,7 +177,6 @@ public:
             if (cameraInLegFrame(sample, now, reference_yaw_, vx, vy, vx_variance, vy_variance) &&
                 estimator_.correct(sample.capture_us, vx, vy, vx_variance, vy_variance)) {
                 last_capture_us_ = sample.capture_us;
-                camera_gap_travel_ = 0;
                 observed = true;
             }
         }
@@ -205,16 +203,13 @@ public:
                 }
             }
         }
-        const uint64_t blind_limit = model_carries ? model_blind_max_us : vision_speed_bench::Receiver::maxAgeUs;
+        const uint64_t blind_limit = model_carries ? model_blind_max_us
+                                   : acceleration_valid ? inertial_blind_max_us : vision_speed_bench::Receiver::maxAgeUs;
         if (capture_age >= blind_limit) return lost(Loss::CAMERA_GAP);
         controller_.allowSigma(sigmaBudget());
         if (estimator_.displacementSigma(!controller_.sway()) > sigmaBudget() ||
             estimator_.displacementSigma(controller_.sway()) > sigmaBudget()) return lost(Loss::UNCERTAINTY);
-        if (!camera_fresh) {
-            camera_gap_travel_ += std::hypot(estimator_.vx(), estimator_.vy()) * dt;
-            if (!model_carries && (!acceleration_valid || camera_gap_travel_ > 0.05f))
-                return lost(Loss::CAMERA_GAP);
-        }
+        if (!camera_fresh && !model_carries && !acceleration_valid) return lost(Loss::CAMERA_GAP);
 
         float along = 0, cross = 0;
         if (curving()) runCurve(dt);
@@ -289,6 +284,11 @@ private:
     static constexpr uint64_t model_aid_period_us = 50000;
     static constexpr uint64_t model_aid_lag_us = 200000;
     static constexpr uint64_t model_blind_max_us = 3000000;
+    // With no learnt model the accelerometer carries the leg, its bias known from the camera so far. How
+    // unsure the place has become ends it (sigmaBudget), and this at the latest: a hull tilted a degree more
+    // than its attitude says is 8 cm out after a second. It was 0.4 s, or 5 cm of way, which is no error:
+    // legs ended "camera silent, known to 15 mm" (simulated board, 2026-12-24).
+    static constexpr uint64_t inertial_blind_max_us = 1000000;
     static constexpr unsigned model_capacity = 48;          // 10 ms steps: 480 ms
     ModelSample model_[model_capacity]{};
     unsigned model_next_ = 0, model_count_ = 0;
@@ -319,7 +319,7 @@ private:
     unsigned next_ = 0, count_ = 0;
     uint64_t last_heading_us_ = 0, last_capture_us_ = 0, last_predict_us_ = 0;
     uint32_t leg_generation_ = 0;
-    float reference_yaw_ = 0, camera_gap_travel_ = 0;
+    float reference_yaw_ = 0;
     bool hold_ = false;
     velocity_estimator::Estimator estimator_;
     estimated_leg::Controller controller_;

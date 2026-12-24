@@ -436,7 +436,7 @@ int main() {
         ModelRig bare; bare.model = false; bare.learn(); bare.hull.cn = .1f;
         bare.gap(2.9f, lost, lost_at);
         printf("no model, 0.1 m/s^2 current: camera gap lost the hold at %.3f s\n", lost_at);
-        assert(lost && lost_at < .4);
+        assert(lost && lost_at < 1.0);         // the accelerometer alone carries it for less than a second
         ModelRig r; r.learn(); r.hull.cn = .1f;
         const float w29 = r.gap(2.9f, lost, lost_at);
         float b = NAN, b_sigma = NAN;            // what VM_C sends

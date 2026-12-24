@@ -129,13 +129,15 @@ int main() {
     fused_distance::Leg gap;
     warmup(gap);
     assert(gap.start(.5f, .2f, true, 500000, flow));
-    for (uint64_t now=502000; now < 800000; now+=2000) {
-        gap.observePose(pose(now));
-        assert(gap.update(now, flow, .002f, .2f, fwd, right) == Status::RUNNING);
+    // One picture and then none: its accelerometer's bias is not known yet, so how unsure the place is ends it.
+    uint64_t gap_end = 502000;
+    for (; gap_end < 1500000; gap_end+=2000) {
+        gap.observePose(pose(gap_end));
+        if (gap.update(gap_end, flow, .002f, .2f, fwd, right) != Status::RUNNING) break;
         assert(right > 0);
     }
-    gap.observePose(pose(800000));
-    assert(gap.update(800000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
+    assert(gap_end > 700000 && gap_end < 1500000);
+    assert(gap.loss() == fused_distance::Leg::Loss::UNCERTAINTY);
     assert(fwd == 0 && right == 0);
 
     fused_distance::Leg holdover;
@@ -237,8 +239,10 @@ int main() {
         }
     };
     Status s;
+    gap_leg(false, 3200000, 5000000, s);
+    assert(s == Status::RUNNING);           // no model: the accelerometer carries 0.7 s, and the camera is taken again
     gap_leg(false, 0, 3500000, s);
-    assert(s == Status::LOST_VELOCITY);     // no model: the capture age ends it, as before
+    assert(s == Status::LOST_VELOCITY);     // but not more than 1 s
     gap_leg(true, 0, 3500000, s);
     assert(s == Status::RUNNING);           // a carried model holds it through a 1 s gap
     gap_leg(true, 0, 6000000, s);
