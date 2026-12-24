@@ -1072,7 +1072,8 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                     movement::setDistanceSample(in.companion_velocity, esp_timer_get_time());
 #endif
                     movement::start((movement::Type)in.mv_type, in.mv_primary, in.mv_speed,
-                                    in.mv_submode, in.mv_aux, in.mv_timeout, in.yaw, in.depth);
+                                    in.mv_submode, in.mv_aux, in.mv_timeout, in.yaw, in.depth,
+                                    attitude::heldHeading());
                     prev_mv_seq = in.mv_seq;
                 }
             }

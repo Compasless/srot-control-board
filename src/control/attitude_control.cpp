@@ -148,6 +148,7 @@ static bool  s_yaw_capture_pending = false;   // capture heading on next centred
 #ifdef SROT_ICM_CONTROL
 static bool s_braking_for_heading = false;
 static uint32_t s_yaw_release_us = 0, s_yaw_quiet_us = 0, s_yaw_previous_us = 0;
+static uint32_t s_heading_held_us = 0;        // the gyro stamp of the last tick that held s_yaw_target
 
 static void brakeBeforeHeading() {
     s_yaw_capture_pending = true;
@@ -296,6 +297,7 @@ void reset() {
     s_target_updated = false;
     s_braking_for_heading = false;
     s_yaw_release_us = s_yaw_quiet_us = s_yaw_previous_us = 0;
+    s_heading_held_us = 0;
 #endif
     s_yaw_capture_pending = true;
 }
@@ -310,8 +312,17 @@ SROT_FLIGHT_IRAM void holdYaw(float yaw_rad) {
 #endif
 }
 
+float heldHeading() {
 #ifdef SROT_ICM_CONTROL
-void handoff() { brakeBeforeHeading(); }
+    // A mode that does not hold a heading (ACRO, MANUAL, a roll) leaves the target behind: it goes stale.
+    if (!s_gyro_stamp_us || !s_heading_held_us ||
+        s_gyro_stamp_us - s_heading_held_us > inertial::Attitude::gyroMaxAgeUs) return NAN;
+#endif
+    return s_yaw_capture_pending ? NAN : s_yaw_target;
+}
+
+#ifdef SROT_ICM_CONTROL
+void handoff() { if (!isfinite(heldHeading())) brakeBeforeHeading(); }
 
 float headingClosingRate(float error, float rateLimit) {
     if (!isfinite(error) || !(rateLimit > 0)) return 0;
@@ -351,6 +362,7 @@ SROT_FLIGHT_IRAM static void stabilizeQuaternion(float targetRoll, float targetP
         closingRate(tilt.z,g_params.ang_yaw_p,MAX_ACRO_RATE,accel.z)};
     float headingRate = steering ? steeringRate : 0;
     if (!steering && !s_yaw_capture_pending && headingObservable) {
+        s_heading_held_us = s_gyro_stamp_us;
         const auto tiltStep = rotation::Quaternion::fromVector(tilt);
         const auto heading = ((s_attitude*tiltStep).inverse()*target).shortestVector();
         const float headingError = tiltStep.rotate(heading).dot(down);

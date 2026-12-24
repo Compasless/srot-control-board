@@ -72,9 +72,9 @@ public:
     // the point by the same loop that holds it still, so a current does not bend the curve.
     // Metres astern run it backwards; the turn keeps its sign.
     bool startCurve(float metres, float speed, float turn, uint64_t now,
-                    const vision_speed_bench::Receiver& sample) {
+                    const vision_speed_bench::Receiver& sample, float heading = NAN) {
         if (!(std::fabs(metres) > 0.0f) || !std::isfinite(turn)) return false;
-        if (!start(0.0f, speed, false, now, sample)) return false;
+        if (!start(0.0f, speed, false, now, sample, heading)) return false;
         curve_m_ = metres;
         curve_turn_ = turn;
         curve_cap_ = speed;
@@ -125,12 +125,14 @@ public:
     float travelled() const { return controller_.travelled(); }
 
     bool start(float metres, float speed, bool sway, uint64_t now,
-               const vision_speed_bench::Receiver& sample) {
+               const vision_speed_bench::Receiver& sample, float heading = NAN) {
+        // Along the heading being held, when the caller knows it: the hull swings on it.
+        const float reference = std::isfinite(heading) ? heading : pose_.yaw;
         // Any speed the receiver would still take: Arati's are 130 to 190 ms old when they come, every 70 ms, so
         // the 250 ms this once asked for refused a leg when a single one was missed.
         if (!poseValid(now) || !sample.fresh(now)) return false;
         float vx, vy, vx_variance, vy_variance;
-        if (!cameraInLegFrame(sample, now, pose_.yaw, vx, vy, vx_variance, vy_variance)) return false;
+        if (!cameraInLegFrame(sample, now, reference, vx, vy, vx_variance, vy_variance)) return false;
         velocity_estimator::Estimator candidate;
         candidate.configure(estimator_.config());
         candidate.reset(sample.capture_us, vx, vy);
@@ -148,7 +150,7 @@ public:
         hold_ = false;
         curve_m_ = 0;
         loss_ = Loss::NONE;
-        reference_yaw_ = pose_.yaw;
+        reference_yaw_ = reference;
         leg_generation_ = pose_.generation;
         last_capture_us_ = sample.capture_us;
         last_predict_us_ = now;

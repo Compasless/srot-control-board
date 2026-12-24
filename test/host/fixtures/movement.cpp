@@ -217,6 +217,41 @@ static void checkLegsInACurrent() {
     }
     forget();
 }
+// Ten legs, each begun as a wave has the hull swung 5 degrees to starboard: they lie on one line,
+// and four relative quarter turns come back to the heading they began on. Without the held heading
+// each locks the swing: 10 legs walked 14 degrees off (simulated board, 2026-12-24).
+static void checkMovesKeepTheHeldHeading() {
+    using movement::Type;
+    constexpr float swing = 5 * (float)M_PI / 180;
+    const auto run = [&](Type type, float primary, float aux, int times, bool told) {
+        host_millis += 60100;
+        Sea sea(0, true, 0);
+        float held = 0;
+        for (int k = 0; k < times; ++k) {
+            sea.yaw = held + swing;
+            for (int i = 0; i < 20; ++i) sea.step(false);
+            movement::start(type, primary, .2f, 0, aux, 60, sea.yaw, .4f, told ? held : NAN);
+            for (int i = 0; i < 4000 && movement::outcome() == MoveOutcome::NONE; ++i) sea.step(true);
+            assert(movement::outcome() == MoveOutcome::REACHED);
+            assert(isfinite(sea.lock));
+            held = sea.lock;
+        }
+        return End{sea.n, sea.e, held};
+    };
+    const End straight = run(Type::DIST, .5f, 0, 10, true), walked = run(Type::DIST, .5f, 0, 10, false);
+    printf("ten 0.5 m legs on a swinging hull: %.3f m aside, heading %.2f deg; each on its own heading %.3f m, %.1f deg\n",
+           straight.e, straight.yaw * 57.3f, walked.e, walked.yaw * 57.3f);
+    assert(fabsf(straight.e) < .05f && fabsf(straight.yaw) < 1e-4f && fabsf(straight.n - 5) < .1f);
+    assert(walked.e > 1 && walked.yaw > 9 * swing);          // the defect, or this proves nothing
+    const End round = run(Type::TURN, 90, 0, 4, true);
+    assert(fabsf(atan2f(sinf(round.yaw), cosf(round.yaw))) < 1e-3f);
+    // Half a radian off is not a hull holding that heading: the leg takes its own.
+    movement::start(Type::HOLD, 1, 0, 0, 0, 5, .5f, .4f, 0);
+    const auto d = tick(.4f, true, .5f);
+    assert(d.yaw_lock_valid && fabsf(d.yaw_lock - .5f) < 1e-6f);
+    movement::cancel(.4f, true);
+    host_millis += 60100;
+}
 static void checkMovesHoldTheirPoint() {
     using movement::Type;
     const float rate = g_params.move_depth_rate, yaw_rate = g_params.move_yaw_rate;
@@ -594,6 +629,7 @@ int main() {
 #ifdef SROT_FUSED_DISTANCE
     checkMovesHoldTheirPoint();
     checkLegsInACurrent();
+    checkMovesKeepTheHeldHeading();
 #endif
     puts("movement: command bounds, heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries, signed ARC and full relative turns");
 }

@@ -38,7 +38,8 @@ void resetRateMeasurement();
 // The rate command computed for the current control tick, before the PID target filter.
 bool trackingTarget(rotation::Vector& target);
 const control_trace::Controllers& controlTrace();
-// Preserve the rate PIDs and shaped commands during an armed mode handoff.
+// Preserve the rate PIDs and shaped commands during an armed mode handoff, and the heading if
+// one is being held: a change of mode is not a request to turn.
 void handoff();
 float headingRate(rotation::Vector bodyRates);
 // The yaw rate that closes a heading error on the braking curve ATC_ACC_Y_MAX allows,
@@ -70,6 +71,11 @@ private:
 // wherever the completion threshold happened to stop. A subsequent yaw stick/demand
 // still overrides this — the pilot (or a yaw command) always wins.
 void holdYaw(float yaw_rad);
+// The heading being held right now (rad), or NaN while the hull is being steered, is still braking
+// a turn, or no heading was held in the last few ticks. A new move flies along this, not along
+// wherever the last wave left the hull: each move used to lock the heading of the moment, and a
+// run of ten walked 14 degrees off (simulated board, 2026-12-24).
+float heldHeading();
 // Hold the yaw rate integrator for the next rate update only (a board turn's cruise).
 void holdYawRateIntegratorThisTick();
 
