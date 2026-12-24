@@ -39,8 +39,10 @@ float update(float stick_throttle, float meas_depth, float dt, float& target_out
 
 // SURFACE, one step. The target rises toward 0 at SURFACE_ASCENT_M_S instead of
 // stepping there, so the heave demand stays clear of saturation and the attitude keeps
-// its thrust; shallower than FS_SURFACE_DEPTH_M the hull is floating, and no thrust
-// pushes it up (it would only draw air into the vertical tunnels and drain the pack).
+// its thrust. Shallower than FS_SURFACE_DEPTH_M, once it has risen no further for
+// SURFACE_TOP_MS, it is held SURFACE_UNDER_M under its shallowest: a hull that floats needs
+// no thrust for that (pushing would only draw air into the tunnels and drain the pack), and
+// a heavy one does not sink again.
 float surface(float meas_depth, float dt);
 
 // Directly set the held depth target (used by PATTERN headroom moves).

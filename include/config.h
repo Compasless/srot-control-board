@@ -843,6 +843,8 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // saturated the vertical pair in water (2026-12-14): 3-4.5 cm/s up, nose up to 31 deg.
 // Disarmed, the same hull rose ~10 cm/s; this is faster than either.
 #define SURFACE_ASCENT_M_S      0.25f
+#define SURFACE_TOP_MS          1500        // near the surface and no shallower for this long: it is up
+#define SURFACE_UNDER_M         0.06f       // m: held this far under the shallowest it reached
                                             // (5 s tolerates a few missed beats over lossy LoRa;
                                             //  USB/UDP heartbeat at 1 Hz reliably, so still safe)
 
