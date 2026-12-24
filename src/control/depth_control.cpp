@@ -305,29 +305,37 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
 }
 
 SROT_FLIGHT_IRAM float surface(float meas_depth, float dt) {
-    if (isfinite(meas_depth) && meas_depth < FS_SURFACE_DEPTH_M) {
-        // Floating. Hold no integrator against a target the hull is already above.
-        s_pid.reset();
-        s_target = fmaxf(0.0f, meas_depth);
-        s_prev_out = 0;
-        s_out_ready = true;
-        s_last_err = 0;
-        s_last_out = 0;
-        s_last_run_ms = millis();
-#ifdef SROT_ICM_CONTROL
-        s_updated = true;
-#endif
-        return 0.0f;
-    }
     // Entered from a mode that ran no depth loop: start the ascent where the hull is,
     // not from a stale target. And never hold a target below a hull that is rising
     // faster than the ramp on its own buoyancy: that would push it back down.
-    if (!outputFresh() || !isfinite(s_target)) reset(meas_depth);
-    if (isfinite(meas_depth)) s_target = fminf(s_target, meas_depth);
-    s_target = fmaxf(0.0f, s_target - SURFACE_ASCENT_M_S * dt);
-    s_target_rate = s_target > 0.0f ? -SURFACE_ASCENT_M_S : 0.0f;   // rising: negative down-rate
+    static float s_top = INFINITY, s_smooth = 0;      // the shallowest it has been near the surface
+    static uint32_t s_rose_ms = 0;
+    const uint32_t now = millis();
+    if (!outputFresh() || !isfinite(s_target)) { reset(meas_depth); s_top = INFINITY; }
+    const bool near = isfinite(meas_depth) && meas_depth < FS_SURFACE_DEPTH_M;
+    if (near) {
+        if (!isfinite(s_top)) { s_smooth = meas_depth; s_top = meas_depth; s_rose_ms = now; }
+        s_smooth += dt / (0.3f + dt) * (meas_depth - s_smooth);     // the sensor's own noise is 1 cm
+        if (s_smooth < s_top - 0.005f) { s_top = s_smooth; s_rose_ms = now; }
+    } else if (!isfinite(meas_depth) || meas_depth > FS_SURFACE_DEPTH_M + 0.1f) {
+        s_top = INFINITY;                                          // not up yet, or sunk again
+    }
+    if (isfinite(s_top) && now - s_rose_ms >= SURFACE_TOP_MS) {
+        // It rises no further, so this is the surface for this hull. Hold it just under: one
+        // that floats needs no thrust for that, a heavy one is kept up.
+        s_target = s_top + SURFACE_UNDER_M;
+        s_target_rate = 0.0f;
+    } else {
+        if (isfinite(meas_depth)) s_target = fminf(s_target, meas_depth);
+        s_target = fmaxf(0.0f, s_target - SURFACE_ASCENT_M_S * dt);
+        s_target_rate = s_target > 0.0f ? -SURFACE_ASCENT_M_S : 0.0f;   // rising: negative down-rate
+    }
     float target;
-    return update(0, meas_depth, dt, target);
+    const float out = update(0, meas_depth, dt, target);
+    if (out >= 0.0f || !isfinite(s_top)) return out;
+    s_prev_out = 0;                                                // up here, never push it down
+    s_last_out = 0;
+    return 0.0f;
 }
 
 // --- OBSERVABILITY: prove the sign without arming ----------------------------

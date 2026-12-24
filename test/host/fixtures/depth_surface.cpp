@@ -4,48 +4,76 @@
 // pitch authority went with it, the hull rose 3 to 4.5 cm/s nose up to 31 degrees, and
 // once floating it kept pushing up at full power until the pack was flat. Disarmed, the
 // same hull rose ~10 cm/s on its own. Bars: the heave demand never saturates on the way
-// up, the hull still rises at least as fast as SURFACE_ASCENT_M_S allows, and once it is
-// floating (shallower than FS_SURFACE_DEPTH_M) no thrust pushes it up.
+// up, and the hull rises at least as fast as SURFACE_ASCENT_M_S allows. At the top a hull
+// that floats gets no thrust, and one that is heavy (the pool hull of 2026-12-18 hung on
+// 5 % throttle) is held there: cutting its lift at FS_SURFACE_DEPTH_M left it pulsing at
+// 0.25 m and then sinking (found in the simulator, 2026-12-24).
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include "config.h"
 #include "comms/params.h"
 #include "control/depth_control.h"
 
 Params g_params{};
 
+constexpr float dt = .002f;
+static float bar_noise() {                  // about 1 cm, as the installed sensor reads
+    static uint32_t x = 1;
+    x = x * 1664525u + 1013904223u;
+    return (float(x >> 16) / 65536.0f - .5f) * .03f;
+}
+
+// Up for 60 s from 2 m. `weight` is its push at rest, m/s^2, positive when it floats; it loses
+// buoyancy as its top leaves the water, 6 cm down.
+static void ascend(const char* name, float weight, float& deepest_late, float& push_late) {
+    constexpr float authority = 0.5f, drag = 1.0f, top = .06f;
+    float z = 2.0f, w = 0, peak = 0, surfacedAt = -1;
+    deepest_late = 0; push_late = 0;
+    host_millis += 60000;
+    depth::reset(z);
+    for (int i = 0; i < 30000; ++i) {
+        host_millis += 2;
+        static float seen = 2.0f;
+        if (i % 25 == 0) { depth::setPressureSampleStamp(host_millis); seen = z + bar_noise(); }
+        const float out = depth::surface(seen, dt);
+        if (z > FS_SURFACE_DEPTH_M + 0.05f) peak = fmaxf(peak, fabsf(out));
+        if (z < FS_SURFACE_DEPTH_M && surfacedAt < 0) surfacedAt = i * dt;
+        if (i > 15000) {                    // the last half minute
+            deepest_late = fmaxf(deepest_late, z);
+            push_late += out / 15000;
+            if (out < 0.0f) std::abort();   // never back down
+        }
+        const float up = authority * out + weight - (z < top ? 40.0f * (top - z) : 0.0f) + drag * w;
+        w -= up * dt;
+        z += w * dt;
+        assert(depth::target() >= 0.0f);
+    }
+    std::fprintf(stderr, "SURFACE from 2 m, %s: peak heave %.3f, at the float band after %.1f s, then no deeper than %.2f m on %.3f of thrust\n",
+                name, peak, surfacedAt, deepest_late, push_late);
+    assert(peak < 0.9f);                                     // never saturated on the way up
+    assert(surfacedAt > 0 && surfacedAt < (2.0f - FS_SURFACE_DEPTH_M) /
+           (g_params.depth_vel_max > 0 ? g_params.depth_vel_max : SURFACE_ASCENT_M_S) + 6.0f);
+}
+
 int main() {
     g_params.depth_p = 1.2f; g_params.depth_i = 0.3f; g_params.depth_d = 0.2f;
     g_params.depth_flte = 2; g_params.depth_slew = 2;
-    constexpr float dt = .002f;
-    // A hull 50 g heavy (the worse case for surfacing), heave authority 0.5 m/s^2 per unit,
-    // water drag that caps it near 0.5 m/s at full output.
-    constexpr float heavy = -0.05f, authority = 0.5f, drag = 1.0f;
-    float z = 2.0f, w = 0;                  // depth (down) and its rate
-    depth::reset(z);
-    float peak = 0, surfacedAt = -1;
-    for (int i = 0; i < 30000; ++i) {
-        host_millis = 1000 + i * 2;
-        if (i % 25 == 0) depth::setPressureSampleStamp(host_millis);
-        const float out = depth::surface(z, dt);
-        if (z > FS_SURFACE_DEPTH_M + 0.05f) peak = fmaxf(peak, fabsf(out));
-        if (z < FS_SURFACE_DEPTH_M) {
-            assert(out <= 0.0f);           // floating: never push up
-            if (surfacedAt < 0) surfacedAt = i * dt;
-        }
-        const float up = authority * out + heavy - drag * (-w);   // w is down-rate
-        w -= up * dt;
-        z += w * dt;
-        if (z < 0) { z = 0; w = 0; }
-        assert(depth::target() >= 0.0f);
+    float deepest, push;
+    g_params.depth_pos_p = DEF_DEPTH_POS_P; g_params.depth_vel_p = DEF_DEPTH_VEL_P;
+    g_params.depth_vel_i = DEF_DEPTH_VEL_I; g_params.depth_trim = DEF_DEPTH_TRIM;
+    for (float cascade : {0.0f, DEF_DEPTH_VEL_MAX}) {        // the single loop and the cascade
+        g_params.depth_vel_max = cascade;
+        ascend("50 g heavy", -0.05f, deepest, push);
+        assert(deepest < 0.14f);                             // up there, and it stays
+        ascend("floating", 0.05f, deepest, push);
+        assert(deepest < 0.14f && push < 0.01f);             // and this one's motors rest
     }
-    std::printf("SURFACE from 2 m: peak heave %.3f, at the float band after %.1f s\n",
-                peak, surfacedAt);
-    assert(peak < 0.9f);                                     // never saturated on the way up
-    assert(surfacedAt > 0 && surfacedAt < (2.0f - FS_SURFACE_DEPTH_M) / SURFACE_ASCENT_M_S + 6.0f);
+    g_params.depth_vel_max = 0;
 
     // A hull below the band rising on its own buoyancy is not pushed down out of it.
+    host_millis += 60000;
     depth::reset(0.4f);
     float out = 0;
     for (int i = 0; i < 2000; ++i) { host_millis += 2; out = depth::surface(0.4f, dt); }

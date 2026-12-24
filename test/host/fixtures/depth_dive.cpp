@@ -135,7 +135,7 @@ int main() {
         assert(fabsf(depth::holdTrim() - 0.05f) < 0.02f);
     }
 
-    // SURFACE in the cascade still never pushes a floating hull up.
+    // SURFACE in the cascade brings a heavy hull to the top and keeps it there, never pushing it down.
     gains(true, 0.05f);
     depth::reset(0.6f);
     float z = 0.6f, w = 0.0f;
@@ -143,12 +143,12 @@ int main() {
         host_millis = 200000 + i * 2;
         if (i % 18 == 0) depth::setPressureSampleStamp(host_millis);
         const float out = depth::surface(z, 0.002f);
-        if (z < FS_SURFACE_DEPTH_M) assert(out <= 0.0f);
+        if (z < FS_SURFACE_DEPTH_M) assert(out >= 0.0f);
         const float up = 1.5f * (out - 0.05f) + 6.0f * w * fabsf(w);
         w -= up * 0.002f; z += w * 0.002f;
         if (z < 0.0f) { z = 0.0f; w = 0.0f; }
     }
-    assert(z < FS_SURFACE_DEPTH_M + 0.02f);
+    assert(z < 0.10f);
 
     // The ramp: braked into the goal, exact at the end, both directions.
     float rate = 0, x = 0;
