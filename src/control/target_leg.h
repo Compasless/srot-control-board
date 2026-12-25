@@ -107,19 +107,21 @@ public:
         if (standoff_ < 0.0f) return past(seen, leg, now, flow, yaw, dt, cap, heading, forward, right);
         const bool here = seen != nullptr;
         float off = 0, ahead = 0;
-        bool sure = false;
+        bool sure = false, above = false;
         if (here) {
             const target_track::Track& t = *seen;
             const float n = t.north(), e = t.east(), r = t.range();
             const bool ranged = t.along() < std::fmax(SURE_RANGE * r, SURE_OVER);
-            if ((axes_ & TURN) && r > TOO_NEAR)
+            // From above it a thing lies in no direction: the bow stays as it was, and is not asked where it points.
+            above = stopsOver() && r < UNDER;
+            if ((axes_ & TURN) && r > TOO_NEAR && !above)
                 want_ += clamp(angle(t.heading() - want_), SLEW * dt);
             // In the leg's frame, which is the heading it started on.
             const float c = std::cos(course_), s = std::sin(course_);
             const float x = c * n + s * e, y = c * e - s * n;
             if (ranged && (axes_ & AHEAD) && (axes_ & TURN)) {
                 // Along the line of sight, wherever that points.
-                const float left = r > TOO_NEAR ? 1.0f - standoff_ / r : 0.0f, on = left * bowFirst(t.heading() - yaw, std::fabs(left) * r);
+                const float left = r > TOO_NEAR ? 1.0f - standoff_ / r : 0.0f, on = left * (above ? 1.0f : bowFirst(t.heading() - yaw, std::fabs(left) * r));
                 goTo(leg, x * on, y * on);
                 ahead = left * r;
             } else if (ranged && flies_) {
@@ -128,7 +130,7 @@ public:
                 if (axes_ & AHEAD) ahead = x - standoff_;
                 if (axes_ & ASIDE) off = y;
             }
-            sure = t.across() < std::fmax((axes_ & AHEAD) && standoff_ < UNDER ? SURE_OVER : SURE_M, FACING * r) && (!flies_ || ranged);
+            sure = above || t.across() < std::fmax(stopsOver() ? SURE_OVER : SURE_M, FACING * r) && (!flies_ || ranged);
             left_ = std::fmax(std::fabs(ahead), std::fabs(off));
         }
         heading = want_;
@@ -136,11 +138,12 @@ public:
             forward = right = 0;
             return Status::NO_SPEED;
         }
-        if (!here ? time_ > FIRST_S : lost(*seen, !(axes_ & AHEAD) || standoff_ >= UNDER, (axes_ & AHEAD) && standoff_ < UNDER ? SURE_OVER : LOST_OVER)) return Status::NOT_SEEN;
+        // Right above it nothing more is asked of its place: "across" the line of sight is no direction there, and the camera below looks.
+        if (!here ? time_ > FIRST_S : !above && lost(*seen, !(axes_ & AHEAD) || standoff_ >= UNDER, stopsOver() ? SURE_OVER : LOST_OVER)) return Status::NOT_SEEN;
         // Where the bow points on the whole: a wave that rocks it is not a turn left undone.
         facing_ += (angle(want_ - yaw) - facing_) * dt / (ROCKING_S + dt);
         const bool there = sure && std::fabs(off) < ASIDE_M && std::fabs(ahead) < AHEAD_M &&
-            (!(axes_ & TURN) || (std::fabs(facing_) < FACING && std::fabs(angle(seen->heading() - want_)) < FACING)) &&
+            (!(axes_ & TURN) || stopsOver() || (std::fabs(facing_) < FACING && std::fabs(angle(seen->heading() - want_)) < FACING)) &&
             (!flies_ || leg.speed() < SLOW);
         settled_ = there ? settled_ + dt : 0.0f;
         return settled_ >= SETTLE_S ? Status::REACHED : Status::RUNNING;
@@ -150,6 +153,7 @@ public:
     bool flies() const { return flies_; }
 
 private:
+    bool stopsOver() const { return (axes_ & AHEAD) && standoff_ < UNDER; }
     static bool lost(const target_track::Track& t, bool in_view, float over = LOST_OVER) {
         return t.age() > LOST_S && ((in_view && t.range() < IN_SIGHT) || t.across() > std::fmax(LOST_SHARE * t.range(), over));
     }
