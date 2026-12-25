@@ -40,7 +40,10 @@ public:
     static constexpr float SETTLE_S = 0.4f;
     static constexpr float ROCKING_S = 1.0f;
     static constexpr float FIRST_S = 3.0f;          // to be seen at all
-    static constexpr float LOST_S = 5.0f;           // unseen for this long: say so
+    static constexpr float LOST_S = 5.0f;           // unseen for this long...
+    static constexpr float IN_SIGHT = 2.5f;         // ...from as near as this, or
+    static constexpr float LOST_SHARE = 0.2f;       // its direction known to no better than this: say so. A thing seen from
+                                                    // the gate is flown to across the pool on what is remembered of it
     static constexpr float SURE_M = 0.06f;          // 1 sigma across the line of sight
     static constexpr float SURE_RANGE = 0.25f;      // of the range, before going AHEAD or ASIDE on it
     static constexpr float TOO_NEAR = 0.4f;         // m: a direction means nothing any more
@@ -108,7 +111,7 @@ public:
             forward = right = 0;
             return Status::NO_SPEED;
         }
-        if (!here ? time_ > FIRST_S : seen->age() > LOST_S) return Status::NOT_SEEN;
+        if (!here ? time_ > FIRST_S : lost(*seen)) return Status::NOT_SEEN;
         // Where the bow points on the whole: a wave that rocks it is not a turn left undone.
         facing_ += (angle(want_ - yaw) - facing_) * dt / (ROCKING_S + dt);
         const bool there = sure && std::fabs(off) < ASIDE_M && std::fabs(ahead) < AHEAD_M &&
@@ -122,6 +125,9 @@ public:
     bool flies() const { return flies_; }
 
 private:
+    static bool lost(const target_track::Track& t) {
+        return t.age() > LOST_S && (t.range() < IN_SIGHT || t.across() > LOST_SHARE * t.range());
+    }
     // Into it or through it. The goal lies beyond the thing, so nothing on the way asks the hull to slow.
     Status past(const target_track::Track* seen, fused_distance::Leg& leg, uint64_t now,
                 const vision_speed_bench::Receiver& flow, float dt, float cap, float& heading, float& forward, float& right) {
@@ -155,7 +161,7 @@ private:
         }
         slow_ = touching_ && leg.speed() < STOPPED * speed_ ? slow_ + dt : 0.0f;
         if (on_ && (left_ <= 0.0f || slow_ > STOPPED_S)) return Status::REACHED;
-        if (!seen ? time_ > FIRST_S : !on_ && seen->age() > LOST_S) return Status::NOT_SEEN;
+        if (!seen ? time_ > FIRST_S : !on_ && lost(*seen)) return Status::NOT_SEEN;
         return Status::RUNNING;
     }
     static float angle(float a) { return std::remainder(a, 6.28318530718f); }

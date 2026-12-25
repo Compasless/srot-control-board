@@ -7,7 +7,8 @@
 //     standoff (a tenth of the range: the size's own error), in a current, inside 40 s;
 //   - on the way the sideways demand changes sign less than once a second;
 //   - TURN | AHEAD ends facing it within 2 degrees and inside 15 s with the bow rocking 4, TURN alone within 2;
-//   - a thing never seen ends NOT_SEEN after 3 s, one that vanished after 5 s, with no push after it;
+//   - a thing never seen ends NOT_SEEN after 3 s; one seen from 15 m that then vanished is flown to until the hull is 2.5 m
+//     from its place, within half a metre of that, and given up there with no push after it;
 //   - pictures missing for 3 s on the way change nothing;
 //   - without floor speed a flight ends NO_SPEED, and a TURN still turns;
 //   - TURN | AHEAD with -0.4 m goes past the thing within 8 cm of its middle, at nine tenths of the speed asked for or more
@@ -127,7 +128,10 @@ int main() {
     { Rig r; r.sees = false; r.rest(1);
       assert(r.go(ASIDE, 0, .3f, 40, took, 0, 1e9f) == Status::NOT_SEEN && took > 2.9f && took < 3.2f); }
     { Rig r; r.tn = 15; r.rest(1);
-      assert(r.go(ASIDE | AHEAD, 1, .2f, 60, took, 2, 1e9f) == Status::NOT_SEEN && took > 6.5f && took < 7.5f); }
+      assert(r.go(ASIDE | AHEAD, 1, .5f, 60, took, 2, 1e9f) == Status::NOT_SEEN);
+      const float near = std::hypot(r.tn - r.n, r.te - r.e);
+      std::printf("remembered: given up %.2f m from it\n", near);
+      assert(near > 1.9f && near < 3.1f); }
     for (int k = 0; k < 8; ++k) {
         Rig r; r.noise.s = 11 + 7 * k; r.te = -1.5f + .4f * k; r.rest(1);
         float miss = 9, there = 0;
