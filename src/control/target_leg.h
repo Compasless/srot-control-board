@@ -41,11 +41,14 @@ public:
     static constexpr float ROCKING_S = 1.0f;
     static constexpr float FIRST_S = 3.0f;          // to be seen at all
     static constexpr float LOST_S = 5.0f;           // unseen for this long...
-    static constexpr float IN_SIGHT = 2.5f;         // ...from as near as this, or
+    static constexpr float IN_SIGHT = 2.5f;         // ...from as near as this, where it ought to be seen, or
+    static constexpr float UNDER = 1.0f;            // m: stopping nearer than this the hull is over it, and the camera ahead past it
+    static constexpr float LOST_OVER = 0.25f;       // m, over a thing: nearly the half of a drum
     static constexpr float LOST_SHARE = 0.2f;       // its direction known to no better than this: say so. A thing seen from
                                                     // the gate is flown to across the pool on what is remembered of it
     static constexpr float SURE_M = 0.06f;          // 1 sigma across the line of sight
     static constexpr float SURE_RANGE = 0.25f;      // of the range, before going AHEAD or ASIDE on it
+    static constexpr float SURE_OVER = 0.15f;       // m, stopping over a thing: half the radius of a drum
     static constexpr float TOO_NEAR = 0.4f;         // m: a direction means nothing any more
     static constexpr float SLEW = 0.35f;            // rad/s: the heading asked for moves no faster
     // Going past: from here on the line is kept as it is. The bow is 0.35 m ahead of the middle, a
@@ -87,7 +90,7 @@ public:
         if (here) {
             const target_track::Track& t = *seen;
             const float n = t.north(), e = t.east(), r = t.range();
-            const bool ranged = t.along() < SURE_RANGE * r;
+            const bool ranged = t.along() < std::fmax(SURE_RANGE * r, SURE_OVER);
             if ((axes_ & TURN) && r > TOO_NEAR)
                 want_ += clamp(angle(t.heading() - want_), SLEW * dt);
             // In the leg's frame, which is the heading it started on.
@@ -103,7 +106,7 @@ public:
                 if (axes_ & AHEAD) ahead = x - standoff_;
                 if (axes_ & ASIDE) off = y;
             }
-            sure = t.across() < std::fmax(SURE_M, FACING * r) && (!flies_ || ranged);
+            sure = t.across() < std::fmax((axes_ & AHEAD) && standoff_ < UNDER ? SURE_OVER : SURE_M, FACING * r) && (!flies_ || ranged);
             left_ = std::fmax(std::fabs(ahead), std::fabs(off));
         }
         heading = want_;
@@ -111,7 +114,7 @@ public:
             forward = right = 0;
             return Status::NO_SPEED;
         }
-        if (!here ? time_ > FIRST_S : lost(*seen)) return Status::NOT_SEEN;
+        if (!here ? time_ > FIRST_S : lost(*seen, !(axes_ & AHEAD) || standoff_ >= UNDER)) return Status::NOT_SEEN;
         // Where the bow points on the whole: a wave that rocks it is not a turn left undone.
         facing_ += (angle(want_ - yaw) - facing_) * dt / (ROCKING_S + dt);
         const bool there = sure && std::fabs(off) < ASIDE_M && std::fabs(ahead) < AHEAD_M &&
@@ -125,8 +128,8 @@ public:
     bool flies() const { return flies_; }
 
 private:
-    static bool lost(const target_track::Track& t) {
-        return t.age() > LOST_S && (t.range() < IN_SIGHT || t.across() > LOST_SHARE * t.range());
+    static bool lost(const target_track::Track& t, bool in_view) {
+        return t.age() > LOST_S && ((in_view && t.range() < IN_SIGHT) || t.across() > std::fmax(LOST_SHARE * t.range(), LOST_OVER));
     }
     // Into it or through it. The goal lies beyond the thing, so nothing on the way asks the hull to slow.
     Status past(const target_track::Track* seen, fused_distance::Leg& leg, uint64_t now,
@@ -161,7 +164,7 @@ private:
         }
         slow_ = touching_ && leg.speed() < STOPPED * speed_ ? slow_ + dt : 0.0f;
         if (on_ && (left_ <= 0.0f || slow_ > STOPPED_S)) return Status::REACHED;
-        if (!seen ? time_ > FIRST_S : !on_ && lost(*seen)) return Status::NOT_SEEN;
+        if (!seen ? time_ > FIRST_S : !on_ && lost(*seen, true)) return Status::NOT_SEEN;
         return Status::RUNNING;
     }
     static float angle(float a) { return std::remainder(a, 6.28318530718f); }

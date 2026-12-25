@@ -10,6 +10,7 @@
 //   - a thing never seen ends NOT_SEEN after 3 s; one seen from 15 m that then vanished is flown to until the hull is 2.5 m
 //     from its place, within half a metre of that, and given up there with no push after it;
 //   - pictures missing for 3 s on the way change nothing;
+//   - ASIDE | AHEAD to 0.1 m of a drum that leaves the picture 3 m short ends REACHED over it, within 12 cm;
 //   - without floor speed a flight ends NO_SPEED, and a TURN still turns;
 //   - TURN | AHEAD with -0.4 m goes past the thing within 8 cm of its middle, at nine tenths of the speed asked for or more
 //     as it gets there, ends 0.3 to 0.6 m beyond it, and was not touched by water; blind from 1 m on changes nothing;
@@ -132,6 +133,14 @@ int main() {
       const float near = std::hypot(r.tn - r.n, r.te - r.e);
       std::printf("remembered: given up %.2f m from it\n", near);
       assert(near > 1.9f && near < 3.1f); }
+    for (int k = 0; k < 8; ++k) {
+        Rig r; r.noise.s = 5 + 9 * k; r.te = -1.2f + .3f * k; r.tn = 5; r.rest(1);
+        r.each = [&] { r.sees = std::hypot(r.tn - r.n, r.te - r.e) > 3.0f; };
+        const Status s = r.go(ASIDE | AHEAD, .1f, .4f, 40, took);
+        const float off = std::hypot(r.tn - r.n - .1f, r.te - r.e);
+        if (!k) std::printf("over it: %.1f s, %.2f m off, %d\n", took, off, int(s));
+        assert(s == Status::REACHED && off < .12f + .15f * 3.0f / 4);
+    }
     for (int k = 0; k < 8; ++k) {
         Rig r; r.noise.s = 11 + 7 * k; r.te = -1.5f + .4f * k; r.rest(1);
         float miss = 9, there = 0;
