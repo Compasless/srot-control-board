@@ -54,7 +54,9 @@ public:
                                                     // the gate is flown to across the pool on what is remembered of it
     static constexpr float SURE_M = 0.06f;          // 1 sigma across the line of sight
     static constexpr float SURE_RANGE = 0.25f;      // of the range, before going AHEAD or ASIDE on it
-    static constexpr float SURE_OVER = 0.15f;       // m, stopping over a thing: half the radius of a drum
+    // m, stopping over a thing: from there the camera below looks, and it finds a drum 0.7 m off its middle at 1 m of height. The
+    // camera ahead loses a drum 3.7 m before the hull is over it, 11 s of way: at half this it was given up 0.9 m short.
+    static constexpr float SURE_OVER = 0.40f;
     static constexpr float TOO_NEAR = 0.4f;         // m: a direction means nothing any more
     static constexpr float SLEW = 0.35f;            // rad/s: the heading asked for moves no faster
     // Going past: from here on the line is kept as it is. The bow is 0.35 m ahead of the middle, a
@@ -134,7 +136,7 @@ public:
             forward = right = 0;
             return Status::NO_SPEED;
         }
-        if (!here ? time_ > FIRST_S : lost(*seen, !(axes_ & AHEAD) || standoff_ >= UNDER)) return Status::NOT_SEEN;
+        if (!here ? time_ > FIRST_S : lost(*seen, !(axes_ & AHEAD) || standoff_ >= UNDER, (axes_ & AHEAD) && standoff_ < UNDER ? SURE_OVER : LOST_OVER)) return Status::NOT_SEEN;
         // Where the bow points on the whole: a wave that rocks it is not a turn left undone.
         facing_ += (angle(want_ - yaw) - facing_) * dt / (ROCKING_S + dt);
         const bool there = sure && std::fabs(off) < ASIDE_M && std::fabs(ahead) < AHEAD_M &&
