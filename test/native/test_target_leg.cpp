@@ -163,6 +163,22 @@ int main() {
       const float near = std::hypot(r.tn - r.n, r.te - r.e);
       std::printf("remembered: given up %.2f m from it\n", near);
       assert(near > 1.9f && near < 3.1f); }
+    // Over a drum in a swell of 16 cm/s, 0.35 Hz: it is there all the time, and says so soon. Without the easing not within 8 s.
+    float slowest = 0, furthest = 0;
+    for (int k = 0; k < 12; ++k) {
+        Rig r; r.noise.s = 13 + 5 * k; r.tn = .05f + .06f; r.te = .05f - .02f * (k % 5); r.rest(1);
+        const float way = .52f * k;
+        r.each = [&] {
+            const float a = .35f * std::cos(1e-6f * float(r.now) * 6.2831853f * .35f + way);
+            r.cn = a * std::cos(way); r.ce = a * std::sin(way);
+        };
+        const Status s = r.go(ASIDE | AHEAD, .05f, .2f, 8, took);
+        const float off = std::hypot(r.tn - r.n - .05f, r.te - r.e);
+        if (s != Status::REACHED) std::printf("over it in a swell, %d: not there after %.1f s, %.2f m off\n", k, took, off);
+        slowest = std::fmax(slowest, s == Status::REACHED ? took : 99.0f); furthest = std::fmax(furthest, off);
+    }
+    std::printf("over it in a swell: at the latest %.1f s, %.2f m off at the most\n", slowest, furthest);
+    assert(slowest < 5 && furthest < .15f);
     // Remembered by one place told, 18 m back and half a metre wrong, and found by the camera from 5.5 m: it is gone into. The doubt
     // is that of the run it was given up in, about 1.15 m across the line as it comes into view.
     for (int k = 0; k < 8; ++k) {

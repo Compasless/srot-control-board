@@ -57,6 +57,11 @@ public:
     static constexpr float AHEAD_M = 0.10f;
     static constexpr float SLOW = 0.05f;            // m/s
     static constexpr float SETTLE_S = 0.4f;
+    // Once it has been there, each second allows this much more, as at the end of a measured leg (fused_distance.h) and to the same
+    // most: in a swell it stands over a drum all the time and is slow for 0.4 s only by luck. A ball was held 4 cm off the middle of
+    // one after 5 s of it (simulated, 2026-12-26).
+    static constexpr float EASE_M = fused_distance::Leg::EASE_MPS, EASE_M_MOST = 0.10f;
+    static constexpr float EASE_SLOW = fused_distance::Leg::EASE_MPS2, EASE_SLOW_MOST = 0.15f;
     static constexpr float ROCKING_S = 1.0f;
     static constexpr float FIRST_S = 3.0f;          // to be seen, or seen again
     static constexpr float LOST_S = 5.0f;           // unseen for this long...
@@ -100,7 +105,7 @@ public:
                fused_distance::Leg& leg, uint64_t now, const vision_speed_bench::Receiver& flow) {
         axes_ = axes; standoff_ = standoff; name_ = name; speed_ = speed; slow_ = 0;
         want_ = heading; course_ = heading;
-        time_ = settled_ = left_ = 0;
+        time_ = settled_ = left_ = been_ = 0;
         facing_ = 1.0f;
         on_ = touching_ = false;
         round_ = 0;
@@ -162,9 +167,11 @@ public:
         if (time_ > FIRST_S && (!here || (!above && lost(*seen, !(axes_ & AHEAD) || standoff_ >= UNDER, stopsOver() ? LOST_ABOVE : LOST_OVER)))) return Status::NOT_SEEN;
         // Where the bow points on the whole: a wave that rocks it is not a turn left undone.
         facing_ += (angle(want_ - yaw) - facing_) * dt / (ROCKING_S + dt);
-        const bool there = sure && std::fabs(off) < ASIDE_M && std::fabs(ahead) < AHEAD_M &&
+        if (been_ > 0.0f || (here && sure && std::fabs(off) < ASIDE_M && std::fabs(ahead) < AHEAD_M)) been_ += dt;
+        const float more = std::fmin(EASE_M * been_, EASE_M_MOST);
+        const bool there = sure && std::fabs(off) < ASIDE_M + more && std::fabs(ahead) < AHEAD_M + more &&
             (!(axes_ & TURN) || stopsOver() || (std::fabs(facing_) < FACING && std::fabs(angle(seen->heading() - want_)) < FACING)) &&
-            (!flies_ || leg.speed() < SLOW);
+            (!flies_ || leg.speed() < SLOW + std::fmin(EASE_SLOW * been_, EASE_SLOW_MOST));
         settled_ = there ? settled_ + dt : 0.0f;
         return settled_ >= SETTLE_S ? Status::REACHED : Status::RUNNING;
     }
@@ -251,7 +258,7 @@ private:
     float away_n_ = NAN, away_e_ = NAN;             // what is kept clear of, and the side it is passed on: 1 right, -1 left
     int round_ = 0;
     float way_n_ = 1, way_e_ = 0;                    // the line kept, once it is kept
-    float standoff_ = 0, want_ = 0, course_ = 0, time_ = 0, settled_ = 0, left_ = 0, facing_ = 0;
+    float standoff_ = 0, want_ = 0, course_ = 0, time_ = 0, settled_ = 0, been_ = 0, left_ = 0, facing_ = 0;
 };
 
 }  // namespace target_leg
