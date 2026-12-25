@@ -10,6 +10,8 @@
 //   - a thing never seen ends NOT_SEEN after 3 s; one seen from 15 m that then vanished is flown to until the hull is 2.5 m
 //     from its place, within half a metre of that, and given up there with no push after it;
 //   - pictures missing for 3 s on the way change nothing;
+//   - a thing remembered from 18 m back by one place told, half a metre wrong, and seen only from 5.5 m is gone into within 10 cm; one
+//     given up from afar and asked for again as it comes into the picture is gone into as well;
 //   - ASIDE | AHEAD to 0.1 m of a drum that leaves the picture 3 m short ends REACHED over it, within 12 cm;
 //   - without floor speed a flight ends NO_SPEED, and a TURN still turns;
 //   - TURN | AHEAD with -0.4 m goes past the thing within 8 cm of its middle, at nine tenths of the speed asked for or more
@@ -161,6 +163,38 @@ int main() {
       const float near = std::hypot(r.tn - r.n, r.te - r.e);
       std::printf("remembered: given up %.2f m from it\n", near);
       assert(near > 1.9f && near < 3.1f); }
+    // Remembered by one place told, 18 m back and half a metre wrong, and found by the camera from 5.5 m: it is gone into. The doubt
+    // is that of the run it was given up in, about 1.15 m across the line as it comes into view.
+    for (int k = 0; k < 8; ++k) {
+        Rig r; r.noise.s = 3 + 7 * k; r.tn = 18; r.te = k % 2 ? .5f : -.5f; r.doubt = .19f; r.sees = false; r.rest(1);
+        target_track::Sighting told;
+        told.capture_us = r.now; told.placed = true; told.ahead = 18; told.ahead_sd = told.right_sd = .4f;
+        r.things.saw(told);
+        const auto inView = [&] {
+            const float to = std::hypot(r.tn - r.n, r.te - r.e);
+            return to < 5.5f && to > 1.0f && std::cos(std::atan2(r.te - r.e, r.tn - r.n) - r.h) > .87f;
+        };
+        float miss = 9, doubt = 0;
+        r.each = [&] {
+            r.sees = inView();
+            const float to = std::hypot(r.tn - r.n, r.te - r.e);
+            miss = std::fmin(miss, to);
+            if (to > 5.6f && r.things.find(0)) doubt = r.things.find(0)->across();
+        };
+        const Status s = r.go(TURN | AHEAD, -.4f, .4f, 90, took);
+        if (!k) std::printf("from memory, 18 m: %.1f s, %.2f m off its middle, doubt %.2f m as it came into view, %d\n", took, miss, doubt, int(s));
+        assert(s == Status::REACHED && miss < .10f);
+    }
+    // Given up from afar, and asked for again as it comes into the picture: it has three seconds to be seen again.
+    {   Rig r; r.tn = 9; r.doubt = .5f; r.sees = false; r.rest(1);
+        target_track::Sighting told;
+        told.capture_us = r.now; told.placed = true; told.ahead = 9; told.right = 1; told.ahead_sd = told.right_sd = .4f;
+        r.things.saw(told);
+        assert(r.go(TURN | AHEAD, -.4f, .4f, 60, took, 0, 1e9f) == Status::NOT_SEEN);
+        const float left = std::hypot(r.tn - r.n, r.te - r.e);
+        const Status s = r.go(TURN | AHEAD, -.4f, .4f, 60, took);
+        std::printf("given up %.1f m from it, and asked for again as it is seen: %d in %.1f s\n", left, int(s), took);
+        assert(left > 2 && s == Status::REACHED); }
     for (int k = 0; k < 8; ++k) {
         Rig r; r.noise.s = 5 + 9 * k; r.te = -1.2f + .3f * k; r.tn = 5; r.rest(1);
         r.each = [&] { r.sees = std::hypot(r.tn - r.n, r.te - r.e) > 3.0f; };
