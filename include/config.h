@@ -1053,7 +1053,9 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // Revision 27 reads LANDING_TARGET and flies to it: SROT_MOVE type 11 turns to, lines up with or
 // closes on the thing Arati's cameras see, by the place it stands (control/target_track.h,
 // control/target_leg.h). Before it the message was parsed and dropped. TGT_REC says every place kept.
-#define SROT_FW_BEHAVIOUR_REV   27
+// Revision 28 is a measured leg that sets off ahead at 0.25 m/s2 and ends in moving water (#270). The
+// wire is as it was. Early builds of it still said 27, so 27 does not tell which legs a board flies.
+#define SROT_FW_BEHAVIOUR_REV   28
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.
