@@ -72,6 +72,9 @@ public:
     bool startAim(float speed, uint64_t now, const vision_speed_bench::Receiver& sample, float heading) {
         if (!start(0.0f, speed, false, now, sample, heading)) return false;
         hold_ = aimed_ = true;
+        aim_cap_ = speed;
+        asked_x_ = estimator_.vx(); asked_y_ = estimator_.vy();
+        sum_x_ = sum_y_ = 0;
         return true;
     }
     // The point, metres ahead of and to the right of the hull on the leg's heading; an axis not
@@ -120,6 +123,7 @@ public:
     // another heading starts with them instead of from zero.
     // A sway leg's along axis is the leg frame's y.
     void integralsEarth(float& north, float& east) const {
+        if (aimed_) { rotate(reference_yaw_, sum_x_, sum_y_, north, east); return; }
         float a, c;
         controller_.integrals(a, c);
         const bool sway = controller_.sway();
@@ -128,6 +132,7 @@ public:
     void setIntegralsEarth(float north, float east) {
         float x, y;
         rotate(-reference_yaw_, north, east, x, y);
+        if (aimed_) { if (std::isfinite(x) && std::isfinite(y)) { sum_x_ = x; sum_y_ = y; } return; }
         const bool sway = controller_.sway();
         controller_.setIntegrals(sway ? y : x, sway ? x : y);
     }
@@ -230,6 +235,7 @@ public:
             estimator_.displacementSigma(controller_.sway()) > sigmaBudget()) return lost(Loss::UNCERTAINTY);
         if (!camera_fresh && !model_carries && !acceleration_valid) return lost(Loss::CAMERA_GAP);
 
+        if (aimed_) { swimToPoint(dt, cap, forward, right); return Status::RUNNING; }
         float along = 0, cross = 0;
         if (curving()) runCurve(dt);
         const auto status = controller_.update(estimator_, dt, cap, along, cross,
@@ -285,6 +291,45 @@ public:
     static constexpr uint64_t settle_age_us = 250000;
 
 private:
+    // One tick towards a point set from outside. The way there is one vector: limited, and gathered, as one. The leg's two
+    // loops each had a limit of their own, along axes fixed at the start: to a thing far off that heading both ran at it, the
+    // hull left at 45 degrees and slid past poles by 16 to 28 cm, and after a turn "ahead" was driven with the gains of a
+    // sideways push. Here each gain acts along the hull's own axis, wherever that points (simulated, 2026-12-25).
+    void swimToPoint(float dt, float output_cap, float& forward, float& right) {
+        if (!(dt > 0.0f)) return;
+        const estimated_leg::Limits lim;
+        const float x = -estimator_.displacement(false), y = -estimator_.displacement(true), far = std::hypot(x, y);
+        float ahead, aside;                                     // the way there, by the hull's own axes
+        rotate(reference_yaw_ - pose_.yaw, x, y, ahead, aside);
+        const float per_s = far > 1e-4f ? (lim.position_per_s * ahead * ahead + lim.sway_position_per_s * aside * aside) / (far * far) : 0.0f;
+        const float speed = std::fmin(aim_cap_, std::fmin(per_s * far, std::sqrt(2.0f * lim.decel * far)));
+        const float want_x = far > 1e-4f ? speed * x / far : 0.0f, want_y = far > 1e-4f ? speed * y / far : 0.0f;
+        const float dx = want_x - asked_x_, dy = want_y - asked_y_, change = std::hypot(dx, dy);
+        const float most = (speed < std::hypot(asked_x_, asked_y_) ? BRAKES : lim.surge_accel) * dt;
+        const float share = change > most ? most / change : 1.0f;
+        asked_x_ += dx * share;
+        asked_y_ += dy * share;
+        const float off_x = asked_x_ - estimator_.vx(), off_y = asked_y_ - estimator_.vy();
+        float asked_f, asked_r, off_f, off_r, sum_f, sum_r;
+        rotate(reference_yaw_ - pose_.yaw, asked_x_, asked_y_, asked_f, asked_r);
+        rotate(reference_yaw_ - pose_.yaw, off_x, off_y, off_f, off_r);
+        rotate(reference_yaw_ - pose_.yaw, sum_x_, sum_y_, sum_f, sum_r);
+        const float af = estimator_.accelPerDemand(false), ar = estimator_.accelPerDemand(true);
+        forward = estimator_.holdingDemand(false, asked_f)
+                + (af > 0.0f ? 1.0f / af : lim.fallback_gain) * lim.velocity_rad_s * (off_f + lim.integral_per_s * sum_f);
+        right = estimator_.holdingDemand(true, asked_r)
+              + (ar > 0.0f ? 1.0f / ar : lim.fallback_gain) * lim.sway_velocity_rad_s * (off_r + lim.sway_integral_per_s * sum_r);
+        const float all = std::hypot(forward, right);
+        if (all >= output_cap && all > 0.0f) {
+            forward *= output_cap / all;
+            right *= output_cap / all;
+        } else {
+            sum_x_ += off_x * dt;
+            sum_y_ += off_y * dt;
+        }
+    }
+    static constexpr float BRAKES = 1.0f;       // m/s^2: slower may be asked for sooner than faster, the approach already plans it
+    float aim_cap_ = 0, asked_x_ = 0, asked_y_ = 0, sum_x_ = 0, sum_y_ = 0;
     // One tick of the point along its curve. The hull trails it a little on the way and
     // closes on it as it slows: the point's speed fed forward bought nothing (test_curve_leg.cpp).
     void runCurve(float dt) {

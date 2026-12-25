@@ -59,10 +59,16 @@ public:
     static constexpr float SLEW = 0.35f;            // rad/s: the heading asked for moves no faster
     // Going past: from here on the line is kept as it is. The bow is 0.35 m ahead of the middle, a
     // direction from half a metre swings with every box, and the camera soon sees only a part of the thing.
+    static constexpr float LINE_AHEAD = 0.8f;       // m: steered at this far ahead on that line, so what is aside falls to a third each 0.8 m
     static constexpr float LINE_KEPT = 0.9f;        // m from the hull's middle
     // Round what must not be touched: its middle stays this far from the hull's. SAUVC's is 0.15 m wide and the hull 0.32 over
     // its roll pods, which leaves 0.4 m of water: a hull swings and a place errs.
     static constexpr float CLEAR_M = 0.65f, CLEAR_MORE = 0.10f, CLEAR_ENDS = 0.45f;     // aside; to spare; and beyond bow and stern
+    // Bow first, for a flight that turns: it stands until the thing is this near to ahead, and swims freely from there. Flown
+    // off sideways at 0.5 m/s with the bow still coming round at 30 degrees a second, no picture of the floor gave a speed
+    // for a second, and the move was lost (simulated, 2026-12-25). The camera ahead then looks where the hull goes, too.
+    static constexpr float BOW_STANDS = 1.0f, BOW_FREE = 0.35f;     // rad off the bow
+    static constexpr float BOW_WAY = 0.35f;         // m ahead of the hull its goal may be until then: 0.4 m/s by the leg's own braking
     static constexpr float CLEAR_STOP = 0.9f;       // m before it: no nearer until the hull is aside of it
     static constexpr float RUN_ON = 0.6f;           // m: aimed so far beyond its end, the hull crosses it at speed
     static constexpr float STOPPED = 0.3f, STOPPED_S = 0.8f;      // of the speed asked for, this long at the thing: it stands in the way
@@ -96,7 +102,7 @@ public:
         time_ += dt;
         heading = want_;
         forward = right = 0;
-        if (standoff_ < 0.0f) return past(seen, leg, now, flow, dt, cap, heading, forward, right);
+        if (standoff_ < 0.0f) return past(seen, leg, now, flow, yaw, dt, cap, heading, forward, right);
         const bool here = seen != nullptr;
         float off = 0, ahead = 0;
         bool sure = false;
@@ -111,8 +117,8 @@ public:
             const float x = c * n + s * e, y = c * e - s * n;
             if (ranged && (axes_ & AHEAD) && (axes_ & TURN)) {
                 // Along the line of sight, wherever that points.
-                const float left = r > TOO_NEAR ? 1.0f - standoff_ / r : 0.0f;
-                goTo(leg, x * left, y * left);
+                const float left = r > TOO_NEAR ? 1.0f - standoff_ / r : 0.0f, on = left * bowFirst(t.heading() - yaw, std::fabs(left) * r);
+                goTo(leg, x * on, y * on);
                 ahead = left * r;
             } else if (ranged && flies_) {
                 if (axes_ == (ASIDE | AHEAD)) goTo(leg, x - standoff_, y);
@@ -145,6 +151,11 @@ private:
     static bool lost(const target_track::Track& t, bool in_view, float over = LOST_OVER) {
         return t.age() > LOST_S && ((in_view && t.range() < IN_SIGHT) || t.across() > std::fmax(LOST_SHARE * t.range(), over));
     }
+    // The share of a way of `far` metres that may be asked for while the thing is `off` radians from the bow.
+    static float bowFirst(float off, float far) {
+        const float free = (BOW_STANDS - std::fabs(angle(off))) / (BOW_STANDS - BOW_FREE);
+        return free >= 1.0f ? 1.0f : std::fmin(1.0f, std::fmax(free, 0.0f) * BOW_WAY / std::fmax(far, 0.05f));
+    }
     // To a point of the leg's frame, round what must not be touched when that stands on the way. The side is chosen once: the
     // one that is nearer to clear.
     void goTo(fused_distance::Leg& leg, float x, float y) {
@@ -167,7 +178,7 @@ private:
     }
     // Into it or through it. The goal lies beyond the thing, so nothing on the way asks the hull to slow.
     Status past(const target_track::Track* seen, fused_distance::Leg& leg, uint64_t now,
-                const vision_speed_bench::Receiver& flow, float dt, float cap, float& heading, float& forward, float& right) {
+                const vision_speed_bench::Receiver& flow, float yaw, float dt, float cap, float& heading, float& forward, float& right) {
         if (seen) {
             const float n = seen->north(), e = seen->east(), r = seen->range();
             const float c = std::cos(course_), s = std::sin(course_);
@@ -178,12 +189,16 @@ private:
                 on_ = true;
                 way_n_ = turns ? n / r : c;
                 way_e_ = turns ? e / r : s;
+                const float run = ahead - standoff_ + RUN_ON;        // from here the goal stands still, beyond the end
+                if (turns) leg.aim(true, x * run / r, true, y * run / r);
+                else leg.aim(true, run, true, y);
             }
             if (!on_) {
                 if (turns) want_ += clamp(angle(seen->heading() - want_), SLEW * dt);
-                const float on = (ahead - standoff_ + RUN_ON) / std::fmax(ahead, 0.1f);
+                const float way = ahead - standoff_ + RUN_ON;
+                const float on = way / std::fmax(ahead, 0.1f) * (turns ? bowFirst(seen->heading() - yaw, way) : 1.0f);
                 if (turns) goTo(leg, x * on, y * on);
-                else goTo(leg, x - standoff_ + RUN_ON, y);
+                else goTo(leg, std::fmin(way, LINE_AHEAD), y);      // onto its middle line first, then along it
                 left_ = ahead - standoff_;
             } else {
                 const float to = n * way_n_ + e * way_e_;
