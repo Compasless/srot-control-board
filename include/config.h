@@ -1064,7 +1064,7 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // move, and ends with detail 6 when it felt a touch; and the place of a thing seen counts the hull's own way from the first
 // dive, not only once the board has learnt its hull. MOT_KEEP_TURN keeps the four upright thrusters from stopping and starting.
 // Revision 30 stops above a thing on the floor that the camera ahead lost metres before: right above it no direction to it is
-// asked for, and the move ends REACHED, for the camera below to go on. 29 gave it up there or never ended.
+// asked for, and the move ends REACHED, for the camera below to go on; on the way there it gives up only past 1 m of doubt. 29 gave it up there or never ended.
 #define SROT_FW_BEHAVIOUR_REV   30
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
