@@ -31,6 +31,30 @@ int main() {
         for (int k=0;k<AX_COUNT;++k) if (!(std::abs(w[k]-scale*auth[k]*d[k])<2e-5f)) return 4;
         ++count;
     }
+    // Kept turning: the wrench stays, each upright thruster has its least, on one side of zero whatever is asked, and the way the
+    // output moves is no more sudden than the demand's. At a limit the demand has them to itself.
+    float was[ALLOC_MAX_THRUSTERS]={}; bool have=false;
+    for (int k=0;k<4000;++k) {
+        const float a=k*.002f;
+        const float d[AX_COUNT]={.2f*std::sin(a),0,.05f*std::sin(3*a),.03f*std::sin(7*a),.04f*std::cos(5*a),.1f*std::cos(a)};
+        float u[ALLOC_MAX_THRUSTERS],w0[AX_COUNT],w1[AX_COUNT];
+        allocate(d,PRIO_UNIFORM,u); achieved(u,w0);
+        float v[ALLOC_MAX_THRUSTERS]; std::copy(u,u+ALLOC_MAX_THRUSTERS,v);
+        keepTurning(v,0.f,.25f);
+        for (int j=0;j<7;++j) if (v[j]!=u[j]) return 8;
+        keepTurning(v,.04f,.25f); achieved(v,w1);
+        for (int i=0;i<AX_COUNT;++i) if (std::abs(w0[i]-w1[i])>1e-5f) return 9;
+        for (int j=3;j<7;++j) {
+            if (std::abs(v[j])<.0399f || (have && v[j]*was[j]<=0)) return 10;
+            if (have && std::abs(v[j]-was[j])>.004f) return 11;
+        }
+        for (int j=0;j<3;++j) if (v[j]!=u[j]) return 12;
+        std::copy(v,v+ALLOC_MAX_THRUSTERS,was); have=true;
+    }
+    if (!(was[5]<0 && was[6]<0 && was[3]>0 && was[4]>0)) return 13;      // z3 and z4 stand along the hull (+y): they push down
+    { const float d[AX_COUNT]={0,0,1,0,0,0}; float u[ALLOC_MAX_THRUSTERS];
+      allocate(d,PRIO_UNIFORM,u); keepTurning(u,.04f,.25f);
+      for (float v:u) if (!(std::abs(v)<=1.f)) return 14; }
     if (begin(99)) return 5;
     float d[AX_COUNT]={1}, out[ALLOC_MAX_THRUSTERS];
     if (allocate(d,PRIO_UNIFORM,out).ok) return 6;

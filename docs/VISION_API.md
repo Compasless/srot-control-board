@@ -50,15 +50,30 @@ now), 1 sigma across and along the line of sight (m), age (s), sightings, 1.
 
 | Param | Meaning |
 |---|---|
-| p2 | the standoff, m (with AHEAD) |
+| p2 | the standoff, m (with AHEAD). Below zero, down to -3, with TURN \| AHEAD or ASIDE \| AHEAD: go that far past the thing, into a flare or through a gate, in one move that does not slow for it (revision 29) |
 | p3 | the speed, m/s |
 | p4 | 1 TURN: point at it. 2 ASIDE: move sideways, heading held, until it is straight ahead. 4 AHEAD: go on until the standoff is left. TURN or ASIDE, alone or with AHEAD |
 | p5 | the timeout, s |
 | p6 | the token |
 | p7 | which thing: `target_num` |
 
+**What must never be touched** is told under a `target_num` of 200 or higher. A flight AHEAD then curves round it, 0.65 m from middle to middle,
+on the side that is nearer to clear, and goes on to its own thing without stopping. It counts from the fifth sighting. A leg on a clock or by
+distance does not look: those are the companion's to stop.
+
 ASIDE and AHEAD need DEPTH_HOLD, a fresh floor speed and frame 3 or 4; TURN alone needs none of
-them. It ends REACHED, or with detail 5, `TARGET_LOST`: not seen in the first 3 s, or for 5 s after.
+them. It ends REACHED, or with detail 5, `TARGET_LOST`: not known at all after 3 s, or unseen for 5 s when the hull is within 2.5 m of its
+place or no longer sure of its direction. Stopping within a metre of a thing the hull is over it, where the camera ahead sees nothing: there only its
+own doubt, 0.25 m, gives it up. A thing seen once from across the pool is flown to on what is remembered of it.
+
+Going past a thing, the line is kept as it is from 0.9 m on, where the camera sees only a part of it. It ends when the hull's
+middle is that far beyond the thing, or when the thing has stopped the hull for 0.8 s. Detail 6, `TOUCHED`, says one of two
+things: the hull was stopped, or it lost 0.1 m/s in a fifth of a second while the bow was there. That is a jolt, not a score. A pole on
+a light foot topples at a few newtons and is not felt, and in 878 s of real swimming the same loss came 99 times from thrusters and
+waves (`control/touch.h`). Whether a ball fell is for the camera to say.
+
+The place of a thing counts the hull's own way between pictures. Before revision 29 it did so only once the board had learnt its
+hull: on a fresh board a thing that left the picture stayed where it was, ahead of a hull that swam past it.
 
 ## What holds it
 

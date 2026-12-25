@@ -1116,7 +1116,8 @@ static void sendMoveCapability(uint32_t now) {
 
 static uint8_t moveResult(MoveOutcome outcome) {
     switch (outcome) {
-        case MoveOutcome::REACHED: return MAV_RESULT_ACCEPTED;
+        case MoveOutcome::REACHED:
+        case MoveOutcome::TOUCHED: return MAV_RESULT_ACCEPTED;
         case MoveOutcome::CANCELLED: return MAV_RESULT_CANCELLED;
         case MoveOutcome::FAILED: return MAV_RESULT_FAILED;
         case MoveOutcome::TIMED_OUT:
@@ -1143,6 +1144,7 @@ static void updateMove(const Snap& s, uint32_t now) {
 #ifdef SROT_DISTANCE_CONTROL
         if (outcome == MoveOutcome::VELOCITY_LOST) s_detail = SROT_MOVE_DETAIL_VELOCITY_LOST;
         if (outcome == MoveOutcome::TARGET_LOST) s_detail = SROT_MOVE_DETAIL_TARGET_LOST;
+        if (outcome == MoveOutcome::TOUCHED) s_detail = SROT_MOVE_DETAIL_TOUCHED;
 #endif
     };
 

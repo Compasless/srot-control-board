@@ -60,6 +60,12 @@ vertical effort. `ALLOC_PRIO=1` preserves attitude first and scales translation
 into remaining headroom. Delivered authority reaches the attitude/depth
 integrators. Battery voltage limiting retains the allocated wrench direction.
 
+`MOT_KEEP_TURN` (0.04 of a thruster's thrust on this hull, 0 elsewhere) spends the redundant direction on calm: M1 and M4 push down
+a little and M6 and M7 up, so that none of the four stops and starts again as its demand crosses zero. The wrench is the same.
+At rest on its point every thruster used to stop or turn round two to three times a second; with it roll swings 0.35 degrees instead of
+1.46 and pitch a third (simulated board, 12 runs each). The lateral pair has no such spare. Not measured in water: what it draws, and
+what it does for the real hull.
+
 Loss of M5 removes surge authority. Loss of either lateral removes an independent
 lateral/yaw axis. A surviving mathematical rank after losing a vertical motor
 does not supply automatic failed-motor reallocation in the current firmware.

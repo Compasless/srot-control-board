@@ -126,6 +126,7 @@ void previewVertical(const float out[NUM_THRUSTERS], VerticalPreview& result) {
 // The largest thrust fraction one thruster can make on this pack. Compensation divides
 // the duty by the pack fraction, so above this the duty would pass 1 and be clipped
 // per thruster, which bends the wrench and tells nobody. Allocation stops here instead.
+static constexpr float KEEP_TURN_MOST = 0.25f;      // of a thruster: past this a demand big enough to cross zero crosses it fast
 static float packLimit() {
     return thrust_curve::reachable(g_params.mot_thst_expo, batteryScale());
 }
@@ -151,6 +152,10 @@ SROT_FLIGHT_IRAM void mix(float roll, float pitch, float yaw,
         const int prio = (g_params.alloc_prio >= 0.5f) ? allocator::PRIO_ATTITUDE
                                                        : allocator::PRIO_UNIFORM;
         const allocator::Result res = allocator::allocate(d, prio, u);
+        // Not with every demand at rest: an armed vehicle nobody asks anything of stays still.
+        float asked = 0.0f;
+        for (int i = 0; i < allocator::AX_COUNT; ++i) asked = max(asked, fabsf(d[i]));
+        if (res.ok && asked > 0.005f) allocator::keepTurning(u, g_params.mot_keep_turn, KEEP_TURN_MOST);
         float peak = 0.0f;
         for (int m = 0; m < NUM_THRUSTERS; ++m) {
             out[m] = (m < allocator::thrusterCount()) ? u[m] : 0.0f;

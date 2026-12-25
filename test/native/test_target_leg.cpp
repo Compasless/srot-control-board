@@ -7,12 +7,20 @@
 //     standoff (a tenth of the range: the size's own error), in a current, inside 40 s;
 //   - on the way the sideways demand changes sign less than once a second;
 //   - TURN | AHEAD ends facing it within 2 degrees and inside 15 s with the bow rocking 4, TURN alone within 2;
-//   - a thing never seen ends NOT_SEEN after 3 s, one that vanished after 5 s, with no push after it;
+//   - a thing never seen ends NOT_SEEN after 3 s; one seen from 15 m that then vanished is flown to until the hull is 2.5 m
+//     from its place, within half a metre of that, and given up there with no push after it;
 //   - pictures missing for 3 s on the way change nothing;
-//   - without floor speed a flight ends NO_SPEED, and a TURN still turns.
+//   - ASIDE | AHEAD to 0.1 m of a drum that leaves the picture 3 m short ends REACHED over it, within 12 cm;
+//   - without floor speed a flight ends NO_SPEED, and a TURN still turns;
+//   - TURN | AHEAD with -0.4 m goes past the thing within 8 cm of its middle, at nine tenths of the speed asked for or more
+//     as it gets there, ends 0.3 to 0.6 m beyond it, and was not touched by water; blind from 1 m on changes nothing;
+//   - what must not be touched, anywhere on the way 1.5 to 3 m ahead, is passed with 0.5 m or more from middle to middle, both
+//     ways of flying, and the thing beyond is met as well as without it, no more than 6 s later;
+//   - against a thing that stops the hull it ends within 2 s, and says it was touched.
 #include "control/target_leg.h"
 #include <cassert>
 #include <cstdio>
+#include <functional>
 
 using target_leg::Status;
 static constexpr float DEG = 0.01745329252f;
@@ -42,6 +50,8 @@ struct Rig {
     bool floor = true, sees = true;
     int turns_over = 0;
     float last = 0;
+    std::function<void()> each;
+    float stands = 0;                                // 1/s: a thing in the way
     Late<float, 75> df, dr;
     struct V { uint64_t us; float x, y; };
     Late<V, 90> speeds;                              // 180 ms
@@ -69,8 +79,8 @@ struct Rig {
     void move(float f, float r) {
         f = df.push(f); r = dr.push(r);
         const float c = std::cos(h), s = std::sin(h);
-        an = c * f - s * r + cn - .5f * vn;
-        ae = s * f + c * r + ce - .5f * ve;
+        an = c * f - s * r + cn - (.5f + stands) * vn;
+        ae = s * f + c * r + ce - (.5f + stands) * ve;
         vn += an * .002f; ve += ae * .002f;
         n += vn * .002f; e += ve * .002f;
     }
@@ -81,7 +91,9 @@ struct Rig {
         turns_over = 0; last = 0;
         for (took = 0; took < limit && st == Status::RUNNING; took += .002f) {
             sees = took < blind_from || took > blind_from + blind_for;
+            if (each) each();
             sense();
+            fly.feel(std::cos(h) * an + std::sin(h) * ae, .002f);
             float want, f, r;
             st = fly.step(things.find(0), leg, now, flow, h, .002f, .5f, want, f, r);
             if (st != Status::RUNNING) assert(st == Status::REACHED || (f == 0 && r == 0) || st == Status::NOT_SEEN);
@@ -94,6 +106,7 @@ struct Rig {
 };
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     float took;
     using namespace target_leg;
     { Rig r; r.rest(1);
@@ -118,7 +131,54 @@ int main() {
     { Rig r; r.sees = false; r.rest(1);
       assert(r.go(ASIDE, 0, .3f, 40, took, 0, 1e9f) == Status::NOT_SEEN && took > 2.9f && took < 3.2f); }
     { Rig r; r.tn = 15; r.rest(1);
-      assert(r.go(ASIDE | AHEAD, 1, .2f, 60, took, 2, 1e9f) == Status::NOT_SEEN && took > 6.5f && took < 7.5f); }
+      assert(r.go(ASIDE | AHEAD, 1, .5f, 60, took, 2, 1e9f) == Status::NOT_SEEN);
+      const float near = std::hypot(r.tn - r.n, r.te - r.e);
+      std::printf("remembered: given up %.2f m from it\n", near);
+      assert(near > 1.9f && near < 3.1f); }
+    for (int k = 0; k < 8; ++k) {
+        Rig r; r.noise.s = 5 + 9 * k; r.te = -1.2f + .3f * k; r.tn = 5; r.rest(1);
+        r.each = [&] { r.sees = std::hypot(r.tn - r.n, r.te - r.e) > 3.0f; };
+        const Status s = r.go(ASIDE | AHEAD, .1f, .4f, 40, took);
+        const float off = std::hypot(r.tn - r.n - .1f, r.te - r.e);
+        if (!k) std::printf("over it: %.1f s, %.2f m off, %d\n", took, off, int(s));
+        assert(s == Status::REACHED && off < .12f + .15f * 3.0f / 4);
+    }
+    for (int k = 0; k < 8; ++k) {
+        Rig r; r.noise.s = 11 + 7 * k; r.te = -1.5f + .4f * k; r.rest(1);
+        float miss = 9, there = 0;
+        r.each = [&] {                                   // seen no nearer than a metre, as a camera does
+            const float to = std::hypot(r.tn - r.n, r.te - r.e);
+            r.sees = to > 1.0f && std::cos(std::atan2(r.te - r.e, r.tn - r.n) - r.h) > .87f;
+            if (to < miss) { miss = to; there = std::hypot(r.vn, r.ve); }
+        };
+        assert(r.go(TURN | AHEAD, -.4f, .4f, 40, took) == Status::REACHED);
+        const float on = std::hypot(r.tn - r.n, r.te - r.e);
+        if (!k) std::printf("into it: %.1f s, %.3f m off its middle at %.2f m/s, ended %.2f m beyond\n", took, miss, there, on);
+        assert(miss < .08f && there > .36f && on > .3f && on < .6f && !r.fly.hit());
+    }
+    for (int turns = 0; turns < 2; ++turns) for (int k = 0; k < 12; ++k) {
+        Rig r; r.noise.s = 3 + 5 * k; r.tn = 5.5f; r.te = -.5f + .1f * k; r.rest(1);
+        const float on = 1.5f + .5f * (k % 4), off = -.5f + .25f * (k % 5), way = std::atan2(r.te, r.tn);
+        const float on_n = on * std::cos(way) - off * std::sin(way), on_e = on * std::sin(way) + off * std::cos(way);
+        float nearest = 9, miss = 9;
+        r.each = [&] {
+            const float to = std::hypot(r.tn - r.n, r.te - r.e);
+            r.sees = to > 2.7f;                          // a gate is whole in the picture no nearer
+            r.fly.keepClear(on_n - r.n, on_e - r.e);
+            nearest = std::fmin(nearest, std::hypot(on_n - r.n, on_e - r.e));
+            miss = std::fmin(miss, to);
+        };
+        const Status s = r.go((turns ? TURN : ASIDE) | AHEAD, -.6f, .5f, 40, took);
+        if (k < 2) std::printf("round it: %.1f s, %.2f m from it, %.3f m off the thing beyond, %d\n", took, nearest, miss, int(s));
+        assert(s == Status::REACHED && nearest > .5f && miss < .15f && took < 21);
+    }
+    { Rig r; r.rest(1);
+      float since = 0;
+      r.each = [&] { if (std::hypot(r.tn - r.n, r.te - r.e) < .35f) { r.stands = 8; since += .002f; } };
+      assert(r.go(TURN | AHEAD, -.4f, .4f, 40, took) == Status::REACHED);
+      std::printf("against it: over %.1f s after it was met, touched %d, jolt %.2f\n", since, int(r.fly.hit()), r.fly.jolt());
+      assert(since < 2.0f && r.fly.hit()); }
+    assert(allowed(TURN | AHEAD, -.4f) && !allowed(TURN, -.4f) && !allowed(ASIDE, -1.f) && !allowed(TURN | AHEAD, -4.f));
     assert(!allowed(0) && !allowed(3) && !allowed(7) && allowed(1) && allowed(5) && allowed(6));
     std::puts("target leg: ok");
 }
