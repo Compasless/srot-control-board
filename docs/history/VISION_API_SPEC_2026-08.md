@@ -581,7 +581,7 @@ the 500 Hz side.
   the wire constants, mode ints or `movement::Type` ordering ever diverge from our copy. When
   you add `VISION`, that test is what tells us.
 - Not change any shared wire constant without a matching change on your side. See
-  [`AGENTS.md`](../AGENTS.md).
+  [`AGENTS.md`](../../AGENTS.md).
 
 Questions, corrections and outright rejections of anything above are welcome — especially the
 budgets in §7 and the control-law rationale in §5, which come from a 20 Hz host loop and may
