@@ -7,6 +7,7 @@
 //     within 5 % of their length and never less than 5 cm;
 //   - the claim is honest: no leg is off by over 3 of the sigma it ends with, plus the 2 %;
 //   - a camera that claims 15 cm/s still ends a leg as unsure, before it has gone a metre and a half;
+//   - a camera quiet for 0.4 s as a 5 m leg starts does not end it, and one quiet for 1.2 s does;
 //   - a held point is still given up at 5 cm, however long it is held.
 #include "control/fused_distance.h"
 #include <cassert>
@@ -27,18 +28,20 @@ struct Noise {
 using Leg = fused_distance::Leg;
 struct Result { Leg::Status status; Leg::Loss why; float along, cross, sigma, seconds; };
 
-static Result fly(float metres, bool sway, float water, float claimed, uint32_t seed, bool hold = false, float limit = 400) {
+static Result fly(float metres, bool sway, float water, float claimed, uint32_t seed, bool hold = false, float limit = 400,
+                  float quiet = 0) {
     Leg leg;
     vision_speed_bench::Receiver cam;
     Noise noise; noise.s = seed;
     float x = 0, y = 0, vx = 0, vy = water;
     struct { uint64_t t; float vx, vy; } late[4]{};
     unsigned shot = 0;
-    uint64_t now = 490000;
+    uint64_t now = 490000, going = 0;
     const auto sense = [&] {
         now += 2000;
         leg.observePose({now, now, 0, 0, 0, 0, 0, 0, 0});
         if (now % 70000) return;
+        if (going && now < going + (uint64_t)(quiet * 1e6f)) return;
         ++shot;
         late[shot % 4] = {now, 1.02f * vx + .011f * noise.normal(), 1.02f * vy + .011f * noise.normal()};
         const auto& seen = late[(shot + 2) % 4];
@@ -46,6 +49,7 @@ static Result fly(float metres, bool sway, float water, float claimed, uint32_t 
     };
     for (int i = 0; i < 400; ++i) sense();
     assert(hold ? leg.startHold(.2f, now, cam) : leg.start(metres, .2f, sway, now, cam));
+    going = now;
     Result out{Leg::Status::RUNNING, Leg::Loss::NONE, 0, 0, 0, 0};
     while (out.status == Leg::Status::RUNNING && out.seconds < limit) {
         sense();
@@ -82,6 +86,11 @@ int main() {
     const Result blind = fly(10, false, 0, .15f, 1);
     printf("claimed 15 cm/s: ended at %.2f m, sigma %.3f m\n", blind.along, blind.sigma);
     assert(blind.status == Leg::Status::LOST_VELOCITY && blind.why == Leg::Loss::UNCERTAINTY && blind.along < 1.5f);
+    for (float quiet : {.4f, 1.2f}) {
+        const Result r = fly(5, false, 0, .026f, 1, false, 400, quiet);
+        printf("camera quiet for the first %.1f s: %s at %.2f m\n", quiet, r.status == Leg::Status::REACHED ? "reached" : "ended", r.along);
+        assert((r.status == Leg::Status::REACHED) == (quiet < 1));
+    }
     const Result held = fly(0, false, .05f, .026f, 1, true);
     printf("held: given up after %.0f s at sigma %.3f m, %.3f m off\n", held.seconds, held.sigma, std::hypot(held.along, held.cross));
     assert(held.status == Leg::Status::LOST_VELOCITY && held.sigma <= .051f);
