@@ -34,6 +34,22 @@ inline bool allowed(int axes, float standoff) {     // past a thing only on a li
 
 enum class Status : uint8_t { RUNNING, REACHED, NOT_SEEN, NO_SPEED };
 
+// The nearest thing that must not be touched, from the hull; NaN for none. Never one that stands where the target does: Arati gives a
+// thing another number when it stops being one to keep clear of, the old entry stays here, and the hull swam round the flare it was
+// sent into for two minutes (simulated, 2026-12-26). Five sightings: a mark on a wall read as it once must not bend the way.
+static constexpr float SAME_PLACE = 0.8f;           // m: how far apart two readings of one thing's place may be
+inline void inTheWay(const target_track::Things& things, uint8_t target, float& north, float& east) {
+    const target_track::Track* to = things.find(target);
+    north = east = NAN;
+    float nearest = INFINITY;
+    for (unsigned i = 0; i < target_track::Things::KEPT; ++i) {
+        const target_track::Track& t = things[i];
+        if (!t.known() || t.name() < KEEP_CLEAR_FROM || t.name() == target || t.sightings() < 5 || t.range() >= nearest) continue;
+        if (to && std::hypot(t.north() - to->north(), t.east() - to->east()) < SAME_PLACE) continue;
+        north = t.north(); east = t.east(); nearest = t.range();
+    }
+}
+
 class Controller {
 public:
     static constexpr float FACING = 0.03f;          // rad: the bow is on it (a turn's own bar)
