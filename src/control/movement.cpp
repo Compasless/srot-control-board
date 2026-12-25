@@ -661,13 +661,8 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             else holdPoint(3, dt, d.fwd, d.lat);
             if (s_pose.acceleration_us) s_target_leg.feel(s_pose.ax, dt);
             {
-                float n = NAN, e = NAN, nearest = INFINITY;
-                for (unsigned i = 0; i < target_track::Things::KEPT; ++i) {
-                    const target_track::Track& t = s_things[i];
-                    // Five sightings: a mark on a wall read as it once must not bend the way.
-                    if (!t.known() || t.name() < target_leg::KEEP_CLEAR_FROM || t.sightings() < 5 || t.range() >= nearest) continue;
-                    n = t.north(); e = t.east(); nearest = t.range();
-                }
+                float n, e;
+                target_leg::inTheWay(s_things, s_target_leg.name(), n, e);
                 s_target_leg.keepClear(n, e);
             }
             float heading = yaw, f = 0, l = 0;

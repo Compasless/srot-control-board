@@ -107,6 +107,31 @@ struct Rig {
 };
 
 int main() {
+    {   // What to go round: the nearest that must not be touched, but never what stands where the target stands.
+        target_track::Things things;
+        uint64_t t = 1000000;
+        things.moved(t, 0, 0, 0, .02f);
+        const auto put = [&](uint8_t name, float ahead, float right, int times) {
+            for (int k = 0; k < times; ++k) {
+                t += 20000;
+                things.moved(t, 0, 0, 0, .02f);
+                target_track::Sighting g;
+                g.capture_us = t; g.name = name; g.placed = true; g.ahead = ahead; g.right = right;
+                things.saw(g);
+            }
+        };
+        float n, e;
+        put(3, 5, 0, 6);
+        target_leg::inTheWay(things, 3, n, e);
+        assert(std::isnan(n));
+        put(231, 5.3f, .3f, 6);                             // the same flare, by the number it had when it was to be left alone
+        target_leg::inTheWay(things, 3, n, e);
+        assert(std::isnan(n) && std::isnan(e));
+        put(200, 3, .2f, 6);
+        put(201, 2, 0, 3);                                  // too few looks
+        target_leg::inTheWay(things, 3, n, e);
+        assert(std::fabs(n - 3) < .05f && std::fabs(e - .2f) < .05f);
+    }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     float took;
     using namespace target_leg;
