@@ -130,7 +130,7 @@ public:
                 if (axes_ & AHEAD) ahead = x - standoff_;
                 if (axes_ & ASIDE) off = y;
             }
-            sure = above || t.across() < std::fmax(stopsOver() ? SURE_OVER : SURE_M, FACING * r) && (!flies_ || ranged);
+            sure = above || (t.across() < std::fmax(stopsOver() ? SURE_OVER : SURE_M, FACING * r) && (!flies_ || ranged));
             left_ = std::fmax(std::fabs(ahead), std::fabs(off));
         }
         heading = want_;
