@@ -51,6 +51,7 @@ struct Rig {
     int turns_over = 0;
     float last = 0;
     std::function<void()> each;
+    float doubt = .02f;                              // m/s, 1 sigma, of the way between two pictures
     float stands = 0;                                // 1/s: a thing in the way
     Late<float, 75> df, dr;
     struct V { uint64_t us; float x, y; };
@@ -65,7 +66,7 @@ struct Rig {
         const V v = speeds.push({now, vx, vy});
         if (floor && v.us && (now / 2000) % 62 == 0)
             flow.observe(true, now, v.us, v.x + .008f * noise(), v.y + .008f * noise(), 1e-4f, 1e-4f);
-        if (floor) things.moved(now, h, vx, vy, .02f);
+        if (floor) things.moved(now, h, vx, vy, doubt);
         else things.moved(now, h, NAN, NAN, NAN);
         target_track::Sighting g;
         if (sees && (now / 2000) % 33 == 0) {
@@ -142,6 +143,15 @@ int main() {
         const float off = std::hypot(r.tn - r.n - .1f, r.te - r.e);
         if (!k) std::printf("over it: %.1f s, %.2f m off, %d\n", took, off, int(s));
         assert(s == Status::REACHED && off < .12f + .15f * 3.0f / 4);
+    }
+    // The bow on it, from across the pool, and out of the picture 3.7 m before: above it no direction is asked for.
+    for (int k = 0; k < 8; ++k) {
+        Rig r; r.doubt = .08f; r.noise.s = 7 + 9 * k; r.te = -3 + .8f * k; r.tn = 9 + .4f * k; r.rest(1);
+        r.each = [&] { r.sees = std::hypot(r.tn - r.n, r.te - r.e) > 3.7f; };
+        const Status s = r.go(TURN | AHEAD, .05f, .4f, 60, took);
+        const float off = std::hypot(r.tn - r.n, r.te - r.e);
+        if (!k) std::printf("over it from afar: %.1f s, %.2f m off, %d\n", took, off, int(s));
+        assert(s == Status::REACHED && off < .35f && took < 45);
     }
     for (int k = 0; k < 8; ++k) {
         Rig r; r.noise.s = 11 + 7 * k; r.te = -1.5f + .4f * k; r.rest(1);

@@ -50,7 +50,7 @@ now), 1 sigma across and along the line of sight (m), age (s), sightings, 1.
 
 | Param | Meaning |
 |---|---|
-| p2 | the standoff, m (with AHEAD). Below zero, down to -3, with TURN \| AHEAD or ASIDE \| AHEAD: go that far past the thing, into a flare or through a gate, in one move that does not slow for it (revision 29) |
+| p2 | the standoff, m (with AHEAD). Below zero, down to -3, with TURN \| AHEAD or ASIDE \| AHEAD: go that far past the thing, into a flare or through a gate, in one move that does not slow for it (revision 29). Under 1 m with AHEAD: stop above it, for the camera below; it ends there on what is remembered (revision 30) |
 | p3 | the speed, m/s |
 | p4 | 1 TURN: point at it. 2 ASIDE: move sideways, heading held, until it is straight ahead. 4 AHEAD: go on until the standoff is left. TURN or ASIDE, alone or with AHEAD |
 | p5 | the timeout, s |
