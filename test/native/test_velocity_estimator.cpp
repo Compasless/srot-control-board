@@ -95,6 +95,7 @@ struct Outcome {
     float blind_reported, blind_true;
     float believed;                            // where the leg thought it was
     float sigma;                               // and how well it said it knew
+    float pull;                                // the hardest it pulled away, m/s^2
 };
 
 Outcome fly(const Scenario& sc) {
@@ -118,6 +119,7 @@ Outcome fly(const Scenario& sc) {
     const float sample_sigma = interval ? sc.interval_sigma_m / period_s : sc.camera_sigma;
     float last_x = 0, last_y = 0;              // where the floor was at the last frame
     int qn = 0;
+    float pull = 0, felt = 0;                  // felt: over a tenth of a second
 
     uint64_t now = 1000000;
     est.reset(now);
@@ -180,6 +182,8 @@ Outcome fly(const Scenario& sc) {
         dy = sc.sway ? along : cross;
         const AxisPlant& ap = sc.sway ? y : x;
         if (std::fabs(ap.pos) > peak) peak = std::fabs(ap.pos);
+        felt += ((sc.goal > 0 ? ap.a : -ap.a) - felt) * DT / 0.1f;
+        if (felt > pull) pull = felt;
         if (est.blindSeconds() > 0.25f) blind_true += std::fabs(ap.v) * DT;
         if (status != estimated_leg::Controller::Status::RUNNING) {
             o.status = status;
@@ -191,7 +195,7 @@ Outcome fly(const Scenario& sc) {
     const AxisPlant& cp = sc.sway ? x : y;
     o.along = ap.pos; o.cross = cp.pos; o.peak = peak;
     o.blind_reported = leg.blindTravel(); o.blind_true = blind_true;
-    o.believed = leg.travelled(); o.sigma = leg.sigma();
+    o.believed = leg.travelled(); o.sigma = leg.sigma(); o.pull = pull;
     return o;
 }
 
@@ -321,6 +325,15 @@ int main() {
     assert(c2.lost == 0);
     honest(c2);
     assert(c2.peak <= 0.20f + 0.03f + 3.0f * c2.said);
+
+    // --- It sets off gently: at 0.45 m/s^2 the camera's speed is gone half the time -------
+    for (bool sway : {false, true}) for (float cap : {0.3f, 0.5f}) for (float goal : {2.0f, -2.0f}) {
+        Scenario off; off.goal = goal; off.cap = cap; off.sway = sway;
+        const Outcome o = fly(off);
+        std::printf("   %s %+.0f m at %.1f m/s: pulls away at %.2f m/s^2, %.1f s\n",
+                    sway ? "sideways" : "ahead   ", goal, cap, o.pull, o.seconds);
+        assert(o.status == Status::REACHED && o.pull < 0.40f);
+    }
 
     // --- The bars as first written (#124), with a camera that permits them -----
     // 0.5 cm/s: the floor is then 4 mm over a six-second leg.
