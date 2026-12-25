@@ -32,8 +32,8 @@ On the vehicle `mavlink-router` holds the serial port and shares it; one owner p
 a parallel, independent link, not in the control path.
 
 **The division of labour is deliberate:** the companion does perception and mission logic; this
-board does all control. `docs/VISION_API.md` specifies a vision half of that
-contract; it is not built.
+board does all control. `docs/VISION_API.md` is the vision half: Arati
+says what its cameras see, the board keeps where it stands and flies to it.
 
 ## Companion documents
 

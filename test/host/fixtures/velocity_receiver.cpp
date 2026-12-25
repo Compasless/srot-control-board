@@ -13,7 +13,44 @@ static uint64_t esp_timer_get_time() { return uint64_t(host_millis) * 1000; }
 namespace mav {
 bool tx(const mavlink_message_t&) { return true; }
 }
+#include "comms/sightings.h"
+#include "control/movement.h"
+static target_track::Sighting seen;
+static int sightings_taken = 0;
+bool movement::offerSighting(const target_track::Sighting& s) { seen = s; ++sightings_taken; return true; }
 #include "velocity_receiver.inc"
+
+// LANDING_TARGET as Arati fills it: a bearing, then a place; and what is refused.
+static void target(uint64_t stamp, bool placed, float mark = 1, uint8_t component = MAV_COMP_ID_CAMERA,
+                   uint8_t system = 255, float bearing = .2f, uint8_t frame = MAV_FRAME_BODY_FRD) {
+    const float q[4] = {.01f, .05f, 0, mark};
+    mavlink_message_t msg;
+    mavlink_msg_landing_target_pack(system, component, &msg, stamp, 7, frame, bearing, 0, 3.5f, 0, 0,
+                                    .3f, -.1f, .4f, q, LANDING_TARGET_TYPE_VISION_OTHER, placed);
+    inspectTarget(msg);
+}
+static void checkSightings() {
+    host_millis = 1000;
+    target(900000, false);
+    assert(sightings_taken == 1 && seen.capture_us == 900000 && seen.name == 7 && !seen.placed && seen.bearing == .2f &&
+           seen.range == 3.5f && seen.bearing_sd == .01f && seen.range_sd == .05f && seen.ahead == .3f && seen.right == -.1f);
+    target(900001, true);
+    assert(sightings_taken == 2 && seen.placed && seen.ahead == .3f && seen.right == -.1f && seen.ahead_sd == .01f &&
+           seen.right_sd == .05f && seen.range == 0);
+    target(900002, false, 0);                                  // not the board's clock
+    target(900002, false, 1, 191);                             // not a camera
+    target(900002, false, 1, MAV_COMP_ID_CAMERA, 1);           // not Arati
+    target(1100000, false);                                    // from the future
+    target(300000, false);                                     // too old to lay out
+    target(900002, false, 1, MAV_COMP_ID_CAMERA, 255, NAN);
+    target(900002, false, 1, MAV_COMP_ID_CAMERA, 255, .2f, MAV_FRAME_LOCAL_NED);
+    assert(sightings_taken == 2);
+    sightings::Queue<int, 4> q;
+    int out = 0;
+    for (int i = 0; i < 6; ++i) assert(q.put(i) == (i < 4));
+    for (int i = 0; i < 4; ++i) assert(q.take(out) && out == i);
+    assert(!q.take(out) && q.put(9) && q.take(out) && out == 9);
+}
 
 static void sample(uint64_t stamp, uint8_t component = MAV_COMP_ID_CAMERA,
                    float variance = 4e-6f) {
@@ -28,6 +65,7 @@ int main() {
     g_state.initMutexes();
     g_params.fs_gcs_sysid = 255;
     g_params.fs_gcs_compid = 191;
+    checkSightings();
     host_millis = 1000;
     auto& control = g_state.control.companion_velocity;
 

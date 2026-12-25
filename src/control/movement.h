@@ -23,13 +23,15 @@
 #include "state_types.h"
 #ifdef SROT_FUSED_DISTANCE
 #include "control/fused_distance.h"
+#include "control/target_track.h"
 #endif
 
 namespace movement {
 
 enum class Type : uint8_t {
     NONE = 0, FWD, BACK, LEFT, RIGHT, TURN, DIVE, STOP, HOLD, STYLE, ARC,
-    DIST = SROT_MOVE_DIST_WIRE + 1
+    DIST = SROT_MOVE_DIST_WIRE + 1,
+    TARGET = SROT_MOVE_TARGET_WIRE + 1
 };
 
 // Demand produced each control cycle.
@@ -55,6 +57,16 @@ void enter(float cur_depth);
 void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_us);
 #ifdef SROT_FUSED_DISTANCE
 void setDistancePose(const fused_distance::Pose& pose);
+// What Arati's cameras see (comms/sightings.h): put by the MAVLink task, kept as places by the
+// control loop on every tick, whatever flies (target_track.h).
+bool offerSighting(const target_track::Sighting& s);
+void trackTargets(uint64_t now_us);
+// TGT_REC, every thing kept, for the companion (DEBUG_FLOAT_ARRAY): 0 format (1), 1 sightings taken,
+// 2 refused, then eight a thing: number, ahead, right (m), across, along (1 sigma, m), age (s),
+// sightings, 1. False while nothing is kept.
+static constexpr unsigned TARGET_FIELDS = 3 + 8 * target_track::Things::KEPT;
+struct TargetRecord { float data[TARGET_FIELDS]; };
+bool targetRecord(TargetRecord& out);
 // POS_HOLD: hold the point in 3-D with the camera, the depth and heading loops doing
 // the rest. Entry is refused without fresh flow. Sticks drive the hull; on release it
 // brakes and holds where it stopped. Without flow it gives the sticks back, as

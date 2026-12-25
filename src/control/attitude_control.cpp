@@ -315,8 +315,9 @@ SROT_FLIGHT_IRAM void holdYaw(float yaw_rad) {
 float heldHeading() {
 #ifdef SROT_ICM_CONTROL
     // A mode that does not hold a heading (ACRO, MANUAL, a roll) leaves the target behind: it goes stale.
+    // Signed: the MAVLink task reads this too, and can catch a tick between the two stamps.
     if (!s_gyro_stamp_us || !s_heading_held_us ||
-        s_gyro_stamp_us - s_heading_held_us > inertial::Attitude::gyroMaxAgeUs) return NAN;
+        int32_t(s_gyro_stamp_us - s_heading_held_us) > int32_t(inertial::Attitude::gyroMaxAgeUs)) return NAN;
 #endif
     return s_yaw_capture_pending ? NAN : s_yaw_target;
 }

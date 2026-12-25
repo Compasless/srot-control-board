@@ -51,7 +51,7 @@ existing attitude/depth loops onto the companion.
 forward leg uses a motion profile, not measured displacement. The vehicle image also
 has a velocity estimator fed by the companion's downward camera, moves by measured
 distance and `POS_HOLD`; those are built and tested off the vehicle, not yet in water.
-The [vision interface](VISION_API.md) is a specification, not a shipped controller.
+The [vision interface](VISION_API.md) keeps the place of each thing seen and flies to it (revision 27; never in water).
 
 ArduSub's POSHOLD and navigation modes require appropriate position/depth inputs.
 They are distinct from Hengla's current depth/heading hold.

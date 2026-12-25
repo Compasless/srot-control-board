@@ -183,6 +183,23 @@ int main() {
         printf("hold in a 0.1 m/s^2 current: worst %.3f m from entry over 20 s\n", (double)w);
         assert(w < .05f);
     }
+    {   // a late, noisy camera: the side pair also steers, so its push must not keep reversing
+        ModelRig r; r.period_us = 126000; r.age_us = 180000; r.learn(); r.drive(0, 0, 2);
+        assert(r.hold.enter(r.leg, r.now, r.cam));
+        for (int i = 0; i < 2500; ++i) r.step();
+        const float n0 = r.hull.n, e0 = r.hull.e;
+        double turned = 0; float w = 0;         // how far the sideways ask travels, up and down
+        for (int i = 0; i < 15000; ++i) {
+            const float before = r.lat;
+            r.step();
+            turned += std::fabs(r.lat - before);
+            w = std::fmax(w, std::hypot(r.hull.n - n0, r.hull.e - e0));
+        }
+        printf("camera 8 Hz, 180 ms late, 2 cm/s: the sideways ask travels %.2f a second, worst %.3f m\n",
+               turned / 30, (double)w);
+        assert(w < .10f);
+        assert(turned / 30 < .13);          // .19 with the sideways loop as quick as the one ahead
+    }
     {   // a stick push, then hold where it stopped
         Rig r; r.warm();
         assert(r.hold.enter(r.leg, r.now, r.cam));
@@ -448,6 +465,23 @@ int main() {
         const float w1 = s.gap(1.0f, lost, lost_at);
         printf("model, 0.1 m/s^2 current: 1 s gap %s, worst %.3f m\n", lost ? "LOST" : "held", w1);
         assert(!lost && w1 < .03f);
+    }
+    for (const float already : {0.0f, .2f}) {   // a sideways leg opens gently, and does not brake a hull already on its way
+        ModelRig r; r.learn(); r.drive(0, 0, 2);
+        if (already > 0) r.drive(0, .5f, .5f);
+        const float v0 = r.hull.ve;
+        assert(r.leg.start(.8f, .3f, true, r.now, r.cam));
+        float opens = 0, slowest = v0;
+        for (int i = 0; i < 500; ++i) {
+            r.now += 2000; r.sense();
+            float f = 0, l = 0;
+            assert(r.leg.update(r.now, r.cam, .002f, .5f, f, l) == fused_distance::Leg::Status::RUNNING);
+            r.hull.step(f, l, .002f); r.fwd = f; r.lat = l;
+            if (i < 100) opens = std::fmax(opens, std::fabs(l));
+            slowest = std::fmin(slowest, r.hull.ve);
+        }
+        printf("sideways leg from %.2f m/s: opens with %.2f of .5, slowest in 1 s %.2f m/s\n", (double)v0, (double)opens, (double)slowest);
+        assert(already > 0 ? slowest > .8f * v0 : opens < .3f);
     }
     puts("POS_HOLD: entry, current, push-and-hold, hold through yaw, re-entry carry, silent re-anchor, flow loss and return PASS");
 }

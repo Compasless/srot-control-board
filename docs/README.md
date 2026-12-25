@@ -15,7 +15,7 @@ The references a change must keep true are in the root: [architecture](../ARCHIT
 | [SECOND_BOARD_FAULTS](SECOND_BOARD_FAULTS.md) | The power board's fault reports |
 | [ESC_FLASHING](ESC_FLASHING.md), [T200_PROFILE](T200_PROFILE.md) | The ESCs, and the older T200 thrusters |
 | [HIGH_LEVEL_COMPUTE_INTEGRATION](HIGH_LEVEL_COMPUTE_INTEGRATION.md) | Connecting a ROS workspace other than Arati |
-| [VISION_API](VISION_API.md) | A vision-guided interface: specified, not built |
+| [VISION_API](VISION_API.md) | What the cameras see, kept as places and flown to |
 | [BLUEOS](BLUEOS.md), [VS_ARDUSUB](VS_ARDUSUB.md) | Working beside BlueOS, and why this is not ArduSub |
 | [NAV_TIMING_FIELDS](NAV_TIMING_FIELDS.txt) | The fields of the navigation timing report |
 | [AUDIT](AUDIT.md) | Every defect found and how it was fixed; comments in `src/` cite it as R1, R2, ... |

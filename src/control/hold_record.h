@@ -73,18 +73,18 @@ inline uint64_t captureFrom(const float in[FIELDS]) {
 
 // One writer (control), any number of readers (telemetry): the reader retries
 // while a write is in progress, so it never sees half of one step.
-class Published {
+template <class Kept> class Seqlock {
 public:
-    void write(const Snapshot& s) {
+    void write(const Kept& s) {
         seq_.fetch_add(1, std::memory_order_acq_rel);          // odd: writing
         value_ = s;
         seq_.fetch_add(1, std::memory_order_acq_rel);          // even: done
     }
-    bool read(Snapshot& out) const {
+    bool read(Kept& out) const {
         for (int tries = 0; tries < 4; ++tries) {
             const uint32_t a = seq_.load(std::memory_order_acquire);
             if (a & 1u) continue;
-            Snapshot copy = value_;
+            Kept copy = value_;
             std::atomic_thread_fence(std::memory_order_acquire);
             if (seq_.load(std::memory_order_acquire) == a) { out = copy; return a != 0; }
         }
@@ -92,7 +92,8 @@ public:
     }
 private:
     std::atomic<uint32_t> seq_{0};
-    Snapshot value_;
+    Kept value_;
 };
+using Published = Seqlock<Snapshot>;
 
 }  // namespace hold_record

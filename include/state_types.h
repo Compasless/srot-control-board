@@ -86,7 +86,7 @@ enum class CalResult : uint8_t { NONE = 0, SUCCESS = 1, FAIL = 2, ABORT = 3 };
 // Internal movement outcome, stored beside its completion sequence. MV_STATE
 // remains the existing phase enum; MAVLink ACK translates this explicit result.
 enum class MoveOutcome : uint8_t {
-    NONE = 0, REACHED = 1, TIMED_OUT = 2, CANCELLED = 3, VELOCITY_LOST = 4, FAILED = 5
+    NONE = 0, REACHED = 1, TIMED_OUT = 2, CANCELLED = 3, VELOCITY_LOST = 4, FAILED = 5, TARGET_LOST = 6
 };
 
 // PCA9685 per-channel role (mirrors PCA_* macros in config.h).

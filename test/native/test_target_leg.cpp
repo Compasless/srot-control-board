@@ -1,0 +1,124 @@
+// Flying to a thing that is seen (control/target_leg.h) on a simulated hull: linear drag in a current,
+// a full demand 1 m/s^2, thrust that comes 150 ms late, a floor speed 8 times a second and 180 ms late
+// (what Arati's are), and a camera ahead seeing the thing 15 times a second, 100 ms late, its bearing
+// 1 degree out and its range 15 %. The bow follows the heading asked for, with a swing of its own.
+// Bars, written before the first run:
+//   - from 4 m away and 1 m to the side, ASIDE | AHEAD ends within 8 cm sideways and 40 cm of the
+//     standoff (a tenth of the range: the size's own error), in a current, inside 40 s;
+//   - on the way the sideways demand changes sign less than once a second;
+//   - TURN | AHEAD ends facing it within 2 degrees and inside 15 s with the bow rocking 4, TURN alone within 2;
+//   - a thing never seen ends NOT_SEEN after 3 s, one that vanished after 5 s, with no push after it;
+//   - pictures missing for 3 s on the way change nothing;
+//   - without floor speed a flight ends NO_SPEED, and a TURN still turns.
+#include "control/target_leg.h"
+#include <cassert>
+#include <cstdio>
+
+using target_leg::Status;
+static constexpr float DEG = 0.01745329252f;
+
+struct Noise {
+    uint32_t s = 11;
+    float operator()() {
+        auto u = [&] { s = s * 1664525u + 1013904223u; return ((s >> 8) + 1) * (1.0f / 16777218.0f); };
+        const float a = u(), b = u();
+        return std::sqrt(-2.0f * std::log(a)) * std::cos(6.2831853f * b);
+    }
+};
+template <class T, int N> struct Late {
+    T v[N]{}; int i = 0;
+    T push(T x) { T out = v[i]; v[i] = x; i = (i + 1) % N; return out; }
+};
+
+struct Rig {
+    target_track::Things things;
+    fused_distance::Leg leg;
+    vision_speed_bench::Receiver flow;
+    target_leg::Controller fly;
+    Noise noise;
+    uint64_t now = 1000000;
+    float n = 0, e = 0, vn = 0, ve = 0, yaw = 0, swing = 4 * DEG, h = 0;
+    float tn = 4, te = 1, cn = 0, ce = .05f, an = 0, ae = 0;
+    bool floor = true, sees = true;
+    int turns_over = 0;
+    float last = 0;
+    Late<float, 75> df, dr;
+    struct V { uint64_t us; float x, y; };
+    Late<V, 90> speeds;                              // 180 ms
+    Late<target_track::Sighting, 50> seen;           // 100 ms
+    void sense() {
+        now += 2000;
+        h = yaw + swing * std::sin(1e-6f * float(now) * 6.2831853f * .4f);
+        const float c = std::cos(h), s = std::sin(h);
+        const float vx = c * vn + s * ve, vy = -s * vn + c * ve;
+        leg.observePose({now, now, 0, 0, h, c * an + s * ae, -s * an + c * ae, 0, 0});
+        const V v = speeds.push({now, vx, vy});
+        if (floor && v.us && (now / 2000) % 62 == 0)
+            flow.observe(true, now, v.us, v.x + .008f * noise(), v.y + .008f * noise(), 1e-4f, 1e-4f);
+        if (floor) things.moved(now, h, vx, vy, .02f);
+        else things.moved(now, h, NAN, NAN, NAN);
+        target_track::Sighting g;
+        if (sees && (now / 2000) % 33 == 0) {
+            g.capture_us = now;
+            g.bearing = std::remainder(std::atan2(te - e, tn - n) - h, 6.2831853f) + DEG * noise();
+            g.range = std::hypot(te - e, tn - n) * (1 + .15f * noise());
+        }
+        const auto old = seen.push(g);
+        if (old.capture_us) things.saw(old);
+    }
+    void move(float f, float r) {
+        f = df.push(f); r = dr.push(r);
+        const float c = std::cos(h), s = std::sin(h);
+        an = c * f - s * r + cn - .5f * vn;
+        ae = s * f + c * r + ce - .5f * ve;
+        vn += an * .002f; ve += ae * .002f;
+        n += vn * .002f; e += ve * .002f;
+    }
+    void rest(float seconds) { for (int i = 0; i < int(seconds / .002f); ++i) sense(); }
+    Status go(uint8_t axes, float standoff, float speed, float limit, float& took, float blind_from = 1e9f, float blind_for = 0) {
+        if (!fly.start(axes, standoff, speed, 0, yaw, leg, now, flow)) return Status::NO_SPEED;
+        Status st = Status::RUNNING;
+        turns_over = 0; last = 0;
+        for (took = 0; took < limit && st == Status::RUNNING; took += .002f) {
+            sees = took < blind_from || took > blind_from + blind_for;
+            sense();
+            float want, f, r;
+            st = fly.step(things.find(0), leg, now, flow, h, .002f, .5f, want, f, r);
+            if (st != Status::RUNNING) assert(st == Status::REACHED || (f == 0 && r == 0) || st == Status::NOT_SEEN);
+            if (std::fabs(r) > .02f) { if (r * last < 0) ++turns_over; last = r; }
+            yaw += .002f * 2 * std::remainder(want - yaw, 6.2831853f);
+            move(f, r);
+        }
+        return st;
+    }
+};
+
+int main() {
+    float took;
+    using namespace target_leg;
+    { Rig r; r.rest(1);
+      assert(r.go(ASIDE | AHEAD, 1.5f, .3f, 40, took) == Status::REACHED);
+      std::printf("aside and ahead: %.1f s, %.3f m aside, %.2f m left of 1.50, %d changes of side\n", took, r.te - r.e, r.tn - r.n, r.turns_over);
+      assert(std::fabs(r.te - r.e) < .08f && std::fabs(r.tn - r.n - 1.5f) < .40f && r.turns_over < took); }
+    { Rig r; r.rest(1);
+      assert(r.go(ASIDE | AHEAD, 1.5f, .3f, 40, took, 4, 3) == Status::REACHED);
+      std::printf("blind for 3 s on the way: %.1f s, %.3f m aside\n", took, r.te - r.e);
+      assert(std::fabs(r.te - r.e) < .08f); }
+    { Rig r; r.te = 2; r.rest(1);
+      assert(r.go(TURN | AHEAD, 1.0f, .3f, 40, took) == Status::REACHED);
+      const float off = std::remainder(std::atan2(r.te - r.e, r.tn - r.n) - r.yaw, 6.2831853f);
+      std::printf("turn and ahead: %.1f s, %.2f deg off, %.2f m left of 1.00\n", took, off / DEG, std::hypot(r.te - r.e, r.tn - r.n));
+      assert(std::fabs(off) < 2 * DEG && took < 15); }
+    { Rig r; r.te = 3; r.floor = false; r.ce = 0; r.rest(1);
+      assert(r.go(ASIDE, 0, .3f, 40, took) == Status::NO_SPEED);
+      assert(r.go(TURN, 0, .3f, 40, took) == Status::REACHED);
+      const float off = std::remainder(std::atan2(r.te - r.e, r.tn - r.n) - r.yaw, 6.2831853f);
+      std::printf("turn with no floor speed: %.1f s, %.2f deg off\n", took, off / DEG);
+      assert(std::fabs(off) < 2 * DEG); }
+    { Rig r; r.sees = false; r.rest(1);
+      assert(r.go(ASIDE, 0, .3f, 40, took, 0, 1e9f) == Status::NOT_SEEN && took > 2.9f && took < 3.2f); }
+    { Rig r; r.tn = 15; r.rest(1);
+      assert(r.go(ASIDE | AHEAD, 1, .2f, 60, took, 2, 1e9f) == Status::NOT_SEEN && took > 6.5f && took < 7.5f); }
+    assert(!allowed(0) && !allowed(3) && !allowed(7) && allowed(1) && allowed(5) && allowed(6));
+    std::puts("target leg: ok");
+}

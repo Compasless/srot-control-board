@@ -15,4 +15,5 @@ now, start from the [README](../../README.md).
 | [Doc drift and design review, 2026-08-03](DOC_DRIFT_AND_DESIGN_REVIEW_2026-08-03.md) | Where the documents had stopped matching the code |
 | [Water test, control only](WATER_TEST_CONTROL_ONLY.md) | The sheet for the first closed depth loop in water, behaviour revision 4 |
 | [ESC presence, 2026-09-07](ESC_PRESENCE_2026-09-07.md) | Why ESC presence had to reach the wire |
+| [Vision interface, first proposal](VISION_API_SPEC_2026-08.md) | A loop on the bearing itself; what was built keeps places instead |
 | [Behaviour revision 15](BEHAVIOUR_REV_15.md) | What revision 15 changed and what it left unproved |

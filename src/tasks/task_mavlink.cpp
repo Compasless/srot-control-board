@@ -61,6 +61,10 @@ static void sendIcmUsbLog(uint32_t now) {
 
 #ifdef SROT_VISION_SPEED_BENCH
 #include "comms/vision_speed_bench.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "comms/sightings.h"
+#include "control/movement.h"
+#endif
 #include <esp_timer.h>
 
 static vision_speed_bench::Receiver s_speed_bench;
@@ -114,6 +118,21 @@ static void inspectBenchVelocity(const mavlink_message_t& msg) {
     (void)accepted;
 #endif
 }
+
+#ifdef SROT_FUSED_DISTANCE
+// What a camera sees, to the control loop (comms/sightings.h, control/target_track.h).
+static void inspectTarget(const mavlink_message_t& msg) {
+    if (g_params.fs_gcs_sysid <= 0 || msg.sysid != int(g_params.fs_gcs_sysid) || msg.compid != MAV_COMP_ID_CAMERA) return;
+    mavlink_landing_target_t m;
+    mavlink_msg_landing_target_decode(&msg, &m);
+    float q[4];
+    memcpy(q, m.q, sizeof q);
+    target_track::Sighting s;
+    if (sightings::read({m.time_usec, m.target_num, m.frame, m.position_valid, m.angle_x, m.distance, m.x, m.y, q},
+                        esp_timer_get_time(), s))
+        movement::offerSighting(s);
+}
+#endif
 
 static void reportBenchVelocity(uint32_t now_ms) {
     static uint32_t last_report_ms = 0;
@@ -324,6 +343,12 @@ void Task_MAVLink(void* pv) {
                 inspectBenchVelocity(msg);
                 continue;
             }
+#ifdef SROT_FUSED_DISTANCE
+            if (msg.msgid == MAVLINK_MSG_ID_LANDING_TARGET) {
+                inspectTarget(msg);
+                continue;
+            }
+#endif
 #endif
             mav_commands::handle(msg);
         }

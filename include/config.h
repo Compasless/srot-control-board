@@ -77,6 +77,7 @@
 #define SROT_MOVE_DETAIL_NOT_STARTED   2
 #define SROT_MOVE_DETAIL_REACHED       4
 #define SROT_MOVE_DETAIL_VELOCITY_LOST 3
+#define SROT_MOVE_DETAIL_TARGET_LOST   5
 // SROT_MOVE param6 is an optional request token (include/move_token.h). A tokened
 // request's ACKs carry it in result_param2 above the detail byte. MOVE_CAP is sent
 // once a second so a client can tell this firmware from one that ignores param6.
@@ -86,6 +87,9 @@
 #define SROT_MOVE_CAP_TOKEN            1
 #define SROT_MOVE_MAX_STANDARD_WIRE    9
 #define SROT_MOVE_DIST_WIRE            10
+// Fly to where the thing in LANDING_TARGET stands (control/target_leg.h): p2 the standoff in metres,
+// p3 the speed in m/s, p4 the axes (1 turn to it, 2 aside, 4 ahead), p5 the time allowed, p7 its number.
+#define SROT_MOVE_TARGET_WIRE          11
 // Match Arati's one-command envelope; these bounds are admission limits.
 #define SROT_MOVE_MAX_DURATION_S       600.0f
 #define SROT_MOVE_MAX_DEPTH_M          10.0f
@@ -1046,7 +1050,10 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // and a timed leg (FWD, BACK, LEFT, RIGHT, ARC) keeps the effort a hold or a measured leg
 // learnt against the current. Before it p7 was ignored: a curve was flown straight, so the
 // companion must not send one to an older board.
-#define SROT_FW_BEHAVIOUR_REV   26
+// Revision 27 reads LANDING_TARGET and flies to it: SROT_MOVE type 11 turns to, lines up with or
+// closes on the thing Arati's cameras see, by the place it stands (control/target_track.h,
+// control/target_leg.h). Before it the message was parsed and dropped. TGT_REC says every place kept.
+#define SROT_FW_BEHAVIOUR_REV   27
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

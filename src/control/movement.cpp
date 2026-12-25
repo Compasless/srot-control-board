@@ -23,6 +23,8 @@
 #include "control/dead_reckoning.h"
 #ifdef SROT_FUSED_DISTANCE
 #include "control/pos_hold.h"
+#include "control/target_leg.h"
+#include "comms/sightings.h"
 #endif
 #endif
 #endif
@@ -30,7 +32,7 @@
 
 namespace movement {
 
-enum { PH_IDLE = 0, PH_CRUISE, PH_BRAKE, PH_TURN, PH_DIVE, PH_STYLE, PH_HOLD, PH_DONE };
+enum { PH_IDLE = 0, PH_CRUISE, PH_BRAKE, PH_TURN, PH_DIVE, PH_STYLE, PH_HOLD, PH_DONE, PH_TARGET };
 
 static Type     s_type  = Type::NONE;
 static uint8_t  s_phase = PH_IDLE;
@@ -94,7 +96,45 @@ static void feedModel() {
     sample.carried = (vm.flags & dead_reckoning::FLAG_CARRIED) != 0;
     s_fused_leg.observeModel(sample);
 }
-void setDistancePose(const fused_distance::Pose& pose) { s_fused_leg.observePose(pose); }
+static fused_distance::Pose s_pose;
+static target_track::Things s_things;
+static target_leg::Controller s_target_leg;
+static sightings::Queue<target_track::Sighting, 16> s_sightings;
+static hold_record::Seqlock<TargetRecord> s_target_published;
+void setDistancePose(const fused_distance::Pose& pose) {
+    if (pose.generation != s_pose.generation) s_things.forget();      // its heading is another heading now
+    s_pose = pose;
+    s_fused_leg.observePose(pose);
+}
+bool offerSighting(const target_track::Sighting& s) { return s_sightings.put(s); }
+void trackTargets(uint64_t now_us) {
+    static uint32_t taken = 0, refused = 0, last_ms = 0;
+    dead_reckoning::Published v;
+    const bool known = dead_reckoning::latest(v) && now_us - v.t_us < 100000;
+    const float sigma = v.sigma_x > v.sigma_y ? v.sigma_x : v.sigma_y;
+    const bool use = known && sigma < 0.15f;
+    s_things.moved(now_us, s_pose.yaw, use ? v.vx : NAN, use ? v.vy : NAN, use ? sigma : NAN);
+    target_track::Sighting s;
+    if (s_sightings.take(s)) {                                         // one a tick: 500 a second is plenty
+        if (s_things.saw(s)) ++taken; else ++refused;
+    }
+    if (millis() - last_ms < 100) return;
+    last_ms = millis();
+    TargetRecord r{};
+    r.data[0] = 1; r.data[1] = float(taken); r.data[2] = float(refused);
+    const float c = cosf(s_pose.yaw), d = sinf(s_pose.yaw);
+    unsigned at = 3;
+    for (unsigned i = 0; i < target_track::Things::KEPT; ++i) {
+        const target_track::Track& t = s_things[i];
+        if (!t.known()) continue;
+        const float n = t.north(), e = t.east();
+        const float row[8] = {float(t.name()), c * n + d * e, c * e - d * n, t.across(), t.along(), t.age(),
+                              float(t.sightings()), 1};
+        for (float x : row) r.data[at++] = x;
+    }
+    s_target_published.write(r);
+}
+bool targetRecord(TargetRecord& out) { return s_target_published.read(out) && out.data[10] == 1.0f; }
 #else
 static distance_leg::Controller s_distance;
 #endif
@@ -302,6 +342,9 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
 #ifdef SROT_DISTANCE_CONTROL
         case Type::DIST:
 #endif
+#ifdef SROT_FUSED_DISTANCE
+        case Type::TARGET:
+#endif
             s_yaw_lock = along; s_yaw_lock_pending = true;
             break;
         default:
@@ -330,6 +373,22 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
             s_phase = PH_CRUISE;
             return;
         }
+#endif
+#ifdef SROT_FUSED_DISTANCE
+        case Type::TARGET:
+            feedModel();
+            if (!s_target_leg.start(submode, primary, speed, uint8_t(aux), along, s_fused_leg,
+                                    s_velocity_now, s_velocity)) {
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "TARGET lost: no fresh speed to start from");
+                s_outcome = MoveOutcome::VELOCITY_LOST;
+                s_phase = PH_DONE;
+                return;
+            }
+            // Turning on the spot: the point is held as in a TURN, when there is flow to hold it on.
+            if (!s_target_leg.flies())
+                s_hold_on_flow = s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity, false);
+            s_phase = PH_TARGET;
+            return;
 #endif
         case Type::FWD:   s_uf = +1; break;
         case Type::BACK:  s_uf = -1; break;
@@ -452,7 +511,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         s_outcome = MoveOutcome::TIMED_OUT;
         stopDepthGoal(depth, depth_valid);
 #ifdef SROT_DISTANCE_CONTROL
-        if (s_type == Type::DIST) {
+        if (s_type == Type::DIST || s_type == Type::TARGET) {
             s_phase = PH_DONE;
         } else
 #endif
@@ -585,6 +644,34 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             }
             break;
         }
+#ifdef SROT_FUSED_DISTANCE
+        case PH_TARGET: {
+            if (s_target_leg.flies()) feedModel();
+            else holdPoint(3, dt, d.fwd, d.lat);
+            float heading = yaw, f = 0, l = 0;
+            const auto status = s_target_leg.step(s_things.find(s_target_leg.name()), s_fused_leg, s_velocity_now, s_velocity, yaw, dt,
+                constrain(g_params.move_cruise_max, 0.0f, 1.0f), heading, f, l);
+            if (s_target_leg.flies()) { d.fwd = f; d.lat = l; }
+            if (isfinite(heading)) { d.yaw_lock = wrapPi(heading); d.yaw_lock_valid = true; }
+            s_remain = s_target_leg.left();
+            if (s_remain > s_span) s_span = s_remain;
+            if (status == target_leg::Status::RUNNING) break;
+            if (status == target_leg::Status::REACHED) {
+                if (s_target_leg.flies()) s_pos_hold.remember(s_fused_leg, s_velocity_now);
+                s_outcome = MoveOutcome::REACHED;
+            } else if (status == target_leg::Status::NOT_SEEN) {
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "TARGET lost: not seen");
+                s_outcome = MoveOutcome::TARGET_LOST;
+            } else {
+                char why[50];
+                snprintf(why, sizeof(why), "TARGET lost: %s", fused_distance::lossName(s_fused_leg.loss()));
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING, why);
+                s_outcome = MoveOutcome::VELOCITY_LOST;
+            }
+            s_phase = PH_DONE;
+            break;
+        }
+#endif
         case PH_DIVE: {
 #ifdef SROT_FUSED_DISTANCE
             holdPoint(3, dt, d.fwd, d.lat);
@@ -647,6 +734,7 @@ float progress() {
         // covered, not elapsed time. Capped at 0.99 like PH_HOLD: only the terminal state
         // reports 1.0, so a client can distinguish "nearly there" from "done".
         case PH_TURN:
+        case PH_TARGET:
         case PH_DIVE:   return (s_span > 1e-3f)
                                ? constrain(1.0f - s_remain / s_span, 0.0f, 0.99f)
                                : 0.99f;   // asked to go where we already are
