@@ -24,6 +24,12 @@ struct Limits {
     float settle_speed   = 0.03f;   // ...below this speed...
     float settle_s       = 0.40f;   // ...for this long, of fresh camera...
     unsigned min_dwell_observations = 3;  // ...with this many distinct observations in it
+    // In a swell the hull never stops: asked for the above it stood at its goal until the leg timed out.
+    // Once it has been there, or near_s within near_m of it, each second allows this much more; 0 waits
+    // for ever. Not from the moment it is near: still gliding in, ten legs in a row each ended 1.5 cm short.
+    float near_m = 0.05f, near_s = 2.0f;
+    float ease_mps = 0.0f;          // m of both tolerances a second, to twice near_m
+    float ease_mps2 = 0.0f;         // m/s of settle_speed a second, to 0.15 m/s more
     float starved_max_s  = 2.0f;    // at the goal with a stale camera this long: a named failure
     float blind_after_s  = 0.25f;   // no sample for this long counts as blind
     float sigma_budget_m = 0.05f;   // how uncertain the distance covered may become
@@ -44,6 +50,11 @@ struct Limits {
     // And its speed is asked for gradually: the two never start at the same moment, and at full
     // strength that turned the bow 16 degrees, 25 at worst; so, 5 and 6 (same simulator, 0.8 m at 0.3 m/s).
     float sway_accel = 0.3f;        // m/s^2
+    // Ahead too, for the camera's sake: its speed is told from half a second of pictures of one
+    // steady glide. Pulling away at 0.30 m/s^2 it answers 98 % of the time, at 0.45 half of it,
+    // and a leg at full push was given up in its first second, "distance unsure" (Arati's
+    // simulator, 48 starts each).
+    float surge_accel = 0.25f;      // m/s^2
     float decel          = 0.25f;   // m/s^2: the deceleration the approach plans for
     float fallback_gain  = 0.6f;    // demand per m/s^2 when the thrust model is unknown
     bool combined_output_cap = false;
@@ -65,7 +76,7 @@ public:
         est.zeroDisplacement();
         goal_ = metres; cap_ = cap_mps; sway_ = sway;
         position_ = 0; cross_ = 0; integral_ = 0; cross_integral_ = 0; settled_s_ = 0;
-        starved_s_ = 0; dwell_observations_ = 0; asked_ = NAN;
+        starved_s_ = 0; dwell_observations_ = 0; near_s_ = eased_s_ = 0; asked_[0] = asked_[1] = NAN;
         sigma_m_ = 0; blind_travel_m_ = 0;
         return true;
     }
@@ -99,10 +110,14 @@ public:
 
         const float error = remaining();
         const float magnitude = std::fabs(error);
+        if (allow_settle && magnitude < lim_.near_m) near_s_ += dt;        // on a curve the goal swims ahead
+        if (allow_settle && (eased_s_ > 0.0f || magnitude < lim_.tolerance_m || near_s_ > lim_.near_s)) eased_s_ += dt;
+        const float eased = std::fmin(lim_.ease_mps * eased_s_, 2.0f * lim_.near_m);
+        const float within = lim_.tolerance_m + eased;
+        const float still = lim_.settle_speed + std::fmin(lim_.ease_mps2 * eased_s_, 0.15f);
         const bool cross_settled = lim_.cross_tolerance_m <= 0.0f ||
-            (std::fabs(cross_) < lim_.cross_tolerance_m && std::fabs(vc) < lim_.settle_speed);
-        if (allow_settle && cross_settled && magnitude < lim_.tolerance_m &&
-            std::fabs(va) < lim_.settle_speed) {
+            (std::fabs(cross_) < lim_.cross_tolerance_m + eased && std::fabs(vc) < still);
+        if (allow_settle && cross_settled && magnitude < within && std::fabs(va) < still) {
             if (observed) ++dwell_observations_;
             if (camera_fresh) {
                 settled_s_ += dt;
@@ -123,14 +138,13 @@ public:
         const Gains to = gains(sway_), aside = gains(!sway_);
         const float speed = std::fmin(cap_, std::fmin(to.position * magnitude,
                                                       std::sqrt(2.0f * lim_.decel * magnitude)));
-        const float reference = sway_ ? ramped(std::copysign(speed, error), va, dt) : std::copysign(speed, error);
+        const float reference = ramped(sway_, std::copysign(speed, error), va, dt);
         const float velocity_error = reference - va;
         const float raw = est.holdingDemand(sway_, reference)
                         + perAccel(est, sway_) * to.velocity
                           * (velocity_error + to.integral * integral_);
         // Across the leg: come back to the line it started on.
-        const float cross_wanted = clamp(-aside.position * cross_, cap_);
-        const float cross_reference = sway_ ? cross_wanted : ramped(cross_wanted, vc, dt);
+        const float cross_reference = ramped(!sway_, clamp(-aside.position * cross_, cap_), vc, dt);
         const float cross_error = cross_reference - vc;
         const float cross_raw = est.holdingDemand(!sway_, cross_reference)
             + perAccel(est, !sway_) * aside.velocity
@@ -175,12 +189,14 @@ public:
     bool sway() const { return sway_; }
 
 private:
-    // The sideways speed asked for grows no faster than sway_accel, from the speed the hull
+    // The speed asked for grows no faster than the axis's own rate, from the speed the hull
     // starts with; it falls at once.
-    float ramped(float want, float now, float dt) {
-        if (!std::isfinite(asked_)) asked_ = now;
-        const float grown = (want * asked_ > 0 ? std::fabs(asked_) : 0.0f) + lim_.sway_accel * dt;
-        return asked_ = clamp(want, grown);
+    float ramped(bool sway, float want, float now, float dt) {
+        float& asked = asked_[sway];
+        if (!std::isfinite(asked)) asked = now;
+        const float grown = (want * asked > 0 ? std::fabs(asked) : 0.0f)
+                          + (sway ? lim_.sway_accel : lim_.surge_accel) * dt;
+        return asked = clamp(want, grown);
     }
     struct Gains { float velocity, integral, position; };
     Gains gains(bool sway) const {
@@ -198,9 +214,9 @@ private:
     }
 
     Limits lim_;
-    float asked_ = NAN;             // the sideways speed asked for last
+    float asked_[2] = {NAN, NAN};   // the speed asked for last, ahead and sideways
     float goal_ = 0, cap_ = 0, position_ = 0, cross_ = 0, integral_ = 0, cross_integral_ = 0;
-    float settled_s_ = 0, starved_s_ = 0;
+    float settled_s_ = 0, starved_s_ = 0, near_s_ = 0, eased_s_ = 0;
     unsigned dwell_observations_ = 0;
     float sigma_m_ = 0, blind_travel_m_ = 0;
     bool sway_ = false;

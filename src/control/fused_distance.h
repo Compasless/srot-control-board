@@ -155,6 +155,7 @@ public:
         estimated_leg::Limits limits;
         limits.cross_tolerance_m = 0.05f;
         limits.combined_output_cap = true;
+        limits.ease_mps = EASE_MPS; limits.ease_mps2 = EASE_MPS2;
         limits.blind_after_s = 1e-6f * vision_speed_bench::Receiver::maxAgeUs;     // or it refuses what is fresh above
         estimated_leg::Controller controller;
         controller.configure(limits);
@@ -245,18 +246,26 @@ public:
 
     // How unsure the place may become (1 sigma, m): 5 % of the way covered so far, and never less than
     // SIGMA_BUDGET_M. A leg's errors add up along it, so one fixed length ended every long leg after
-    // about two metres while it was right to a few centimetres. A held point covers no way.
+    // about two metres while it was right to a few centimetres. A leg has a head start, because the doubt
+    // never shrinks and only its end counts: a camera quiet for a moment ended a 5 m leg in its first second
+    // for 5 cm (simulated board, 2026-12-25). No more than 5 % of the leg, which its end is held to
+    // anyway, and SIGMA_START_M: a second without the camera is worth 8 cm. A held point covers no way.
     float sigmaBudget() const {
         if (aimed_) return 1.0f;
-        const float gone = hold_ ? 0.0f : curving() ? curve_gone_ : std::fabs(controller_.travelled());
-        return std::fmax(SIGMA_BUDGET_M, SIGMA_SHARE * gone);
+        if (hold_) return SIGMA_BUDGET_M;
+        const float gone = curving() ? curve_gone_ : std::fabs(controller_.travelled());
+        const float whole = curving() ? std::fabs(curve_m_) : std::fabs(controller_.travelled() + controller_.remaining());
+        return std::fmax(std::fmax(SIGMA_BUDGET_M, SIGMA_SHARE * gone), std::fmin(SIGMA_START_M, SIGMA_SHARE * whole));
     }
     // Arati turns every picture level before it reads a speed, and says it to 0.6 cm/s in a hull held at
     // 30 degrees and rocking 10 more. The leg's frame is fixed to the earth, so a hull that swings off its
     // heading still knows its place; past OFF_HEADING the heading loop has lost it. Both were 0.17, and a
     // 12 degree roll as a thruster restarted ended a leg (simulated board, 2026-12-24).
     static constexpr float TILT = 0.52f, OFF_HEADING = 0.35f;       // rad
-    static constexpr float SIGMA_BUDGET_M = 0.05f, SIGMA_SHARE = 0.05f;
+    // Of four pairs the least worst miss: 2 and 5 m legs in 0, 3 and 6 cm/s of swell, 40 each, all end,
+    // 8 cm off at worst; without them none of the 320 in a swell but one did (test_long_leg.cpp's hull).
+    static constexpr float EASE_MPS = 0.02f, EASE_MPS2 = 0.03f;
+    static constexpr float SIGMA_BUDGET_M = 0.05f, SIGMA_SHARE = 0.05f, SIGMA_START_M = 0.10f;
 
     float remaining() const {
         return curving() ? std::copysign(std::fabs(curve_m_) - curve_gone_, curve_m_) : controller_.remaining();
