@@ -58,7 +58,7 @@ public:
     static constexpr float SLOW = 0.05f;            // m/s
     static constexpr float SETTLE_S = 0.4f;
     static constexpr float ROCKING_S = 1.0f;
-    static constexpr float FIRST_S = 3.0f;          // to be seen at all
+    static constexpr float FIRST_S = 3.0f;          // to be seen, or seen again
     static constexpr float LOST_S = 5.0f;           // unseen for this long...
     static constexpr float IN_SIGHT = 2.5f;         // ...from as near as this, where it ought to be seen, or
     static constexpr float UNDER = 1.0f;            // m: stopping nearer than this the hull is over it, and the camera ahead past it
@@ -66,8 +66,10 @@ public:
     // m, going past: a gate leaves the hull 0.59 m either side, and is no longer whole in the picture for its last 2.7 m, so its
     // place is as good there as the way since. Stopping short of it scores nothing.
     static constexpr float LOST_PAST = 0.4f;
-    static constexpr float LOST_SHARE = 0.2f;       // its direction known to no better than this: say so. A thing seen from
-                                                    // the gate is flown to across the pool on what is remembered of it
+    // Its direction known to no better than this: say so. Twice this is the half view of the camera ahead (29 degrees in water), so
+    // from there on it may be passed unseen. A thing seen from the gate is flown to across the pool on what is remembered of it. At
+    // 0.2 a blue flare 18 m back was given up 4.7 m short, and the camera finds one from 5.5 (simulated, 2026-12-26).
+    static constexpr float LOST_SHARE = 0.27f;
     static constexpr float SURE_M = 0.06f;          // 1 sigma across the line of sight
     static constexpr float SURE_RANGE = 0.25f;      // of the range, before going AHEAD or ASIDE on it
     // m, stopping over a thing: from there the camera below looks, and it finds a drum 0.7 m off its middle at 1 m of height. The
@@ -157,7 +159,7 @@ public:
             return Status::NO_SPEED;
         }
         // Right above it nothing more is asked of its place: "across" the line of sight is no direction there, and the camera below looks.
-        if (!here ? time_ > FIRST_S : !above && lost(*seen, !(axes_ & AHEAD) || standoff_ >= UNDER, stopsOver() ? LOST_ABOVE : LOST_OVER)) return Status::NOT_SEEN;
+        if (time_ > FIRST_S && (!here || (!above && lost(*seen, !(axes_ & AHEAD) || standoff_ >= UNDER, stopsOver() ? LOST_ABOVE : LOST_OVER)))) return Status::NOT_SEEN;
         // Where the bow points on the whole: a wave that rocks it is not a turn left undone.
         facing_ += (angle(want_ - yaw) - facing_) * dt / (ROCKING_S + dt);
         const bool there = sure && std::fabs(off) < ASIDE_M && std::fabs(ahead) < AHEAD_M &&
@@ -237,7 +239,7 @@ private:
         }
         slow_ = touching_ && leg.speed() < STOPPED * speed_ ? slow_ + dt : 0.0f;
         if (on_ && (left_ <= 0.0f || slow_ > STOPPED_S)) return Status::REACHED;
-        if (!seen ? time_ > FIRST_S : !on_ && lost(*seen, false, LOST_PAST)) return Status::NOT_SEEN;
+        if (time_ > FIRST_S && (!seen || (!on_ && lost(*seen, false, LOST_PAST)))) return Status::NOT_SEEN;
         return Status::RUNNING;
     }
     static float angle(float a) { return std::remainder(a, 6.28318530718f); }
