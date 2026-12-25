@@ -47,6 +47,9 @@ public:
     static constexpr float IN_SIGHT = 2.5f;         // ...from as near as this, where it ought to be seen, or
     static constexpr float UNDER = 1.0f;            // m: stopping nearer than this the hull is over it, and the camera ahead past it
     static constexpr float LOST_OVER = 0.25f;       // m, over a thing: nearly the half of a drum
+    // m, going past: a gate leaves the hull 0.59 m either side, and is no longer whole in the picture for its last 2.7 m, so its
+    // place is as good there as the way since. Stopping short of it scores nothing.
+    static constexpr float LOST_PAST = 0.4f;
     static constexpr float LOST_SHARE = 0.2f;       // its direction known to no better than this: say so. A thing seen from
                                                     // the gate is flown to across the pool on what is remembered of it
     static constexpr float SURE_M = 0.06f;          // 1 sigma across the line of sight
@@ -139,8 +142,8 @@ public:
     bool flies() const { return flies_; }
 
 private:
-    static bool lost(const target_track::Track& t, bool in_view) {
-        return t.age() > LOST_S && ((in_view && t.range() < IN_SIGHT) || t.across() > std::fmax(LOST_SHARE * t.range(), LOST_OVER));
+    static bool lost(const target_track::Track& t, bool in_view, float over = LOST_OVER) {
+        return t.age() > LOST_S && ((in_view && t.range() < IN_SIGHT) || t.across() > std::fmax(LOST_SHARE * t.range(), over));
     }
     // To a point of the leg's frame, round what must not be touched when that stands on the way. The side is chosen once: the
     // one that is nearer to clear.
@@ -195,7 +198,7 @@ private:
         }
         slow_ = touching_ && leg.speed() < STOPPED * speed_ ? slow_ + dt : 0.0f;
         if (on_ && (left_ <= 0.0f || slow_ > STOPPED_S)) return Status::REACHED;
-        if (!seen ? time_ > FIRST_S : !on_ && lost(*seen, false)) return Status::NOT_SEEN;
+        if (!seen ? time_ > FIRST_S : !on_ && lost(*seen, false, LOST_PAST)) return Status::NOT_SEEN;
         return Status::RUNNING;
     }
     static float angle(float a) { return std::remainder(a, 6.28318530718f); }
