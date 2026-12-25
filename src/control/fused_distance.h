@@ -155,6 +155,7 @@ public:
         estimated_leg::Limits limits;
         limits.cross_tolerance_m = 0.05f;
         limits.combined_output_cap = true;
+        limits.ease_mps = EASE_MPS; limits.ease_mps2 = EASE_MPS2;
         limits.blind_after_s = 1e-6f * vision_speed_bench::Receiver::maxAgeUs;     // or it refuses what is fresh above
         estimated_leg::Controller controller;
         controller.configure(limits);
@@ -261,6 +262,9 @@ public:
     // heading still knows its place; past OFF_HEADING the heading loop has lost it. Both were 0.17, and a
     // 12 degree roll as a thruster restarted ended a leg (simulated board, 2026-12-24).
     static constexpr float TILT = 0.52f, OFF_HEADING = 0.35f;       // rad
+    // Of four pairs the least worst miss: 2 and 5 m legs in 0, 3 and 6 cm/s of swell, 40 each, all end,
+    // 8 cm off at worst; without them none of the 320 in a swell but one did (test_long_leg.cpp's hull).
+    static constexpr float EASE_MPS = 0.02f, EASE_MPS2 = 0.03f;
     static constexpr float SIGMA_BUDGET_M = 0.05f, SIGMA_SHARE = 0.05f, SIGMA_START_M = 0.10f;
 
     float remaining() const {

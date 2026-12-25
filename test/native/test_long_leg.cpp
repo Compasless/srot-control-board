@@ -8,6 +8,8 @@
 //   - the claim is honest: no leg is off by over 3 of the sigma it ends with, plus the 2 %;
 //   - a camera that claims 15 cm/s still ends a leg as unsure, before it has gone a metre and a half;
 //   - a camera quiet for 0.4 s as a 5 m leg starts does not end it, and one quiet for 1.2 s does;
+//   - in 6 cm/s of swell a 2 m leg ends within 10 s of a still one and 12 cm of its goal (it stood there until it
+//     timed out);
 //   - a held point is still given up at 5 cm, however long it is held.
 #include "control/fused_distance.h"
 #include <cassert>
@@ -29,7 +31,7 @@ using Leg = fused_distance::Leg;
 struct Result { Leg::Status status; Leg::Loss why; float along, cross, sigma, seconds; };
 
 static Result fly(float metres, bool sway, float water, float claimed, uint32_t seed, bool hold = false, float limit = 400,
-                  float quiet = 0) {
+                  float quiet = 0, float swell = 0) {
     Leg leg;
     vision_speed_bench::Receiver cam;
     Noise noise; noise.s = seed;
@@ -57,8 +59,9 @@ static Result fly(float metres, bool sway, float water, float claimed, uint32_t 
         float fwd = 0, right = 0;
         out.sigma = leg.displacementSigma();
         out.status = leg.update(now, cam, DT, .5f, fwd, right);
-        vx += (fwd - .5f * vx) * DT;
-        vy += (right - .5f * (vy - water)) * DT;
+        const float w = 2.51f, at = w * now * 1e-6f;        // a wave every 2.5 s
+        vx += (fwd - .5f * vx + swell * w * std::sin(at + 2 * seed)) * DT;
+        vy += (right - .5f * (vy - water) + swell * w * std::cos(at + seed)) * DT;
         x += vx * DT; y += vy * DT;
     }
     out.why = leg.loss();
@@ -90,6 +93,15 @@ int main() {
         const Result r = fly(5, false, 0, .026f, 1, false, 400, quiet);
         printf("camera quiet for the first %.1f s: %s at %.2f m\n", quiet, r.status == Leg::Status::REACHED ? "reached" : "ended", r.along);
         assert((r.status == Leg::Status::REACHED) == (quiet < 1));
+    }
+    for (bool sway : {false, true}) {
+        const float still = fly(2, sway, 0, .026f, 1).seconds;
+        for (uint32_t seed = 1; seed <= 10; ++seed) {
+            const Result r = fly(2, sway, 0, .026f, seed, false, 60, 0, .06f);
+            const float off = std::hypot(r.along - 2, r.cross);
+            if (seed == 1) printf("in a swell, %s: %.1f s (still %.1f), %.3f m off\n", sway ? "sideways" : "ahead", r.seconds, still, off);
+            assert(r.status == Leg::Status::REACHED && r.seconds < still + 10 && off < .12f);
+        }
     }
     const Result held = fly(0, false, .05f, .026f, 1, true);
     printf("held: given up after %.0f s at sigma %.3f m, %.3f m off\n", held.seconds, held.sigma, std::hypot(held.along, held.cross));
