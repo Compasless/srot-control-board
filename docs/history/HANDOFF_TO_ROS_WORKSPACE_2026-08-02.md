@@ -4,7 +4,7 @@
 
 **From:** the firmware side (`srot-control-board`, `srot-ground-station` + Bondor).
 **Baseline:** `srot-control-board` @ `4fcfd1c` · **`SROT_FW_BEHAVIOUR_REV 4`** ·
-`srot-ground-station` @ `7292d06`.
+`srot-ground-station` @ `7a6efe0`.
 **Setup from here on:** the SROT board lives on the **the ROS workspace dev box**. You drive it.
 
 ---
