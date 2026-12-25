@@ -59,8 +59,10 @@ resets=$(grep -ac 'rst:0xc\|rst:0x8\|rst:0x7\|rst:0x10' "$log" || true)
 [ "$rc" -eq 0 ] && resets=$((resets + 1))      # -no-reboot: QEMU left at the reset
 panics=$(grep -ac 'Guru Meditation\|abort() was called\|Backtrace:' "$log" || true)
 if [ "$mode" = hang ]; then
-    grep -aq 'Task watchdog got triggered' "$log" && grep -aqE ' - ControlLoop|CPU 1: ControlLoop' "$log" \
-        || { echo "FAIL: the control loop hung and no watchdog named it"; exit 1; }
+    # It names every task that did not report since the last round. A loop that reported and then hung is not among them, the motor
+    # task that it starves on the same core is: 3 runs of 14 named that one alone.
+    grep -aq 'Task watchdog got triggered' "$log" && grep -aqE ' - (ControlLoop|DShot_RMT)|CPU 1: ControlLoop' "$log" \
+        || { echo "FAIL: the control loop hung and no watchdog named it or what it starved"; exit 1; }
     [ "$resets" -ge 1 ] || { echo "FAIL: the watchdog fired without a reset"; exit 1; }
     echo "ok: a hung control loop is named by the watchdog and the board restarts"
     exit 0
