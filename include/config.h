@@ -78,6 +78,7 @@
 #define SROT_MOVE_DETAIL_REACHED       4
 #define SROT_MOVE_DETAIL_VELOCITY_LOST 3
 #define SROT_MOVE_DETAIL_TARGET_LOST   5
+#define SROT_MOVE_DETAIL_TOUCHED       6   // past the thing, with a jolt while the bow was at it (control/touch.h)
 // SROT_MOVE param6 is an optional request token (include/move_token.h). A tokened
 // request's ACKs carry it in result_param2 above the detail byte. MOVE_CAP is sent
 // once a second so a client can tell this firmware from one that ignores param6.
@@ -672,9 +673,13 @@
 // motor 4 turning the wrong way.
 #ifdef SROT_ICM_ARATI_MOUNT
 #define DEF_FRAME_CLASS         4.0f
+// Of 0.02, 0.04 and 0.07 all did the same: roll swings 0.35 degrees instead of 1.46 on its point and 0.7 instead of 2.0 on a
+// leg, pitch a third, 12 runs each (simulated board). At rest every thruster stopped or turned round 2 to 3 times a second.
+#define DEF_MOT_KEEP_TURN       0.04f
 #define DEF_MOT_DIRECTIONS      { -1, 1, 1, -1, 1, 1, 1, 1 }
 #else
 #define DEF_FRAME_CLASS         0.0f
+#define DEF_MOT_KEEP_TURN       0.0f
 #define DEF_MOT_DIRECTIONS      { -1, 1, 1, 1, 1, 1, 1, -1 }
 #endif
 static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
@@ -1055,7 +1060,10 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // control/target_leg.h). Before it the message was parsed and dropped. TGT_REC says every place kept.
 // Revision 28 is a measured leg that sets off ahead at 0.25 m/s2 and ends in moving water (#270). The
 // wire is as it was. Early builds of it still said 27, so 27 does not tell which legs a board flies.
-#define SROT_FW_BEHAVIOUR_REV   28
+// Revision 29: SROT_MOVE type 11 takes a stop below zero, to go that far past the thing (into a flare, through a gate) in one
+// move, and ends with detail 6 when it felt a touch; and the place of a thing seen counts the hull's own way from the first
+// dive, not only once the board has learnt its hull. MOT_KEEP_TURN keeps the four upright thrusters from stopping and starting.
+#define SROT_FW_BEHAVIOUR_REV   29
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

@@ -107,12 +107,28 @@ void setDistancePose(const fused_distance::Pose& pose) {
     s_fused_leg.observePose(pose);
 }
 bool offerSighting(const target_track::Sighting& s) { return s_sightings.put(s); }
+bool targetRecord(TargetRecord& out) { return s_target_published.read(out) && out.data[10] == 1.0f; }
+#else
+static distance_leg::Controller s_distance;
+#endif
+static vision_speed_bench::Receiver s_velocity;
+static uint64_t s_velocity_now = 0;
+#ifdef SROT_FUSED_DISTANCE
+static constexpr float HULL_GAINS = 0.3f;        // m/s^2: the most a leg asks for (estimated_leg.h, sway_accel)
+static constexpr float UNKNOWN_SPEED = 0.5f;     // m/s of doubt: as good as not knowing
 void trackTargets(uint64_t now_us) {
     static uint32_t taken = 0, refused = 0, last_ms = 0;
     dead_reckoning::Published v;
     const bool known = dead_reckoning::latest(v) && now_us - v.t_us < 100000;
-    const float sigma = v.sigma_x > v.sigma_y ? v.sigma_x : v.sigma_y;
-    const bool use = known && sigma < 0.15f;
+    float sigma = v.sigma_x > v.sigma_y ? v.sigma_x : v.sigma_y;
+    // The model holds to the floor camera's speed between its samples. Before it has learnt this hull it says 0.2 m/s of doubt
+    // for that; the camera's own, and what a hull can gain since, is less. With the first alone, and a bar of 0.15, the way was
+    // not counted at all, and a thing that left the picture stayed 0.6 m ahead while the hull swam past it (simulated board).
+    if (s_velocity.fresh(now_us)) {
+        const float gained = HULL_GAINS * 1e-6f * float(now_us - s_velocity.capture_us);
+        sigma = fminf(sigma, sqrtf(fmaxf(s_velocity.variance_x, s_velocity.variance_y) + gained * gained));
+    }
+    const bool use = known && sigma < UNKNOWN_SPEED;
     s_things.moved(now_us, s_pose.yaw, use ? v.vx : NAN, use ? v.vy : NAN, use ? sigma : NAN);
     target_track::Sighting s;
     if (s_sightings.take(s)) {                                         // one a tick: 500 a second is plenty
@@ -134,12 +150,7 @@ void trackTargets(uint64_t now_us) {
     }
     s_target_published.write(r);
 }
-bool targetRecord(TargetRecord& out) { return s_target_published.read(out) && out.data[10] == 1.0f; }
-#else
-static distance_leg::Controller s_distance;
 #endif
-static vision_speed_bench::Receiver s_velocity;
-static uint64_t s_velocity_now = 0;
 
 void setDistanceSample(const vision_speed_bench::Receiver& sample, uint64_t now_us) {
     s_velocity = sample;
@@ -648,6 +659,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         case PH_TARGET: {
             if (s_target_leg.flies()) feedModel();
             else holdPoint(3, dt, d.fwd, d.lat);
+            if (s_pose.acceleration_us) s_target_leg.feel(s_pose.ax, dt);
             float heading = yaw, f = 0, l = 0;
             const auto status = s_target_leg.step(s_things.find(s_target_leg.name()), s_fused_leg, s_velocity_now, s_velocity, yaw, dt,
                 constrain(g_params.move_cruise_max, 0.0f, 1.0f), heading, f, l);
@@ -658,7 +670,12 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             if (status == target_leg::Status::RUNNING) break;
             if (status == target_leg::Status::REACHED) {
                 if (s_target_leg.flies()) s_pos_hold.remember(s_fused_leg, s_velocity_now);
-                s_outcome = MoveOutcome::REACHED;
+                s_outcome = s_target_leg.hit() ? MoveOutcome::TOUCHED : MoveOutcome::REACHED;
+                if (s_target_leg.jolt() > 0.0f) {
+                    char how[50];
+                    snprintf(how, sizeof(how), "TARGET %u passed, jolt %.2f m/s", unsigned(s_target_leg.name()), double(s_target_leg.jolt()));
+                    mav_stream::queueStatusText(MAV_SEVERITY_INFO, how);
+                }
             } else if (status == target_leg::Status::NOT_SEEN) {
                 mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "TARGET lost: not seen");
                 s_outcome = MoveOutcome::TARGET_LOST;

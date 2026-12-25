@@ -205,6 +205,7 @@ static const Desc SCALARS[] = {
     // Thrust allocation — see control/frames.h and control/allocator.h.
     { "FRAME_CLASS",    "FRAME_CLASS",    &g_params.frame_class,    DEF_FRAME_CLASS },
     { "ALLOC_PRIO",     "ALLOC_PRIO",     &g_params.alloc_prio,     DEF_ALLOC_PRIO },
+    { "MOT_KEEP_TURN",  "MOT_KEEP_TURN",  &g_params.mot_keep_turn,  DEF_MOT_KEEP_TURN },
 
     { "BUZZ_MASK",      "BUZZ_MASK",      &g_params.buzz_mask,      DEF_BUZZ_MASK },
     { "THR_BEEP_EN",    "THR_BEEP_EN",    &g_params.thr_beep_en,    DEF_THR_BEEP_EN },

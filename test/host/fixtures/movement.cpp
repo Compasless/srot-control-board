@@ -585,7 +585,8 @@ int main() {
     const float no[][7] = {
         {SROT_MOVE_TARGET_WIRE, 1, .2f, 3, 5, 0, 7},         // turning and going aside are one or the other
         {SROT_MOVE_TARGET_WIRE, 1, .2f, 0, 5, 0, 7}, {SROT_MOVE_TARGET_WIRE, 1, .2f, 7, 5, 0, 7},
-        {SROT_MOVE_TARGET_WIRE, -1, .2f, 6, 5, 0, 7}, {SROT_MOVE_TARGET_WIRE, 1, 0, 6, 5, 0, 7},
+        {SROT_MOVE_TARGET_WIRE, -1, .2f, 1, 5, 0, 7}, {SROT_MOVE_TARGET_WIRE, -1, .2f, 2, 5, 0, 7},      // past it: on a line kept to it
+        {SROT_MOVE_TARGET_WIRE, -3.5f, .2f, 5, 5, 0, 7}, {SROT_MOVE_TARGET_WIRE, 1, 0, 6, 5, 0, 7},
         {SROT_MOVE_TARGET_WIRE, 1, .6f, 6, 5, 0, 7}, {SROT_MOVE_TARGET_WIRE, 1, .2f, 6, 0, 0, 7},
         {SROT_MOVE_TARGET_WIRE, 1, .2f, 6, 5, 0, 256}, {SROT_MOVE_TARGET_WIRE + 1, 1, .2f, 6, 5, 0, 7},
     };
@@ -594,6 +595,10 @@ int main() {
         for (int i=0; i<7; ++i) params[i] = one[i];
         assert(command(params)==MAV_RESULT_DENIED);
     }
+    float into[7] = {SROT_MOVE_TARGET_WIRE, -.4f, .5f, 5, 5, 0, 7};
+    assert(command(into)==MAV_RESULT_IN_PROGRESS && g_state.control.mv_primary==-.4f);
+    g_state.control.mode = FlightMode::DEPTH_HOLD;
+    g_state.control.mv_tracked_seq = g_state.control.mv_seq;
     float seen[7] = {SROT_MOVE_TARGET_WIRE, 1, .2f, 6, 5, 0, 7};
     assert(command(seen)==MAV_RESULT_IN_PROGRESS);
     assert(g_state.control.mv_type==uint8_t(movement::Type::TARGET) && g_state.control.mv_aux==7 && g_state.control.mv_submode==6);

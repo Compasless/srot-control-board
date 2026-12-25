@@ -676,8 +676,8 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
 #ifdef SROT_FUSED_DISTANCE
             // Fly to a seen thing. Only moving over the floor needs its speed and the frame it is learnt on.
             const bool target = wire == SROT_MOVE_TARGET_WIRE;
-            if (target && (!integerInRange(p[3], 1, 6) || !target_leg::allowed(int(p[3])) ||
-                           p[1] < 0 || p[1] > SROT_DIST_MAX_M || p[2] <= 0 || p[2] > SROT_DIST_MAX_SPEED_MPS ||
+            if (target && (!integerInRange(p[3], 1, 6) || !target_leg::allowed(int(p[3]), p[1]) ||
+                           p[1] > SROT_DIST_MAX_M || p[2] <= 0 || p[2] > SROT_DIST_MAX_SPEED_MPS ||
                            p[4] <= 0 || p[4] > SROT_DIST_MAX_TIMEOUT_S || !integerInRange(p[6], 0, 255)))
                 return MAV_RESULT_DENIED;
             const bool target_flies = target && int(p[3]) != target_leg::TURN;

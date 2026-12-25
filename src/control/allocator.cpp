@@ -53,6 +53,7 @@ static bool     s_ready = false;
 // Only a one-dimensional null space has the interval solution used below.
 static bool     s_one_free = false;
 static float    s_null[ALLOC_MAX_THRUSTERS];
+static float    s_lean[ALLOC_MAX_THRUSTERS];      // s_null, the way the thrusters furthest out along the hull push down
 static const char* s_name = "none";
 static int      s_n     = 0;
 
@@ -191,6 +192,11 @@ static bool build() {
             if (!(fabsf(err) <= 1e-6f * mag)) return false;
         }
         s_one_free = true;
+        int far = -1;
+        for (int j = 0; j < s_n; ++j)
+            if (s_null[j] != 0.f && (far < 0 || fabsf(s_B[AX_PITCH][j]) > fabsf(s_B[AX_PITCH][far]))) far = j;
+        const float way = far >= 0 && s_null[far] * s_B[AX_HEAVE][far] > 0.0f ? -1.0f : 1.0f;
+        for (int j = 0; j < s_n; ++j) s_lean[j] = way * s_null[j];
     }
 
     // Keep the historic demand units: the first bound along the minimum-norm solution.
@@ -306,6 +312,20 @@ static float redistribute(float* u, int& limiting) {
     }
     limiting = s < 1.f ? peak : -1;
     return s;
+}
+
+SROT_FLIGHT_IRAM void keepTurning(float out[ALLOC_MAX_THRUSTERS], float least, float most) {
+    if (!s_ready || !s_one_free || !(least > 0.0f)) return;
+    float t = 0.0f;
+    for (int j = 0; j < s_n; ++j) {
+        const float n = s_lean[j];
+        if (n != 0.0f) t = fmaxf(t, (least - (n > 0.0f ? out[j] : -out[j])) / fabsf(n));
+    }
+    t = fminf(t, most);
+    for (int j = 0; j < s_n; ++j)                         // a thruster at its limit has nothing to lend
+        if (s_lean[j] != 0.0f) t = fminf(t, (1.0f - (s_lean[j] > 0.0f ? out[j] : -out[j])) / fabsf(s_lean[j]));
+    if (t <= 0.0f) return;
+    for (int j = 0; j < s_n; ++j) out[j] += t * s_lean[j];
 }
 
 SROT_FLIGHT_IRAM Result allocate(const float demand[AX_COUNT], int priority,

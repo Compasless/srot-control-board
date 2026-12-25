@@ -97,6 +97,9 @@ struct Params {
     //   1 = ATTITUDE meet roll/pitch/yaw in full, translation takes what is left
     // Both are correct and they handle differently; see control/allocator.h.
     float alloc_prio;
+    // MOT_KEEP_TURN: the least each of the four upright thrusters turns, 0..1 of its thrust, by pushing a little against the others
+    // (allocator::keepTurning). 0 = off. A frame with no spare thruster ignores it.
+    float mot_keep_turn;
     // FRAME_REVERSE (0/1) — negate all six axis demands before the mixer. The right knob for
     // "every axis is backwards"; MOT_n_DIRECTION is for individual mis-wired thrusters and
     // using it for a whole-frame flip breaks the mixer's torque patterns. See config.h.

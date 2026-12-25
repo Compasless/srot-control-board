@@ -178,6 +178,13 @@ float authority(int axis);
 // Fixed-size, allocation-free. With exactly one redundant direction, uniform
 // policy uses at most N*(N-1)/2 pair bounds on saturation. No iterative solve.
 // The full task deadline on an MCU still needs to be measured.
+// The thrusters of the free direction push a little against each other, so that none of them has to stop and start again
+// as the demand on it crosses zero. The wrench does not change: that is what makes the direction free. Each is given at
+// least `least` of its thrust the way it leans, with no more of the free direction than that takes, and none beyond `most`,
+// where the demand has the thrusters to itself. The two that lean down are those furthest out along the hull: a hull that
+// floats needs them that way anyway. Nothing on a frame with no free direction, or when `least` is 0.
+void keepTurning(float out[ALLOC_MAX_THRUSTERS], float least, float most);
+
 Result allocate(const float demand[AX_COUNT], int priority,
                 float out[ALLOC_MAX_THRUSTERS]);
 
