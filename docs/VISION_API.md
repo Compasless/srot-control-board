@@ -57,6 +57,10 @@ now), 1 sigma across and along the line of sight (m), age (s), sightings, 1.
 | p6 | the token |
 | p7 | which thing: `target_num` |
 
+**What must never be touched** is told under a `target_num` of 200 or higher. A flight AHEAD then curves round it, 0.65 m from middle to middle,
+on the side that is nearer to clear, and goes on to its own thing without stopping. It counts from the fifth sighting. A leg on a clock or by
+distance does not look: those are the companion's to stop.
+
 ASIDE and AHEAD need DEPTH_HOLD, a fresh floor speed and frame 3 or 4; TURN alone needs none of
 them. It ends REACHED, or with detail 5, `TARGET_LOST`: not known at all after 3 s, or unseen for 5 s when the hull is within 2.5 m of its
 place or no longer sure of its direction. Stopping within a metre of a thing the hull is over it, where the camera ahead sees nothing: there only its

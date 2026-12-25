@@ -14,6 +14,8 @@
 //   - without floor speed a flight ends NO_SPEED, and a TURN still turns;
 //   - TURN | AHEAD with -0.4 m goes past the thing within 8 cm of its middle, at nine tenths of the speed asked for or more
 //     as it gets there, ends 0.3 to 0.6 m beyond it, and was not touched by water; blind from 1 m on changes nothing;
+//   - what must not be touched, anywhere on the way 1.5 to 3 m ahead, is passed with 0.5 m or more from middle to middle, both
+//     ways of flying, and the thing beyond is met as well as without it, no more than 6 s later;
 //   - against a thing that stops the hull it ends within 2 s, and says it was touched.
 #include "control/target_leg.h"
 #include <cassert>
@@ -153,6 +155,22 @@ int main() {
         const float on = std::hypot(r.tn - r.n, r.te - r.e);
         if (!k) std::printf("into it: %.1f s, %.3f m off its middle at %.2f m/s, ended %.2f m beyond\n", took, miss, there, on);
         assert(miss < .08f && there > .36f && on > .3f && on < .6f && !r.fly.hit());
+    }
+    for (int turns = 0; turns < 2; ++turns) for (int k = 0; k < 12; ++k) {
+        Rig r; r.noise.s = 3 + 5 * k; r.tn = 5.5f; r.te = -.5f + .1f * k; r.rest(1);
+        const float on = 1.5f + .5f * (k % 4), off = -.5f + .25f * (k % 5), way = std::atan2(r.te, r.tn);
+        const float on_n = on * std::cos(way) - off * std::sin(way), on_e = on * std::sin(way) + off * std::cos(way);
+        float nearest = 9, miss = 9;
+        r.each = [&] {
+            const float to = std::hypot(r.tn - r.n, r.te - r.e);
+            r.sees = to > 2.7f;                          // a gate is whole in the picture no nearer
+            r.fly.keepClear(on_n - r.n, on_e - r.e);
+            nearest = std::fmin(nearest, std::hypot(on_n - r.n, on_e - r.e));
+            miss = std::fmin(miss, to);
+        };
+        const Status s = r.go((turns ? TURN : ASIDE) | AHEAD, -.6f, .5f, 40, took);
+        if (k < 2) std::printf("round it: %.1f s, %.2f m from it, %.3f m off the thing beyond, %d\n", took, nearest, miss, int(s));
+        assert(s == Status::REACHED && nearest > .5f && miss < .15f && took < 21);
     }
     { Rig r; r.rest(1);
       float since = 0;

@@ -11,6 +11,8 @@
 //    AHEAD    the hull goes on until `standoff` metres are left. Below zero it goes that far
 //             past the thing: into a flare, through a gate, in one move that never slows for it.
 //
+//  A thing numbered KEEP_CLEAR_FROM or higher is never touched: a flight ahead curves round it.
+//
 //  TURN or ASIDE, alone or with AHEAD. TURN alone needs no floor speed. It is done when the
 //  hull is there, slow, and the place is known well enough to say so; past a thing, when it is past.
 // =============================================================================
@@ -24,6 +26,7 @@ enum : uint8_t { TURN = 1, ASIDE = 2, AHEAD = 4 };
 inline bool allowed(int axes) {
     return axes == TURN || axes == ASIDE || axes == AHEAD || axes == (TURN | AHEAD) || axes == (ASIDE | AHEAD);
 }
+static constexpr uint8_t KEEP_CLEAR_FROM = 200;     // target_num from here on: what the hull must never touch
 static constexpr float PAST_MAX = 3.0f;             // m: further on than this is another leg
 inline bool allowed(int axes, float standoff) {     // past a thing only on a line that is kept to it
     return allowed(axes) && standoff >= -PAST_MAX && (standoff >= 0.0f || axes == (TURN | AHEAD) || axes == (ASIDE | AHEAD));
@@ -54,6 +57,10 @@ public:
     // Going past: from here on the line is kept as it is. The bow is 0.35 m ahead of the middle, a
     // direction from half a metre swings with every box, and the camera soon sees only a part of the thing.
     static constexpr float LINE_KEPT = 0.9f;        // m from the hull's middle
+    // Round what must not be touched: its middle stays this far from the hull's. SAUVC's is 0.15 m wide and the hull 0.32 over
+    // its roll pods, which leaves 0.4 m of water: a hull swings and a place errs.
+    static constexpr float CLEAR_M = 0.65f, CLEAR_MORE = 0.10f, CLEAR_ENDS = 0.45f;     // aside; to spare; and beyond bow and stern
+    static constexpr float CLEAR_STOP = 0.9f;       // m before it: no nearer until the hull is aside of it
     static constexpr float RUN_ON = 0.6f;           // m: aimed so far beyond its end, the hull crosses it at speed
     static constexpr float STOPPED = 0.3f, STOPPED_S = 0.8f;      // of the speed asked for, this long at the thing: it stands in the way
     static constexpr float TOUCHING = 0.55f;        // m to the thing: from here the bow, 0.35 m ahead, may be at it
@@ -65,11 +72,14 @@ public:
         time_ = settled_ = left_ = 0;
         facing_ = 1.0f;
         on_ = touching_ = false;
+        round_ = 0;
         jolt_.clear();
         flies_ = (axes & (ASIDE | AHEAD)) != 0;
         return !flies_ || leg.startAim(speed, now, flow, heading);
     }
 
+    // Every tick, before `step`: the nearest thing that must not be touched, from the hull, north and east; NaN for none.
+    void keepClear(float north, float east) { away_n_ = north; away_e_ = east; }
     // Every tick, before `step`: the hull's acceleration ahead, m/s^2.
     void feel(float ahead, float dt) { jolt_.add(ahead, dt); }
     // m/s lost at once while the bow was at the thing; 0 when it never was.
@@ -99,10 +109,11 @@ public:
             if (ranged && (axes_ & AHEAD) && (axes_ & TURN)) {
                 // Along the line of sight, wherever that points.
                 const float left = r > TOO_NEAR ? 1.0f - standoff_ / r : 0.0f;
-                leg.aim(true, x * left, true, y * left);
+                goTo(leg, x * left, y * left);
                 ahead = left * r;
             } else if (ranged && flies_) {
-                leg.aim((axes_ & AHEAD) != 0, x - standoff_, (axes_ & ASIDE) != 0, y);
+                if (axes_ == (ASIDE | AHEAD)) goTo(leg, x - standoff_, y);
+                else leg.aim((axes_ & AHEAD) != 0, x - standoff_, (axes_ & ASIDE) != 0, y);
                 if (axes_ & AHEAD) ahead = x - standoff_;
                 if (axes_ & ASIDE) off = y;
             }
@@ -131,6 +142,26 @@ private:
     static bool lost(const target_track::Track& t, bool in_view) {
         return t.age() > LOST_S && ((in_view && t.range() < IN_SIGHT) || t.across() > std::fmax(LOST_SHARE * t.range(), LOST_OVER));
     }
+    // To a point of the leg's frame, round what must not be touched when that stands on the way. The side is chosen once: the
+    // one that is nearer to clear.
+    void goTo(fused_distance::Leg& leg, float x, float y) {
+        const float far = std::hypot(x, y);
+        if (!std::isfinite(away_n_) || !std::isfinite(away_e_) || far < 0.05f) { round_ = 0; leg.aim(true, x, true, y); return; }
+        const float c = std::cos(course_), s = std::sin(course_), ux = x / far, uy = y / far;
+        const float ox = c * away_n_ + s * away_e_, oy = c * away_e_ - s * away_n_;
+        const float along = ox * ux + oy * uy, side = ux * oy - uy * ox;          // of it, from the hull, on the way to the point
+        if (along < -CLEAR_ENDS || along > far + CLEAR_ENDS || (!round_ && std::fabs(side) > CLEAR_M)) {
+            round_ = 0;
+            leg.aim(true, x, true, y);
+            return;
+        }
+        if (!round_) round_ = side > 0 ? -1 : 1;
+        const float aside = side + round_ * (CLEAR_M + CLEAR_MORE);               // to the line that passes it
+        const float still = round_ * aside;                                      // how much of that is left to swim
+        float on = std::fmax(along + CLEAR_ENDS, 0.0f) + RUN_ON;
+        if (still > CLEAR_MORE) on = std::fmin(on, std::fmax(along - CLEAR_STOP, 0.0f));
+        leg.aim(true, on * ux - aside * uy, true, on * uy + aside * ux);
+    }
     // Into it or through it. The goal lies beyond the thing, so nothing on the way asks the hull to slow.
     Status past(const target_track::Track* seen, fused_distance::Leg& leg, uint64_t now,
                 const vision_speed_bench::Receiver& flow, float dt, float cap, float& heading, float& forward, float& right) {
@@ -148,8 +179,8 @@ private:
             if (!on_) {
                 if (turns) want_ += clamp(angle(seen->heading() - want_), SLEW * dt);
                 const float on = (ahead - standoff_ + RUN_ON) / std::fmax(ahead, 0.1f);
-                if (turns) leg.aim(true, x * on, true, y * on);
-                else leg.aim(true, x - standoff_ + RUN_ON, true, y);
+                if (turns) goTo(leg, x * on, y * on);
+                else goTo(leg, x - standoff_ + RUN_ON, y);
                 left_ = ahead - standoff_;
             } else {
                 const float to = n * way_n_ + e * way_e_;
@@ -164,7 +195,7 @@ private:
         }
         slow_ = touching_ && leg.speed() < STOPPED * speed_ ? slow_ + dt : 0.0f;
         if (on_ && (left_ <= 0.0f || slow_ > STOPPED_S)) return Status::REACHED;
-        if (!seen ? time_ > FIRST_S : !on_ && lost(*seen, true)) return Status::NOT_SEEN;
+        if (!seen ? time_ > FIRST_S : !on_ && lost(*seen, false)) return Status::NOT_SEEN;
         return Status::RUNNING;
     }
     static float angle(float a) { return std::remainder(a, 6.28318530718f); }
@@ -173,6 +204,8 @@ private:
     bool flies_ = false, on_ = false, touching_ = false;
     touch::Jolt jolt_;
     float speed_ = 0, slow_ = 0;
+    float away_n_ = NAN, away_e_ = NAN;             // what is kept clear of, and the side it is passed on: 1 right, -1 left
+    int round_ = 0;
     float way_n_ = 1, way_e_ = 0;                    // the line kept, once it is kept
     float standoff_ = 0, want_ = 0, course_ = 0, time_ = 0, settled_ = 0, left_ = 0, facing_ = 0;
 };
