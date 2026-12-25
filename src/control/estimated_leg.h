@@ -25,8 +25,9 @@ struct Limits {
     float settle_s       = 0.40f;   // ...for this long, of fresh camera...
     unsigned min_dwell_observations = 3;  // ...with this many distinct observations in it
     // In a swell the hull never stops: asked for the above it stood at its goal until the leg timed out.
-    // From the first time it is within near_m of it, each second allows this much more; 0 waits for ever.
-    float near_m = 0.05f;
+    // Once it has been there, or near_s within near_m of it, each second allows this much more; 0 waits
+    // for ever. Not from the moment it is near: still gliding in, ten legs in a row each ended 1.5 cm short.
+    float near_m = 0.05f, near_s = 2.0f;
     float ease_mps = 0.0f;          // m of both tolerances a second, to twice near_m
     float ease_mps2 = 0.0f;         // m/s of settle_speed a second, to 0.15 m/s more
     float starved_max_s  = 2.0f;    // at the goal with a stale camera this long: a named failure
@@ -75,7 +76,7 @@ public:
         est.zeroDisplacement();
         goal_ = metres; cap_ = cap_mps; sway_ = sway;
         position_ = 0; cross_ = 0; integral_ = 0; cross_integral_ = 0; settled_s_ = 0;
-        starved_s_ = 0; dwell_observations_ = 0; near_s_ = 0; asked_[0] = asked_[1] = NAN;
+        starved_s_ = 0; dwell_observations_ = 0; near_s_ = eased_s_ = 0; asked_[0] = asked_[1] = NAN;
         sigma_m_ = 0; blind_travel_m_ = 0;
         return true;
     }
@@ -109,10 +110,11 @@ public:
 
         const float error = remaining();
         const float magnitude = std::fabs(error);
-        if (allow_settle && (near_s_ > 0.0f || magnitude < lim_.near_m)) near_s_ += dt;
-        const float eased = std::fmin(lim_.ease_mps * near_s_, 2.0f * lim_.near_m);
+        if (allow_settle && magnitude < lim_.near_m) near_s_ += dt;        // on a curve the goal swims ahead
+        if (allow_settle && (eased_s_ > 0.0f || magnitude < lim_.tolerance_m || near_s_ > lim_.near_s)) eased_s_ += dt;
+        const float eased = std::fmin(lim_.ease_mps * eased_s_, 2.0f * lim_.near_m);
         const float within = lim_.tolerance_m + eased;
-        const float still = lim_.settle_speed + std::fmin(lim_.ease_mps2 * near_s_, 0.15f);
+        const float still = lim_.settle_speed + std::fmin(lim_.ease_mps2 * eased_s_, 0.15f);
         const bool cross_settled = lim_.cross_tolerance_m <= 0.0f ||
             (std::fabs(cross_) < lim_.cross_tolerance_m + eased && std::fabs(vc) < still);
         if (allow_settle && cross_settled && magnitude < within && std::fabs(va) < still) {
@@ -214,7 +216,7 @@ private:
     Limits lim_;
     float asked_[2] = {NAN, NAN};   // the speed asked for last, ahead and sideways
     float goal_ = 0, cap_ = 0, position_ = 0, cross_ = 0, integral_ = 0, cross_integral_ = 0;
-    float settled_s_ = 0, starved_s_ = 0, near_s_ = 0;
+    float settled_s_ = 0, starved_s_ = 0, near_s_ = 0, eased_s_ = 0;
     unsigned dwell_observations_ = 0;
     float sigma_m_ = 0, blind_travel_m_ = 0;
     bool sway_ = false;
