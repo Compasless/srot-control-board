@@ -146,7 +146,7 @@ int main() {
     }
     // The bow on it, from across the pool, and out of the picture 3.7 m before: above it no direction is asked for.
     for (int k = 0; k < 8; ++k) {
-        Rig r; r.doubt = .08f; r.noise.s = 7 + 9 * k; r.te = -3 + .8f * k; r.tn = 9 + .4f * k; r.rest(1);
+        Rig r; r.doubt = k % 2 ? .08f : .2f; r.noise.s = 7 + 9 * k; r.te = -3 + .8f * k; r.tn = 9 + .4f * k; r.rest(1);
         r.each = [&] { r.sees = std::hypot(r.tn - r.n, r.te - r.e) > 3.7f; };
         const Status s = r.go(TURN | AHEAD, .05f, .4f, 60, took);
         const float off = std::hypot(r.tn - r.n, r.te - r.e);
