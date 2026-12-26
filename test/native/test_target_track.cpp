@@ -107,15 +107,27 @@ int main() {
       assert(std::fabs(w.t.heading() - was - 14 * DEG) < 1 * DEG); }
     // The camera below gives the thing's own place. Over a drum the hull stands on hundreds of looks from ahead that are all 30 cm out together, and three
     // balls of four fell beside it while those outvoted the camera that saw it (arati_sim, 2026-12-26): its word counts after the few that rule out a stray box.
-    { Water w; w.run(20, 0, 0, lo, hi);
+    { Water w; w.tn = .6f; w.te = 0; w.run(20, 0, 0, lo, hi);
       assert(w.t.sightings() > 200);
       Sighting g; g.placed = true; g.ahead_sd = g.right_sd = .05f;
-      const float c = std::cos(w.t.heading()), d = std::sin(w.t.heading()), r = w.t.range() + .5f;
+      const float c = std::cos(w.t.heading()), d = std::sin(w.t.heading()), r = w.t.range() + .35f;
       g.ahead = r * c; g.right = r * d;                       // the bow is north here
       unsigned n = 0;
       for (bool taken = false; !taken && n < 200; ++n) { w.now += 33000; w.all.moved(w.now, 0, 0, 0, .02f); g.capture_us = w.now; taken = w.all.saw(g); }
       std::printf("the camera below is believed after %u looks\n", n);
       assert(n >= 3 && n <= Track::REFUSED_MIN && std::fabs(w.t.range() - r) < .1f); }
+    // A range read off a box is wrong the same way in every look from far, and comes right only close by. A flare 5 m away was read 35 % too near a hundred
+    // times; the hull swam to it, and the good looks from 1.5 m were refused: it stopped half a metre short (a simulated final, 2026-12-26).
+    { Water w; w.ranged = false; w.run(.1f, 0, 0, lo, hi); w.all.forget();
+      Sighting g; g.name = 1; float north = 5.0f, worst = 0;
+      for (unsigned i = 0; i < 330; ++i) {                      // 11 s ahead at 0.35 m/s, 30 looks a second
+          w.now += 33333; w.all.moved(w.now, 0, .35f, 0, .02f); north -= .35f * .033333f;
+          g.capture_us = w.now; g.bearing = 0; g.range = north * (1 - .35f * std::fmin(1.f, (north - .8f) / 2.f)); g.range_sd = .1f * g.range;
+          w.all.saw(g);
+          if (north < 1.4f) worst = std::fmax(worst, std::fabs(w.all.find(1)->range() - north));
+      }
+      std::printf("a range that comes right only close by: %.2f m out from 1.4 m on\n", worst);
+      assert(worst < .30f && std::fabs(w.all.find(1)->range() - north) < .10f); }
     { Water w; w.run(6, 0, 0, lo, hi);
       w.sees = false; w.run(5, 0, .2f, lo, hi);
       const float truth = std::atan2(w.te - w.e, w.tn - w.n);

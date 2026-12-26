@@ -94,6 +94,9 @@ public:
     static constexpr float BEARING_SD = 0.02f;       // rad: a box's middle, and the port's correction
     static constexpr float RANGE_SHARE = 0.15f;      // a range from a box's size, 1 sigma as a share of it
     static constexpr float GUESS_M = 4.0f, GUESS_SD = 3.0f;   // the range before anything says it
+    // What the looks of one camera have in common, as a share of the range. With a range error of 25 % (1 sigma) 8 of 40 flares were stopped short of when
+    // 120 far looks were taken for 120 opinions, and none with this (arati_sim tools/fly_fast.py, 2026-12-26).
+    static constexpr float SHARED_RANGE = 0.10f, SHARED_NEAR_M = 2.0f;
     static constexpr float LEVER_SD = 0.02f;         // m: where in the hull the camera is
     static constexpr float GATE = 13.8f;             // chi-square, two axes, 1 in 1000
     // It is somewhere else when as many in a row do not fit as the place is made of, between these two. Things do not move:
@@ -152,6 +155,11 @@ public:
             across = std::fabs(off) > 1.0f ? 1e3f : off * r;
             along = ranged ? s.range - r : 0.0f;
         }
+        // The looks of one camera share their error: a hundred ranges read off a box a tenth too small are a tenth too far together. So its word
+        // never makes the place surer than that shared error, which shrinks as the hull comes near, and the last looks from close by count.
+        // Only near by: from far the place is worth what many looks from many sides made of it, and a leg that loses sight of it swims on that.
+        const float near = std::hypot(tn_ - on, te_ - oe);
+        if (!s.placed && near < SHARED_NEAR_M) never_surer(cn, ce, SHARED_RANGE * std::fmax(0.3f, near));
         const float va = pnn_ * ce * ce - 2 * pne_ * cn * ce + pee_ * cn * cn;
         const float vl = pnn_ * cn * cn + 2 * pne_ * cn * ce + pee_ * ce * ce;
         if (squared(across) / (va + across_var) + (ranged ? squared(along) / (vl + along_var) : 0.0f) > GATE) {
@@ -200,6 +208,13 @@ private:
         name_ = s.name;
         count_ = 1;
         refused_ = 0;
+    }
+
+    // Along (hn, he) the place is at least `sd` unsure.
+    void never_surer(float hn, float he, float sd) {
+        const float is = pnn_ * hn * hn + 2 * pne_ * hn * he + pee_ * he * he, more = sd * sd - is;
+        if (more <= 0.0f) return;
+        pnn_ += more * hn * hn; pne_ += more * hn * he; pee_ += more * he * he;
     }
 
     // One axis: (hn, he) the direction measured, `by` how far the reading is from what was expected.
