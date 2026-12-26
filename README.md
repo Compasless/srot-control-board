@@ -1,3 +1,5 @@
+<img src="docs/media/title.webp" alt="Arati's red bow with its propeller; under it a red mark for every 2 ms: 200 decisions, 0.4 seconds" width="100%">
+
 # Hengla: flight-control firmware for the SROT board
 
 **The board is SROT. The firmware is Hengla.** It flies [Arati](https://github.com/Compasless/arati_ws),
@@ -9,7 +11,12 @@ bidirectional DShot and reads each thruster's speed back. A companion computer (
 Pi 5) sends goals over one USB cable in MAVLink 2: "forward for 3 s", "turn 90 degrees", "hold this
 depth". The board flies them and answers with a result.
 
-![SROT and Hengla: the companion sends intent; the board owns attitude, depth, mixing and failsafes](docs/media/system.svg)
+
+## Give it a way, and it swims it
+
+<img src="docs/media/line.webp" alt="Seven points in a pool, the smooth curve the board makes of them, and the hull every two seconds on its way" width="100%">
+
+Simulated, with this very firmware. [How a line is swum](docs/trajectories.md) · [how a seen thing gets its place](docs/seen-things.md)
 
 ## Start here
 
@@ -32,10 +39,69 @@ each cost us something.
 | Thrusters | seven, `FRAME_CLASS` 4 ([map](docs/THRUSTER_MAP.md)). The build default is still 0, the older eight-thruster frame, so it must be set |
 | Sensors | ICM-42605 at 500 Hz with the BNO085 as its reference, Bar30 depth, leak, both packs |
 | In water, 2026-12-18 | depth, attitude and heading hold, every timed move, both turns, the arc and the kill switch, untethered |
-| Built, not yet in water | moves by measured distance and `POS_HOLD`, which need the companion's camera velocity |
+| Built, not yet in water | moves by measured distance, `POS_HOLD` and drawn lines (`follow`, revision 32), which need the companion's downward camera. Revision 33 is on main; none of it has flown in water |
 
 The other environments in `platformio.ini` are bench and check builds. **Do not flash one to the
 vehicle**: several hold the outputs off on purpose, and `esp32-rmt` expects different wiring.
+
+## One tick of the loop
+
+The control loop runs every 2 ms, on the core nothing else may interrupt. Its order is fixed by the code, and
+[the architecture page](ARCHITECTURE.md#2-the-control-loop-per-2-ms-tick) has the detail behind each stage.
+
+
+The stages run in this order; the repository has no measured width for each, so none is drawn to scale. Three rules come out of the order.
+A stick that has gone quiet is ramped to zero before any demand is made, so a lost operator never keeps driving. The safety gates
+run before the demands, so a failsafe can change the mode in the same tick it is raised. And the thruster outputs are the last thing
+computed, so each tick's delivered thrust is what the attitude and depth loops see on the next.
+
+## Who does what, and over which wire
+
+
+The companion sends goals, never a thruster command. The board holds the attitude, the depth and the motors against the water, and
+answers each goal with one terminal result. The Pico 2 drives the seven electronic speed controllers with bidirectional DShot and reads
+back each motor's speed, so the board knows whether a thruster is turning. Bondor is a second link, and only one sender commands at a
+time. [The shared wire contract](COMPANION_COMMS.md) is the document the companion codes against.
+
+## How a move ends, and how a failsafe is chosen
+
+A move is braked on the board, not by the companion, and every move ends with exactly one answer:
+`ACCEPTED`, `CANCELLED`, `FAILED` or `DENIED`, with `TEMPORARILY_REJECTED` on a busy lock. A companion that never receives the
+terminal answer waits forever, so this is an invariant of the wire ([AGENTS.md](AGENTS.md), invariant 3). The braking, the turns and
+the arc are in [ALGORITHMS §11](ALGORITHMS.md#11-auto-movement-primitives-controlmovementcpp-mode-23).
+
+Every failsafe is a timer or a freshness check in the code. They are not a single switch, and the longest is the operator's:
+
+![Silent computer: the board rises at 5 s and disarms at the surface](docs/media/ladder.webp)
+
+Simulated firmware, not water: the heartbeat stops at 0 s; the failsafe surfaces the hull at 5 s; the board says it is surfaced and disarmed at 22.4 s.
+
+The full inventory of what is armed, when, and what clears it is [FAILSAFES.md](docs/FAILSAFES.md). A stale input that keeps being
+used is the bug class this firmware has repeated most, so every external input carries a value, a stamp and a valid flag.
+
+## Estimates: depth, speed and heading
+
+The board estimates its attitude from the BNO085 and the ICM-42605, depth from the Bar30, and its own speed from what its thrusters
+do. [ALGORITHMS §1, §4 and §5](ALGORITHMS.md) give each estimator and its model. Two things a reader must know before trusting a
+number from the board:
+
+- The speed of the hull over the floor comes from the companion's downward camera, and is only trusted while it is fresh. The board
+  learns its own thrust and drag (revision 21), and carries the speed through a camera gap by that model (revisions 21 to 33).
+- Revision 33 adds one filter that never stops. It holds the speed by the accelerometer, the thrust model and what it learnt from the
+  camera, so a line or a measured leg keeps its speed for about ten blind seconds in the simulator. Those figures are simulated.
+
+A value the board cannot stand behind is not sent as zero. A missing depth reads as no depth, and the arming and the failsafes refuse
+to act on it.
+
+## The revisions, as a timeline
+
+Each revision changed what a mission can rely on. Revisions below 20 are the foundations (heading, braking, reporting); from 20 on the
+board does things a mission can ask for. The companion checks the revision it is talking to, and refuses a move the board is too old
+for (`FW_BEHAVIOUR_REV` in `include/config.h`).
+
+
+The plain words are in [REVISIONS.txt](docs/REVISIONS.txt).
+Revision 33 is on this repository's main branch.
 
 ## Where things are
 
@@ -101,6 +167,14 @@ for `/arati/thruster_pack`, `/arati/safety`, Bondor/LoRa and freshness checks.
 | [COMPANION_COMMS](COMPANION_COMMS.md) | the wire contract with the companion |
 | [PARAMETERS](PARAMETERS.md) | every parameter, its default and unit |
 | [HARDWARE](HARDWARE.md) | pins, buses, power |
+| [The control loop](docs/control-loop.md) | the 500 Hz tick, its stages and its timers |
+| [Flight modes](docs/modes.md) | the twelve modes, what each holds, and which one for which job |
+| [Trajectories](docs/trajectories.md) | a drawn line: its curve, its checks, what it needs |
+| [Estimates](docs/estimators.md) | attitude, depth, speed over the floor, and the board's own model |
+| [Seen things](docs/seen-things.md) | how a picture becomes a place, and how the board flies to it |
+| [Parameters](docs/parameters.md) | how a value is saved, and what can wipe it |
+| [Building](docs/building.md) | the two images and the checks before a build is used |
+| [The bench](docs/bench.md) | the levels a change passes before water |
 | [docs/](docs/README.md) | the rest, one line each |
 
 ## The suite

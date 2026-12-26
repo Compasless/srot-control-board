@@ -1,0 +1,33 @@
+# Hengla's revisions, one per line: number | kind | what the hull can do or no longer does wrong.
+# Plain words, from galena/ledger/firmware.yaml in arati_ws; revision 33 as the firmware's own ladder in include/config.h states it.
+1 | moves | The board takes a move and reports on it. A stop only lets go
+2 | moves | A stop brakes. Every move ends with exactly one answer
+3 | senses | A broken depth sensor says nothing, where it used to say something wrong
+4 | senses | The heading is a compass heading, not one that begins at power-up
+5 | safety | A depth sensor that jumps about is called unhealthy: its phantom depth once meant full thrust at arming
+6 | tunes | Finding a motor's direction no longer wipes a good one
+7 | wire | Saving a setting is confirmed when it is written, not when it is asked
+10 | senses | Turning right reads as turning right: until here every heading was mirrored
+11 | tunes | The self-tuning judges a swing by the middle of many, not by its extremes
+12 | tunes | It holds its depth while it tunes itself
+13 | safety | A move sent to a switched-off hull is refused: it used to finish without moving
+14 | senses | A refused dive says which of three faults it was
+15 | safety | A dive ends truthfully: there, too late or interrupted
+16 | moves | It swims an arc, and turns more than half a circle the way it was told
+17 | tunes | The slow part of each controller is kept in units of push
+18 | senses | The thrusters' battery has a name
+19 | safety | The second processor is checked before arming, and a fault in it ends at the surface
+20 | moves | Our own hull: seven thrusters, numbered as they are wired
+21 | senses | The board learns its own thrust and drag, and carries its speed through 3 s without the camera
+22 | senses | An axis nothing pushes glides, and is known to
+23 | moves | It holds its place over the floor by the bottom camera
+24 | wire | A pilot's stick setting no longer weakens what the mission asks
+25 | senses | Acceleration and compass are in the hull's own axes
+26 | moves | A measured curve, and timed legs that lean against a current
+27 | moves | It keeps the place of a thing it was shown and swims there, picture or not
+28 | moves | A measured leg gathers speed gently, so it does not blind its own camera
+29 | moves | Through a gate, into a pole, and round what must never be touched, in one move
+30 | moves | It stops above a drum it can no longer see ahead
+31 | senses | It uses what it learnt of its thrust: ten blind seconds from 2.7 m off to 0.2
+32 | moves | It swims a drawn line of up to 32 points as one curve
+33 | senses | One filter of everything on board carries it through ten blind seconds, and SURFACE ends at the surface
