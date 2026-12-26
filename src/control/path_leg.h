@@ -29,7 +29,8 @@ struct Points {
     uint8_t n = 0;
     float ahead[MOST]{}, right[MOST]{};             // m from the start, on its heading
     float depth[MOST]{};                            // m under the surface; NaN: as deep as the point before
-    float heading[MOST]{};                          // rad from the start's, clockwise (Heading::GIVEN)
+    float heading[MOST]{};                          // rad from the start's, clockwise (Heading::GIVEN); NaN: as the point before
+    float speed[MOST]{};                            // m/s at most on the way to it; 0: the line's own
 };
 
 // What the hull can follow. Chosen from the leg's own limits, not from the line.
@@ -54,7 +55,8 @@ public:
         for (unsigned i = 0; i < p.n; ++i) {
             x_[i + 1] = p.ahead[i]; y_[i + 1] = p.right[i];
             z_[i + 1] = std::isfinite(p.depth[i]) ? p.depth[i] : z_[i];
-            h_[i + 1] = how == Heading::GIVEN ? p.heading[i] : 0.0f;
+            h_[i + 1] = how != Heading::GIVEN ? 0.0f : std::isfinite(p.heading[i]) ? p.heading[i] : h_[i];
+            slow_[i] = p.speed[i] > 0 ? p.speed[i] : INFINITY;
             if (!std::isfinite(x_[i + 1]) || !std::isfinite(y_[i + 1]) || !std::isfinite(h_[i + 1])) return false;
             if (std::hypot(std::hypot(x_[i + 1] - x_[i], y_[i + 1] - y_[i]), z_[i + 1] - z_[i]) < 0.05f) return false;
         }
@@ -167,7 +169,8 @@ private:
         float d[3], dd[3];
         slope(i, u, d, dd);
         const float flat = std::hypot(d[0], d[1]), all = std::hypot(flat, d[2]);
-        float v = speed_;
+        float v = std::fmin(speed_, slow_[i]);
+        if (i && k == i * STEPS) v = std::fmin(v, slow_[i - 1]);         // a point belongs to both its stretches
         if (!(all > 1e-4f)) return v;
         if (std::fabs(d[2]) > 1e-4f) v = std::fmin(v, lim_.sink * all / std::fabs(d[2]));
         if (flat > 0.05f * all) {
@@ -188,7 +191,7 @@ private:
     Heading how_ = Heading::HELD;
     Limits lim_;
     float speed_ = 0, s_ = 0, v_ = 0;
-    float x_[MOST + 1]{}, y_[MOST + 1]{}, z_[MOST + 1]{}, h_[MOST + 1]{};
+    float x_[MOST + 1]{}, y_[MOST + 1]{}, z_[MOST + 1]{}, h_[MOST + 1]{}, slow_[MOST]{};
     float far_[MOST * STEPS + 1]{}, top_[MOST * STEPS + 1]{};
 };
 

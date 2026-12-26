@@ -165,6 +165,20 @@ int main() {
         std::printf("in depth: %.1f s, sinks at %.2f m/s at most, ends at %.2f m, off %.1f cm at 95 %%\n", took, r.worst_sink, r.depth, 100 * share(r.off, .95f));
         assert(r.worst_sink < .17f && std::fabs(r.depth - 1.2f) < .01f && share(r.off, .95f) < .05f);
     }
+    {   // Slower on one stretch, and a point without a heading keeps the one before.
+        Line l; Points p; p.n = 3; float fast = 0, slow = 0;
+        for (int i = 0; i < 3; ++i) { p.ahead[i] = 3 * (i + 1); p.depth[i] = NAN; p.heading[i] = i ? NAN : 1.0f; }
+        p.speed[1] = .15f;
+        assert(l.make(p, 1, .4f, Heading::GIVEN, Limits{}));
+        while (!l.done()) {
+            l.run(.01f, 1);
+            const Line::At a = l.at();
+            float& most = a.ahead > 3.1f && a.ahead < 5.9f ? slow : fast;
+            most = std::fmax(most, a.v_ahead);
+            if (a.ahead > 3) assert(std::fabs(a.heading - 1) < 1e-4f);
+        }
+        assert(slow < .16f && fast > .39f);
+    }
     {   // A given heading at each point: sideways past something, looking at it.
         Rig r; Points p; p.n = 2; float took;
         p.ahead[0] = 1.5f; p.right[0] = 1; p.heading[0] = -60 * DEG; p.ahead[1] = 3; p.right[1] = 0; p.heading[1] = -120 * DEG; p.depth[0] = p.depth[1] = NAN;

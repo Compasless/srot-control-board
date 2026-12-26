@@ -37,13 +37,14 @@ bool path(unsigned points, uint32_t check, path_leg::Points& out) {
     for (unsigned i = 0; i < points; ++i) {
         const auto& it = s_items[i];
         if (it.command != MAV_CMD_NAV_WAYPOINT || it.frame != MAV_FRAME_LOCAL_FRD) return false;
-        if (isinf(it.z) || isinf(it.param4) || fabsf(it.z) > 1000.0f || fabsf(it.param4) > 3600.0f) return false;
-        const int64_t down = isnan(it.z) ? 999999 : lroundf(it.z * 1000.0f), bow = isnan(it.param4) ? 0 : lroundf(it.param4 * 100.0f);
-        sum += int64_t(i + 1) * (int64_t(it.x) + 3 * int64_t(it.y) + 5 * down + 7 * bow);
+        if (fabsf(it.z) > 1000.0f || fabsf(it.param4) > 3600.0f || !(it.param2 >= 0.0f && it.param2 <= 10.0f)) return false;
+        const int64_t down = isnan(it.z) ? 999999 : lroundf(it.z * 1000.0f), bow = isnan(it.param4) ? 999999 : lroundf(it.param4 * 100.0f);
+        sum += int64_t(i + 1) * (int64_t(it.x) + 3 * int64_t(it.y) + 5 * down + 7 * bow + 11 * lroundf(it.param2 * 1000.0f));
         out.ahead[i] = it.x * 1e-4f;
         out.right[i] = it.y * 1e-4f;
         out.depth[i] = it.z;
-        out.heading[i] = isnan(it.param4) ? 0.0f : it.param4 * 0.01745329252f;
+        out.heading[i] = it.param4 * 0.01745329252f;
+        out.speed[i] = it.param2;
     }
     out.n = uint8_t(points);
     return uint32_t(((sum % 65521) + 65521) % 65521) == check;

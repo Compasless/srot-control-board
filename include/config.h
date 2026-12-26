@@ -93,7 +93,8 @@
 #define SROT_MOVE_TARGET_WIRE          11
 // Swim the line uploaded over the mission protocol (control/path_leg.h): p2 how many points, p3 the speed in m/s, p4 the bow (0 held,
 // 1 along the line, 2 as each point says; 4 more: keep clear of what must not be touched, else it is swum as drawn), p5 the time allowed, p7 the line's check (comms/mission.h, pathCheck): another line than the
-// one meant is refused. Items: NAV_WAYPOINT in MAV_FRAME_LOCAL_FRD, x ahead and y right in 1e-4 m, z depth in m (NaN: as before), param4 deg.
+// one meant is refused. Items: NAV_WAYPOINT in MAV_FRAME_LOCAL_FRD, x ahead and y right in 1e-4 m, z depth in m, param4 the bow in deg
+// (NaN: as before), param2 the speed at most on the way to it (0: the line's).
 #define SROT_MOVE_PATH_WIRE            12
 // Match Arati's one-command envelope; these bounds are admission limits.
 #define SROT_MOVE_MAX_DURATION_S       600.0f

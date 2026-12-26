@@ -309,7 +309,7 @@ public:
     // they come, every 70: just before the next one the last is 270 old with nothing missing. At 250 ms the model was mixed in once
     // for every camera sample, 2 cm/s wrong and sure to 0.4: the place was 15 cm out with a perfect camera, and is 1 without it
     // (recorded legs, arati_sim tools/fly_path.py, 2026-12-26).
-    static constexpr uint64_t settle_age_us = 360000;
+    static constexpr uint64_t settle_age_us = 340000;
 
 private:
     // One tick towards a point set from outside. The way there is one vector: limited, and gathered, as one. The leg's two

@@ -610,20 +610,20 @@ int main() {
 #ifdef SROT_FUSED_DISTANCE
     {   // A line goes up over the mission protocol, and only that line is swum, by the control task to its end.
         const int32_t x[2] = {10000, 20000}, y[2] = {0, 5000};
-        const float z[2] = {1.2f, NAN}, bow[2] = {0, 30};
+        const float z[2] = {1.2f, NAN}, bow[2] = {30, NAN}, slow[2] = {0, .2f};
         const auto upload = [&](uint8_t frame) {
             mavlink_message_t m;
             mavlink_msg_mission_count_pack(255, 191, &m, MAV_SYSTEM_ID, MAV_COMPONENT_ID, 2, MAV_MISSION_TYPE_MISSION, 0);
             assert(mission::handle(m));
             for (uint16_t i = 0; i < 2; ++i) {
-                mavlink_msg_mission_item_int_pack(255, 191, &m, MAV_SYSTEM_ID, MAV_COMPONENT_ID, i, frame, MAV_CMD_NAV_WAYPOINT, 0, 1, 0, 0, 0,
+                mavlink_msg_mission_item_int_pack(255, 191, &m, MAV_SYSTEM_ID, MAV_COMPONENT_ID, i, frame, MAV_CMD_NAV_WAYPOINT, 0, 1, 0, slow[i], 0,
                                                   bow[i], x[i], y[i], z[i], MAV_MISSION_TYPE_MISSION);
                 assert(mission::handle(m));
             }
             assert(mission::count() == 2);
         };
         int64_t sum = 0;                                    // as docs/TRAJECTORY.md has it
-        for (int i = 0; i < 2; ++i) sum += (i + 1) * (int64_t(x[i]) + 3 * int64_t(y[i]) + 5 * (std::isnan(z[i]) ? 999999 : lroundf(1000 * z[i])) + 7 * lroundf(100 * bow[i]));
+        for (int i = 0; i < 2; ++i) sum += (i + 1) * (int64_t(x[i]) + 3 * int64_t(y[i]) + 5 * (std::isnan(z[i]) ? 999999 : lroundf(1000 * z[i])) + 7 * (std::isnan(bow[i]) ? 999999 : lroundf(100 * bow[i])) + 11 * lroundf(1000 * slow[i]));
         float path[7] = {SROT_MOVE_PATH_WIRE, 2, .3f, 5, 60, 0, float(sum % 65521)};
         upload(MAV_FRAME_LOCAL_NED);
         assert(command(path) == MAV_RESULT_DENIED);         // another frame
@@ -636,7 +636,7 @@ int main() {
         assert(command(path) == MAV_RESULT_IN_PROGRESS);
         assert(g_state.control.mv_type == uint8_t(movement::Type::PATH) && g_state.control.mv_submode == 5 && g_state.control.mv_primary == 2);
         path_leg::Points got;
-        assert(mission::path(2, uint32_t(sum % 65521), got) && got.n == 2 && got.ahead[1] == 2.0f && got.right[1] == .5f && got.depth[0] == 1.2f && std::isnan(got.depth[1]));
+        assert(mission::path(2, uint32_t(sum % 65521), got) && got.n == 2 && got.ahead[1] == 2.0f && got.right[1] == .5f && got.depth[0] == 1.2f && std::isnan(got.depth[1]) && std::isnan(got.heading[1]) && got.speed[1] == .2f);
         g_state.control.mode = FlightMode::DEPTH_HOLD;
         g_state.control.mv_tracked_seq = g_state.control.mv_seq;
     }

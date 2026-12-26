@@ -7,7 +7,8 @@ depth too. Arati sends the points and one command. It needs a build with `SROT_F
 
 1. **The points**, over the standard mission protocol (`MISSION_COUNT`, `MISSION_ITEM_INT`, any ground station can): `NAV_WAYPOINT` in
    `MAV_FRAME_LOCAL_FRD`. `x` is metres ahead and `y` metres to the right of where the hull will be when it starts, on the heading it is held at
-   then, both in 1e-4 m. `z` is the depth in metres, positive down; NaN is as deep as the point before. `param4` is a heading in degrees from the start's.
+   then, both in 1e-4 m. `z` is the depth in metres, positive down; NaN is as deep as the point before. `param4` is a heading
+   in degrees from the start's, NaN as the point before. `param2` is the speed at most on the way to the point, m/s; 0 is the line's own.
 2. **`SROT_MOVE` type 12**:
 
 | param | what |
@@ -18,8 +19,8 @@ depth too. Arati sends the points and one command. It needs a build with `SROT_F
 | 5 | the time allowed, s |
 | 7 | the line's check |
 
-The check is the sum over the points, counted from 1, of `i * (x + 3 y + 5 z + 7 bow)`, modulo 65521, with `z` in mm (999999 for NaN) and the bow
-in hundredths of a degree. A line that is not the one asked for is refused: an upload that failed halfway must not be swum.
+The check is the sum over the points, counted from 1, of `i * (x + 3 y + 5 z + 7 bow + 11 speed)`, modulo 65521, with `z` in mm, the bow in
+hundredths of a degree (999999 for NaN in either) and the speed in mm/s. A line that is not the one asked for is refused: an upload that failed halfway must not be swum.
 
 ## What it does
 
