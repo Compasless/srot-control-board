@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Draw the firmware's pictures from the code's own names and constants.
 
+The pictures of what the firmware does in time (the ladder, a seen thing, a line, a leg, a turn) are docs/draw/simulated.py.
+
     python3 docs/draw/draw.py          # writes docs/media/*.svg
 
 Every number on a picture is read from a file in this repository, named in the
@@ -135,30 +137,6 @@ def processors():
 
 
 # ── 3. the failsafe ladder, from the timers the code holds ─────────────────
-def ladder():
-    rungs = [
-        ('ESC feedback', f'Pico link quiet {define("PICO_LINK_TIMEOUT_MS")} ms', 'the link is flagged down; the pico recovery path runs', AMBER),
-        ('Depth or IMU', f'depth stale {define("DEPTH_STALE_MS")} ms · IMU {define("IMU_STALE_MS")} ms', 'a sensor that is not fresh is not used', AMBER),
-        ('Sticks', f'MANUAL_FRESH {define("MANUAL_FRESH_MS")} ms', 'stale sticks ramp to zero: nobody is driving', SEA_L),
-        ('Kill state', f'ESP-NOW {define("ESPNOW_STALE_MS")} ms', 'an old kill state is UNKNOWN, never CLEAR; arming is refused', SEA_L),
-        ('GCS heartbeat', f'{define("GCS_FAILSAFE_MS")} ms of silence', 'failsafe: the mode goes to SURFACE', RED),
-        ('SURFACE held', f'{define("FS_SURFACE_HOLD_MS")} ms at the surface', 'then it disarms, and says so', RED),
-    ]
-    W, H = 830, 462
-    body = [t(24, 36, 'The failsafe ladder: what is watched, how long, what it does', 'h')]
-    body.append(t(24, 58, 'Each rung is a timer or a freshness check in the code. The longest is the operator\'s; the shortest is a sensor\'s.', 'n'))
-    y = 84
-    for i, (name, when, what, col) in enumerate(rungs):
-        body.append(t(24, y + 26, name, 'v'))
-        body.append(f'<rect x="170" y="{y}" width="560" height="46" rx="3" fill="#07090d" stroke="{col}" stroke-width="1.2"/>')
-        body.append(t(184, y + 19, when, 'a' if col == AMBER else 'b' if col == SEA_L else 'r'))
-        body.append(t(184, y + 35, what, 'n'))
-        y += 58
-    body.append(t(24, 444, 'Source: include/config.h (the timers); docs/FAILSAFES.md (the inventory); tasks/task_control_loop.cpp (the gates).', 'n'))
-    return svg(W, H, 'The failsafe ladder', body)
-
-
-# ── 4. the revisions, as a timeline of what they let a mission do ─────────
 def revisions():
     rows = []
     for line in (ROOT / 'docs' / 'REVISIONS.txt').read_text(encoding='utf-8').splitlines():
@@ -409,7 +387,7 @@ def bench():
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    pictures = {'tick.svg': tick(), 'processors.svg': processors(), 'failsafe-ladder.svg': ladder(), 'revisions.svg': revisions(),
+    pictures = {'tick.svg': tick(), 'processors.svg': processors(), 'revisions.svg': revisions(),
                 'modes.svg': modes(), 'trajectory.svg': trajectory(), 'estimators.svg': estimators(),
                 'places.svg': places(), 'parameters.svg': parameters(), 'building.svg': building(), 'bench.svg': bench()}
     for name, text in pictures.items():

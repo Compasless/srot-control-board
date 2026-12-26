@@ -67,7 +67,9 @@ the arc are in [ALGORITHMS §11](ALGORITHMS.md#11-auto-movement-primitives-contr
 
 Every failsafe is a timer or a freshness check in the code. They are not a single switch, and the longest is the operator's:
 
-![The failsafe ladder](docs/media/failsafe-ladder.svg)
+![Silent computer: the board rises at 5 s and disarms at the surface](docs/media/ladder.webp)
+
+Simulated firmware, not water: the heartbeat stops at 0 s; the failsafe surfaces the hull at 5 s; the board says it is surfaced and disarmed at 22.4 s.
 
 The full inventory of what is armed, when, and what clears it is [FAILSAFES.md](docs/FAILSAFES.md). A stale input that keeps being
 used is the bug class this firmware has repeated most, so every external input carries a value, a stamp and a valid flag.
