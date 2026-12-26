@@ -10,6 +10,7 @@ struct Pose {
     uint32_t generation = 0;
     float roll = 0, pitch = 0, yaw = 0;
     float ax = 0, ay = 0, az = 0;
+    float level_n = 0, level_e = 0;     // m/s^2, to add to the level acceleration: the gyro's own level in place of the BNO's (inertial_attitude.h, pulled)
 
     Pose() = default;
     Pose(uint64_t attitude, uint64_t acceleration, float r, float p, float y,
@@ -28,6 +29,7 @@ public:
         uint64_t t_us = 0;
         float vx = 0, vy = 0, sigma = 1;
         bool carried = false;
+        bool whole = false;         // of everything on board (inertial_way.h): its speed is taken as it is
     };
     // Every tick. Kept for MODEL_HISTORY steps so a gap is aided at an instant
     // older than any camera sample still in flight.
@@ -229,7 +231,13 @@ public:
             const uint64_t camera_lag = uint64_t(sample.receive_age_us) + 50000;
             const uint64_t lag = camera_lag > model_aid_lag_us ? camera_lag : model_aid_lag_us;
             ModelSample m;
-            if (modelAt(now, lag, m)) {
+            if (model_count_ && newest().whole && newest().carried && now - newest().t_us <= 30000) {
+                model_carries = true;
+                const ModelSample& w = newest();
+                float mx, my;
+                rotate(pose_.yaw - reference_yaw_, w.vx, w.vy, mx, my);
+                estimator_.carry(mx, my, w.sigma);
+            } else if (modelAt(now, lag, m)) {
                 model_carries = true;
                 if (m.t_us > last_capture_us_ && m.t_us >= last_model_aid_us_ + model_aid_period_us) {
                     float mx, my;
@@ -405,6 +413,7 @@ private:
         }
         return false;
     }
+    const ModelSample& newest() const { return model_[(model_next_ + model_capacity - 1) % model_capacity]; }
     // A body-frame model velocity in the leg frame, by the heading at its instant.
     void rotateAt(const ModelSample& m, float& x, float& y) const {
         float heading;
@@ -478,6 +487,9 @@ private:
         rotate(pose_.yaw - reference_yaw_,
                cp * pose_.ax + sp * (sr * pose_.ay + cr * pose_.az),
                cr * pose_.ay - sr * pose_.az, ax, ay);
+        float lx, ly;
+        rotate(-reference_yaw_, pose_.level_n, pose_.level_e, lx, ly);
+        ax += lx; ay += ly;
         return true;
     }
 };

@@ -1079,7 +1079,10 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // mission protocol, in the plane or in depth, the bow held, along the line or as each point says, round what must not be touched only
 // when asked. A leg leans on the hull's model only when two camera samples are missing: it did so for every sample, on a board that had
 // learnt its hull, and the place was 15 cm out with a perfect camera. A leg whose bow is thrown off its heading waits 2 s for it.
-#define SROT_FW_BEHAVIOUR_REV   32
+// Revision 33 goes on without the camera by everything on board: one filter that never stops (control/inertial_way.h) holds the speed by the
+// accelerometer on the gyro's own level, the thrust model and what it learnt of both from the camera. The BNO's level wandered by 0.3 degrees and took
+// the ICM's with it, which is 0.03 m/s2; navigation takes that pull back out, control flies as before. A leg takes that filter's speed in a gap, and VM_V tells it.
+#define SROT_FW_BEHAVIOUR_REV   33
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

@@ -115,6 +115,9 @@ public:
             const float halfDt = gap*.5e-6f;
             const Vector delta = (rate_+gyro-bias_)*halfDt;
             attitude_ = (attitude_*Quaternion::fromVector(delta)).normalized();
+            // What the tracked bias turned it: that follows the BNO as well.
+            const Vector turned = attitude_.rotate(biasChange()*(-2*halfDt));
+            pulled_ = pulled_ + Vector{turned.x, turned.y, 0};
         }
         history_[next_].stamp = stamp;
         history_[next_].attitude = attitude_;
@@ -152,6 +155,7 @@ public:
                     const float gain = restoreGain*(elapsed < .020f ? elapsed : .020f);
                     attitude_ = (Quaternion::fromVector({error.x*gain,error.y*gain,0}) *
                                  attitude_).normalized();
+                    pulled_ = pulled_ + Vector{error.x*gain, error.y*gain, 0};
                     trackBias(error, ref, point.attitude, stamp-lastBnoTilt_);
                     lastBnoTilt_ = stamp;
                     quietSince_ = 0;
@@ -189,6 +193,11 @@ public:
     Quaternion attitude() const { return attitude_; }
     Vector rate() const { return rate_; }
     Vector linear() const { return linear_; }
+    // How far the references have tilted the attitude since it began, themselves and by the bias that follows them, rad about north and east:
+    // the attitude without that is the gyro's own, with the bias it began with.
+    // The BNO's level wanders by a third of a degree in seconds, and the restore follows it; the gyro's own is off by about as much,
+    // but stays there. An error that stays is one the bottom camera shows (velocity_estimator.h, bias), and 0.3 degrees are 0.05 m/s2.
+    Vector pulled() const { return pulled_; }
 
     // Bias tracking: the seed is measured once, disarmed and still, and a warming hull moves
     // a MEMS gyro's bias while the vehicle runs. With tau > 0 the bias follows the BNO
@@ -210,6 +219,8 @@ public:
         attitude_ = (turn*attitude_).normalized();
         for (Point& point : history_) point.attitude = (turn*point.attitude).normalized();
         latestReference_ = previousReference_ = {};   // these were read against the old north
+        const float c = std::cos(by), s = std::sin(by);
+        pulled_ = {c*pulled_.x-s*pulled_.y, s*pulled_.x+c*pulled_.y, 0};
         ++generation_;
     }
 
@@ -290,6 +301,7 @@ private:
     void start(uint32_t stamp, Vector bias, Quaternion ref) {
         bias_ = seedBias_ = bias;
         attitude_ = ref;
+        pulled_ = {};
         initialized_ = true;
         lastBnoTilt_ = stamp;
     }
@@ -364,6 +376,7 @@ private:
                                           gravityCorrectionLimit-gravityCorrectionUsed_);
         attitude_ = (Quaternion::fromVector(error*(correction/errorMagnitude)) *
                      attitude_).normalized();
+        pulled_ = pulled_ + error*(correction/errorMagnitude);
         gravityCorrectionUsed_ += correction;
     }
 
@@ -381,7 +394,7 @@ private:
     MovingSeed moving_;
     Quaternion attitude_, seedReference_;
     float biasSumSq_ = 0;
-    Vector biasSum_, bias_, seedBias_, rate_, linear_, previousDown_;
+    Vector biasSum_, bias_, seedBias_, rate_, linear_, previousDown_, pulled_;
     float biasTau_ = 0;
 };
 } // namespace inertial
