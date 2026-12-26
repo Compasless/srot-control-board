@@ -224,7 +224,11 @@ static inline uint16_t rawToThrottle(int16_t d) {
 // the way it went, and keeps its direction until it is so slow that the water could turn it: a hull
 // holding its place lets go of a motor many times a second, and forgetting at each left the axial
 // one unknown for 70 % of the time the velocity model was without speeds (simulated, 2026-12-26).
+// One sent the other way still turns the old way until it has been slow, or has begun to speed up: nothing
+// pushes it faster against its command.
 static const int32_t RPM_SIGN_FLIP_MAX = 60;      // below this the prop may have reversed
+static const int32_t RPM_SIGN_RISE = 150;         // faster than its slowest by this, it has: the zero fell between two readings
+static int32_t s_rpm_least[TL_NUM_THRUSTERS] = {0};
 static int8_t s_rpm_sign[TL_NUM_THRUSTERS] = {1}; // last reported sign, per motor
 static int8_t s_direction_cmd[TL_NUM_THRUSTERS] = {0};
 static bool s_rpm_known[TL_NUM_THRUSTERS] = {false};
@@ -234,10 +238,13 @@ static void setRpmDirection(int idx, int8_t want) {
     if (want == s_direction_cmd[idx]) return;
     const int8_t was = s_direction_cmd[idx];
     s_direction_cmd[idx] = want;
-    if (!want || (s_rpm_known[idx] && want == s_rpm_sign[idx])) return;     // let go, or on again the same way
-    s_rpm_reversing[idx] = was || s_rpm_known[idx];
-    s_rpm_known[idx] = false;
-    s_rpm_sample_us[idx] = 0;
+    if (s_rpm_known[idx]) {             // it turns as it did: let go, on again the same way, or on its way round
+        s_rpm_reversing[idx] = want && want != s_rpm_sign[idx];
+        s_rpm_least[idx] = INT32_MAX;
+        return;
+    }
+    s_rpm_reversing[idx] = want && was;
+    if (want) s_rpm_sample_us[idx] = 0;
 }
 
 static inline int16_t signedRpm(int idx, int dir, uint32_t erpm) {
@@ -248,6 +255,10 @@ static inline int16_t signedRpm(int idx, int dir, uint32_t erpm) {
     const int8_t want = dir < 0 ? -1 : (dir > 0 ? 1 : 0);
     setRpmDirection(idx, want);
     if (!want && mag < RPM_SIGN_FLIP_MAX) s_rpm_known[idx] = false;     // let go and slow: anything may turn it
+    if (s_rpm_known[idx] && s_rpm_reversing[idx]) {
+        if (mag < s_rpm_least[idx]) s_rpm_least[idx] = mag;
+        if (mag > s_rpm_least[idx] + RPM_SIGN_RISE) { s_rpm_sign[idx] = want; s_rpm_reversing[idx] = false; }
+    }
     if (want && mag < RPM_SIGN_FLIP_MAX) {
         if (!s_rpm_known[idx]) s_rpm_sample_us[idx] = 0;
         s_rpm_sign[idx] = want;

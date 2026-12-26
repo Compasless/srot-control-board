@@ -1067,9 +1067,9 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // asked for, and the move ends REACHED, for the camera below to go on; on the way there it gives up only past 1 m of doubt. 29 gave it up there or never ended.
 // Revision 31: the velocity model is used where it was only learnt. It got the motors' speeds 22 % of the time and was trusted in
 // none of 18 simulated runs when the camera went; three causes. The Pico forgot a motor's direction each time it was let go for a
-// moment (setRpmDirection); a motor measured standing still counted as unknown (dead_reckoning.cpp, STILL_RPM); and the fit's doubt
+// moment or sent the other way, though it turns as it did until it was slow (setRpmDirection); a motor measured standing still counted as unknown (dead_reckoning.cpp, STILL_RPM); and the fit's doubt
 // followed what the camera claims and not what the residuals show (velocity_model.h, relSigma). After two minutes of swimming, 10 s
-// without the camera are 0.23 m off in the median where they were 2.70. Flash the Pico as well: one of the three is there.
+// without the camera are 0.20 m off in the median and 0.39 in 95 of 100, where they were 2.70 and 4.46. Flash the Pico as well: one of the three is there.
 #define SROT_FW_BEHAVIOUR_REV   31
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
