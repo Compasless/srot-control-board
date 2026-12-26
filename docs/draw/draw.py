@@ -204,57 +204,6 @@ def modes():
 
 
 # ── 6. a drawn line: the centripetal Catmull-Rom curve through its points ─
-def _cr(p0, p1, p2, p3, alpha=0.5, n=24):
-    def tj(ti, a, b):
-        return ti + max(1e-9, ((b[0]-a[0])**2 + (b[1]-a[1])**2) ** (alpha / 2))
-    t0 = 0.0
-    t1 = tj(t0, p0, p1); t2 = tj(t1, p1, p2); t3 = tj(t2, p2, p3)
-    out = []
-    for i in range(n + 1):
-        ti = t1 + (t2 - t1) * i / n
-        def lerp(pa, pb, ta, tb):
-            k = (ti - ta) / (tb - ta)
-            return (pa[0] + (pb[0]-pa[0]) * k, pa[1] + (pb[1]-pa[1]) * k)
-        a1 = lerp(p0, p1, t0, t1); a2 = lerp(p1, p2, t1, t2); a3 = lerp(p2, p3, t2, t3)
-        b1 = lerp(a1, a2, t0, t2); b2 = lerp(a2, a3, t1, t3)
-        out.append(lerp(b1, b2, t1, t2))
-    return out
-
-
-def trajectory():
-    pts = [(0, 0), (3, 0), (5, 2), (8, 2), (9, 0)]           # metres: ahead, right (an example, not a mission)
-    ext = [(pts[0][0] - (pts[1][0]-pts[0][0]), pts[0][1])] + pts + [(pts[-1][0] + (pts[-1][0]-pts[-2][0]), pts[-1][1])]
-    curve = []
-    for i in range(1, len(ext) - 2):
-        seg = _cr(ext[i-1], ext[i], ext[i+1], ext[i+2])
-        curve += seg if not curve else seg[1:]
-    W, H = 830, 470
-    ox, oy, s = 120, 368, 26                                  # origin (ahead 0, right 0), metres to pixels
-    px = lambda p: (ox + p[1] * s, oy - p[0] * s)            # right to the x axis, ahead up the page
-    body = [t(24, 36, 'A drawn line: one smooth curve through the points', 'h')]
-    body.append(t(24, 58, 'Example points, in metres ahead and to the right of the hull at the start. Centripetal Catmull-Rom, as the firmware draws it.', 'n'))
-    body.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy-300}" stroke="{RULE}"/><line x1="{ox-40}" y1="{oy}" x2="{ox+200}" y2="{oy}" stroke="{RULE}"/>')
-    body.append(t(ox + 6, oy - 282, 'ahead, metres', 'l')); body.append(t(ox + 150, oy + 16, 'right, metres', 'l'))
-    poly = ' '.join(f'{px(c)[0]:.1f},{px(c)[1]:.1f}' for c in curve)
-    body.append(f'<polyline points="{poly}" fill="none" stroke="{SEA_L}" stroke-width="2.4"/>')
-    for i, p in enumerate(pts):
-        x, y = px(p)
-        body.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="#000" stroke="{RED_L}" stroke-width="1.6"/>')
-        if i:
-            body.append(t(x + 12, y - 6, f'{i+1}: {p[0]} ahead, {p[1]} right', 'l'))
-    x0, y0 = px((0, 0))
-    body.append(f'<path d="M{x0:.1f} {y0-14:.1f} L{x0-7:.1f} {y0+2:.1f} L{x0+7:.1f} {y0+2:.1f} z" fill="{INK}"/>')
-    body.append(t(x0 + 12, y0 + 16, 'hull at start', 'l'))
-    rows = ['the curve goes through every point, with no loop or cusp between them',
-            'the bow follows the line (bow=along), is held (hold), or turns to each point (points)',
-            'speed is settled before the start: 0.10 m/s2 sideways in a bend, 0.15 m/s of sink, gentle over the last 1.5 m']
-    for i, r in enumerate(rows):
-        body.append(t(24, 414 + i * 16, r, 'n'))
-    body.append(t(24, 462, 'Source: docs/TRAJECTORY.md; the curve is computed by docs/draw/draw.py, not measured.', 'n'))
-    return svg(W, H, 'A drawn line through its points', body)
-
-
-# ── 7. the estimates: which sensor feeds which estimate, and what uses it ─
 def estimators():
     W, H = 830, 448
     body = [t(24, 36, 'Where each estimate comes from, and what uses it', 'h')]
@@ -363,8 +312,8 @@ def bench():
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     pictures = {'tick.svg': tick(), 'processors.svg': processors(), 'revisions.svg': revisions(),
-                'modes.svg': modes(), 'trajectory.svg': trajectory(), 'estimators.svg': estimators(),
-                'parameters.svg': parameters(), 'building.svg': building(), 'bench.svg': bench()}
+                'modes.svg': modes(), 'estimators.svg': estimators(), 'parameters.svg': parameters(),
+                'building.svg': building(), 'bench.svg': bench()}
     for name, text in pictures.items():
         (OUT / name).write_text(text, encoding='utf-8')
         print('wrote', (OUT / name).relative_to(ROOT))

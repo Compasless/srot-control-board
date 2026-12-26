@@ -1,14 +1,23 @@
 # Trajectories: a drawn line, swum by the board
 
-![A drawn line: one smooth curve through its points](media/trajectory.svg)
+![A drawn line: the board's curve through seven points, and the hull's track on it](media/line.webp)
 
 A line is a list of up to 32 points in metres from the hull's start. The board draws one smooth curve through them and
 swims it, holding the hull on a point that moves along the curve. The companion sends the points and one command; the
 board does the rest.
 
 The curve is a centripetal Catmull-Rom spline. It goes through every point, and it has no loop or cusp between them.
-The picture above is computed by `docs/draw/draw.py` from five example points. It is a drawing of the method, not a
-measurement.
+The picture is one simulated run on seven points: the blue curve is the rule computed from the points, and the white track is
+where the simulated hull went. It is the simulator, not water; `docs/draw/simulated.py` draws it.
+
+## A leg and a turn
+
+![A leg of 5 metres: it gathers speed, runs, brakes, then stands](media/leg.webp)
+
+![A turn of 90 degrees overshoots by about two degrees, then settles](media/turn.webp)
+
+Both are simulated runs of the same firmware, twelve each: the legs of 5 m end a mean 9.0 cm from the mark (worst 24.5 cm), and
+the turns of 90 degrees overshoot by 0.9 to 2.9 degrees. Neither is a water test.
 
 ## What the board does with a line
 
