@@ -37,7 +37,7 @@ float estimatedDepth();
 // writes the current target depth to target_out.
 float update(float stick_throttle, float meas_depth, float dt, float& target_out);
 
-// SURFACE, one step. The target rises toward 0 at SURFACE_ASCENT_M_S instead of
+// SURFACE, one step. The target rises to SURFACE_PAST_M above zero at SURFACE_ASCENT_M_S instead of
 // stepping there, so the heave demand stays clear of saturation and the attitude keeps
 // its thrust. Shallower than FS_SURFACE_DEPTH_M, once it has risen no further for
 // SURFACE_TOP_MS, it is held SURFACE_UNDER_M under its shallowest: a hull that floats needs

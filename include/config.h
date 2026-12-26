@@ -859,6 +859,9 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 #define SURFACE_ASCENT_M_S      0.25f
 #define SURFACE_TOP_MS          1500        // near the surface and no shallower for this long: it is up
 #define SURFACE_UNDER_M         0.06f       // m: held this far under the shallowest it reached
+// It aims this far above zero until it rises no further. Zero is where the sensor was zeroed: in the hands of somebody at the edge, some centimetres
+// under. Zeroed 12 cm deep, 3 of 10 surfacings brought the hull's back out of the water with 0 here, and 10 of 10 with this (arati_sim, 2026-12-26).
+#define SURFACE_PAST_M          0.15f       // m
                                             // (5 s tolerates a few missed beats over lossy LoRa;
                                             //  USB/UDP heartbeat at 1 Hz reliably, so still safe)
 
@@ -1083,6 +1086,7 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // accelerometer on the gyro's own level, the thrust model and what it learnt of both from the camera. The BNO's level wandered by 0.3 degrees and took
 // the ICM's with it, which is 0.03 m/s2; navigation takes that pull back out, control flies as before. A leg takes that filter's speed in a gap, and VM_V tells it.
 // It also keeps a seen thing's place until as many sightings in a row disagree as made it (6 to 90; it was 6 always, and is for the camera below, which gives the place itself): control/target_track.h.
+// SURFACE aims 15 cm past zero, so that a hull zeroed under water still shows its back (SURFACE_PAST_M).
 #define SROT_FW_BEHAVIOUR_REV   33
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
