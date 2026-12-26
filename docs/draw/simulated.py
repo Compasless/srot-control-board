@@ -86,7 +86,7 @@ def hull_side(x, y, k, shade=RED, alpha=1.):
     _clip[0] += 1
     cid = f'hs{_clip[0]}'
     poly = _poly(HULL_SIDE, x, y, k)
-    band = f'<rect x="{x - .148 * k:.1f}" y="{y - .3 * k:.1f}" width="{.296 * k:.1f}" height="{.6 * k:.1f}" fill="#12161f" clip-path="url(#{cid})"/>'
+    band = f'<rect x="{x - .148 * k:.1f}" y="{y - .3 * k:.1f}" width="{.296 * k:.1f}" height="{.6 * k:.1f}" fill="#2b3447" stroke="#4a566e" stroke-width="1" clip-path="url(#{cid})"/>'
     return (f'<g opacity="{alpha:.2f}"><defs><clipPath id="{cid}"><polygon points="{poly}"/></clipPath></defs>'
             f'<polygon points="{poly}" fill="{shade}"/>{band}</g>')
 
@@ -97,7 +97,7 @@ def hull_top(x, y, k, heading_deg, shade=RED, alpha=1.):
     _clip[0] += 1
     cid = f'ht{_clip[0]}'
     poly = _poly(HULL_TOP, 0, 0, k)
-    band = f'<rect x="{-.148 * k:.1f}" y="{-.3 * k:.1f}" width="{.296 * k:.1f}" height="{.6 * k:.1f}" fill="#12161f" clip-path="url(#{cid})"/>'
+    band = f'<rect x="{-.148 * k:.1f}" y="{-.3 * k:.1f}" width="{.296 * k:.1f}" height="{.6 * k:.1f}" fill="#2b3447" stroke="#4a566e" stroke-width="1" clip-path="url(#{cid})"/>'
     return (f'<g transform="translate({x:.1f},{y:.1f}) rotate({heading_deg - 90:.2f})" opacity="{alpha:.2f}">'
             f'<defs><clipPath id="{cid}"><polygon points="{poly}"/></clipPath></defs>'
             f'<polygon points="{poly}" fill="{shade}"/>{band}<circle cx="{.33 * k:.1f}" cy="0" r="{max(1.5, .016 * k):.1f}" fill="{INK}"/></g>')
