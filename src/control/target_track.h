@@ -96,7 +96,9 @@ public:
     static constexpr float GUESS_M = 4.0f, GUESS_SD = 3.0f;   // the range before anything says it
     static constexpr float LEVER_SD = 0.02f;         // m: where in the hull the camera is
     static constexpr float GATE = 13.8f;             // chi-square, two axes, 1 in 1000
-    static constexpr unsigned REFUSED_MAX = 6;       // this many in a row that do not fit: it is somewhere else
+    // It is somewhere else when as many in a row do not fit as the place is made of, between these two. Things do not move:
+    // a wrong box of half a second must not outweigh a hundred pictures.
+    static constexpr unsigned REFUSED_MIN = 6, REFUSED_MAX = 90;
 
     static bool sane(const Sighting& s) {
         return std::isfinite(s.bearing) && std::fabs(s.bearing) < 1.4f && std::isfinite(s.range) && s.range >= 0.0f &&
@@ -152,7 +154,7 @@ public:
         const float va = pnn_ * ce * ce - 2 * pne_ * cn * ce + pee_ * cn * cn;
         const float vl = pnn_ * cn * cn + 2 * pne_ * cn * ce + pee_ * ce * ce;
         if (squared(across) / (va + across_var) + (ranged ? squared(along) / (vl + along_var) : 0.0f) > GATE) {
-            if (++refused_ < REFUSED_MAX) return false;
+            if (++refused_ < (count_ < REFUSED_MIN ? REFUSED_MIN : count_ > REFUSED_MAX ? REFUSED_MAX : unsigned(count_))) return false;
             forget();
             return saw(s, way);
         }

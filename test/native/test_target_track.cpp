@@ -5,7 +5,7 @@
 //     after 2 s, where the bearing itself, laid on the heading at arrival, moves over 4;
 //   - swum 3 m past at 0.3 m/s: its place is known to 10 cm across the line of sight;
 //   - no range ever said: swimming sideways 1.5 m finds the range within 20 %;
-//   - a sighting that does not fit is not believed, and six in a row are;
+//   - a sighting that does not fit is not believed, and as many in a row as the place was made of are;
 //   - unseen for 5 s while swimming 1 m, the direction still holds within 2 degrees;
 //   - with no speed at all the place grows unsure and says so;
 //   - an old, a repeated and a NaN sighting are refused.
@@ -87,16 +87,24 @@ int main() {
       const float r = std::hypot(w.tn - w.n, w.te - w.e);
       std::printf("range by swimming sideways: %.2f of %.2f m, says +/- %.2f\n", w.t.range(), r, w.t.along());
       assert(std::fabs(w.t.range() / r - 1) < .20f); }
-    { Water w; w.run(4, 0, 0, lo, hi);
+    // What does not fit is not believed until as much says so as the place was made of. A flare seen 150 times, a metre ahead, gave way to
+    // 16 sightings of a box round a piece of it, read as 20 m away, and the hull passed 46 cm beside the flare (arati_sim, 2026-12-26).
+    for (const float seconds : {0.2f, 1.5f, 30.0f}) {
+      Water w; w.run(seconds, 0, 0, lo, hi);
       const float was = w.t.heading();
-      Sighting g; g.range = 0; g.bearing = was + 30 * DEG;
-      for (unsigned i = 1; i <= Track::REFUSED_MAX; ++i) {
-          w.now += 66000; w.all.moved(w.now, 0, 0, 0, .02f); g.capture_us = w.now;
-          const bool taken = w.all.saw(g);
-          assert(taken == (i == Track::REFUSED_MAX));
+      const unsigned made_of = w.t.sightings();
+      Sighting g; g.range = 20; g.bearing = was + 14 * DEG;
+      unsigned n = 0;
+      for (bool taken = false; !taken && n < 500;) {
+          w.now += 33000; w.all.moved(w.now, 0, 0, 0, .02f); g.capture_us = w.now;
+          taken = w.all.saw(g);
+          ++n;
           if (!taken) assert(std::fabs(w.t.heading() - was) < .5f * DEG);
       }
-      assert(std::fabs(w.t.heading() - was - 30 * DEG) < 1 * DEG); }
+      std::printf("a place made of %u sightings gave way to the %u. that did not fit\n", made_of, n);
+      assert(n >= made_of || n >= 90);
+      assert(n >= 6 && n <= 90);
+      assert(std::fabs(w.t.heading() - was - 14 * DEG) < 1 * DEG); }
     { Water w; w.run(6, 0, 0, lo, hi);
       w.sees = false; w.run(5, 0, .2f, lo, hi);
       const float truth = std::atan2(w.te - w.e, w.tn - w.n);

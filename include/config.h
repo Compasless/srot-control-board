@@ -1082,6 +1082,7 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // Revision 33 goes on without the camera by everything on board: one filter that never stops (control/inertial_way.h) holds the speed by the
 // accelerometer on the gyro's own level, the thrust model and what it learnt of both from the camera. The BNO's level wandered by 0.3 degrees and took
 // the ICM's with it, which is 0.03 m/s2; navigation takes that pull back out, control flies as before. A leg takes that filter's speed in a gap, and VM_V tells it.
+// It also keeps a seen thing's place until as many sightings in a row disagree as made it (6 to 90; it was 6 always): control/target_track.h.
 #define SROT_FW_BEHAVIOUR_REV   33
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
