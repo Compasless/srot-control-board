@@ -19,7 +19,7 @@
 
 namespace mission {
 
-constexpr uint16_t MAX_ITEMS = 64;
+constexpr uint16_t MAX_ITEMS = 32;      // a line's points (control/path_leg.h, MOST); 38 bytes each
 
 // Dispatch a mission-related message. Returns true if it was a mission message.
 bool handle(const mavlink_message_t& msg);
@@ -30,8 +30,8 @@ bool getItem(uint16_t seq, mavlink_mission_item_int_t& out);
 
 #ifdef SROT_FUSED_DISTANCE
 // The stored mission as a line to swim. False unless every item is a waypoint in MAV_FRAME_LOCAL_FRD, there are `points` of them and
-// their check is `check` (docs/TRAJECTORY.md).
-bool path(unsigned points, uint32_t check, path_leg::Points& out);
+// their check is `check` (docs/TRAJECTORY.md). `out` may be null: only looked at.
+bool path(unsigned points, uint32_t check, path_leg::Points* out);
 #endif
 
 }  // namespace mission

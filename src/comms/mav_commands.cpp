@@ -689,18 +689,16 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
             // Swim the line that was uploaded, and no other.
             const bool path = wire == SROT_MOVE_PATH_WIRE;
             if (path) {
-                static path_leg::Points line;            // this task's alone
                 if (!integerInRange(p[1], 1, path_leg::MOST) || !integerInRange(p[3], 0, 6) || (int(p[3]) & 3) == 3 || p[2] <= 0 || p[2] > SROT_DIST_MAX_SPEED_MPS ||
                     p[4] <= 0 || p[4] > SROT_MOVE_MAX_DURATION_S || !integerInRange(p[6], 0, 65520)) return MAV_RESULT_DENIED;
                 if (mixer::activeFrameClass() != frames::CLASS_ARATI7 && mixer::activeFrameClass() != frames::CLASS_ARATI) {
                     mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "PATH needs seven-thruster frame 3 or 4");
                     return MAV_RESULT_DENIED;
                 }
-                if (!mission::path(unsigned(p[1]), uint32_t(p[6]), line)) {
+                if (!mission::path(unsigned(p[1]), uint32_t(p[6]), nullptr)) {
                     mav_stream::sendStatusText(MAV_SEVERITY_WARNING, "PATH: the line on board is not the one asked for");
                     return MAV_RESULT_DENIED;
                 }
-                movement::offerPath(line);
             }
 #else
             const bool target = false, target_flies = false, path = false;
@@ -752,7 +750,7 @@ static uint8_t dispatchCommand(uint16_t command, const float p[7]) {
                         c.mv_submode  = (wire == 4 && p[3] == 1.0f) ? 1u : 0u;
 #endif
 #ifdef SROT_DISTANCE_CONTROL
-                        c.mv_aux      = measured || target ? p[6] : p[3];
+                        c.mv_aux      = measured || target || path ? p[6] : p[3];
 #else
                         c.mv_aux      = p[3];
 #endif

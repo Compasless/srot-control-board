@@ -20,7 +20,7 @@
 namespace path_leg {
 
 static constexpr unsigned MOST = 32;                // points
-static constexpr unsigned STEPS = 12;               // the pieces a stretch between two points is measured in
+static constexpr unsigned STEPS = 8;                // the pieces a stretch between two points is measured in
 static constexpr float LONGEST = 100.0f;            // m
 
 enum class Heading : uint8_t { HELD = 0, ALONG = 1, GIVEN = 2 };
@@ -47,37 +47,43 @@ public:
     static constexpr float LAST = 1.5f;         // m
     struct At { float ahead, right, depth, course, heading, v_ahead, v_right; };
 
+    // The points, to be filled before `make`: they are kept here and nowhere else, the board has 2 kB of memory to spare.
+    Points& points() { n_ = 0; return p_; }
     // False for a line nobody can swim: no points, one on another, a number that is none, too long.
-    bool make(const Points& p, float depth0, float speed, Heading how, const Limits& lim) {
-        n_ = 0; s_ = v_ = 0; how_ = how; lim_ = lim; speed_ = speed;
-        if (!p.n || p.n > MOST || !(speed > 0.0f) || !std::isfinite(depth0)) return false;
-        x_[0] = y_[0] = 0; z_[0] = depth0; h_[0] = 0;
-        for (unsigned i = 0; i < p.n; ++i) {
-            x_[i + 1] = p.ahead[i]; y_[i + 1] = p.right[i];
-            z_[i + 1] = std::isfinite(p.depth[i]) ? p.depth[i] : z_[i];
-            h_[i + 1] = how != Heading::GIVEN ? 0.0f : std::isfinite(p.heading[i]) ? p.heading[i] : h_[i];
-            slow_[i] = p.speed[i] > 0 ? p.speed[i] : INFINITY;
-            if (!std::isfinite(x_[i + 1]) || !std::isfinite(y_[i + 1]) || !std::isfinite(h_[i + 1])) return false;
-            if (std::hypot(std::hypot(x_[i + 1] - x_[i], y_[i + 1] - y_[i]), z_[i + 1] - z_[i]) < 0.05f) return false;
+    bool make(float depth0, float speed, Heading how, const Limits& lim) {
+        n_ = 0; s_ = v_ = 0; how_ = how; lim_ = lim; speed_ = speed; depth0_ = depth0; at_stretch_ = -1;
+        if (!p_.n || p_.n > MOST || !(speed > 0.0f) || !std::isfinite(depth0)) return false;
+        for (int i = 0; i < p_.n; ++i) {
+            if (!std::isfinite(p_.depth[i])) p_.depth[i] = c(2, i);
+            if (!std::isfinite(p_.heading[i])) p_.heading[i] = bow(i);
+            if (!std::isfinite(p_.ahead[i]) || !std::isfinite(p_.right[i]) || !std::isfinite(p_.heading[i])) return false;
+            if (std::hypot(std::hypot(c(0, i + 1) - c(0, i), c(1, i + 1) - c(1, i)), c(2, i + 1) - c(2, i)) < 0.05f) return false;
         }
-        n_ = p.n;
-        // Every STEPS-th piece of every stretch: how far along it is, and how fast the hull may be there.
-        far_[0] = 0;
-        float a[3], b[3];
-        point(0, 0, a);
-        for (unsigned k = 1; k <= pieces(); ++k) {
-            point((k - 1) / STEPS, float((k - 1) % STEPS + 1) / STEPS, b);
-            far_[k] = far_[k - 1] + std::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
-            for (int c = 0; c < 3; ++c) a[c] = b[c];
+        n_ = p_.n;
+        // Every piece of every stretch: how far along it is, and how fast the hull may be there. Twice over the line: first how long it is.
+        float whole = 0;
+        for (int pass = 0; pass < 2; ++pass) {
+            float a[3], b[3], far = 0;
+            point(0, 0, a);
+            for (unsigned k = 1; k <= pieces(); ++k) {
+                point((k - 1) / STEPS, float((k - 1) % STEPS + 1) / STEPS, b);
+                far += std::sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+                for (int q = 0; q < 3; ++q) a[q] = b[q];
+                if (pass) far_[k] = uint16_t(std::fmin(65535.0f, far / unit_ + 0.5f));
+            }
+            if (!pass) { whole = far; unit_ = whole / 65535.0f; }
         }
-        if (!(length() <= LONGEST)) { n_ = 0; return false; }
-        for (unsigned k = 0; k <= pieces(); ++k) top_[k] = fastest(k);
-        top_[pieces()] = 0;
-        for (unsigned k = pieces(); k-- > 0;)       // braked in time for what comes
-            top_[k] = std::fmin(top_[k], std::sqrt(top_[k + 1] * top_[k + 1] + 2 * (length() - far_[k] < LAST ? lim_.stop : lim_.accel) * (far_[k + 1] - far_[k])));
+        far_[0] = 0; far_[pieces()] = 65535;
+        if (!(whole <= LONGEST)) { n_ = 0; return false; }
+        float next = 0;
+        for (unsigned k = pieces() + 1; k-- > 0;) {             // braked in time for what comes
+            const float brakes = k == pieces() ? 0 : std::sqrt(next * next + 2 * (length() - far(k) < LAST ? lim_.stop : lim_.accel) * (far(k + 1) - far(k)));
+            next = k == pieces() ? 0 : std::fmin(fastest(k), brakes);
+            top_[k] = uint16_t(1e4f * std::fmin(next, 6.0f));
+        }
         return true;
     }
-    float length() const { return n_ ? far_[pieces()] : 0.0f; }
+    float length() const { return n_ ? 65535.0f * unit_ : 0.0f; }
     float gone() const { return s_; }
     float left() const { return length() - s_; }
     bool done() const { return s_ >= length() - 1e-4f; }
@@ -89,7 +95,7 @@ public:
             float p[3];
             point(k == pieces() ? n_ - 1 : k / STEPS, k == pieces() ? 1.0f : float(k % STEPS) / STEPS, p);
             const float d = std::hypot(p[0] - x, p[1] - y);
-            if (d < best) { best = d; where = far_[k]; met = true; }
+            if (d < best) { best = d; where = far(k); met = true; }
             else if (met && d > within) break;
         }
         return met;
@@ -97,9 +103,10 @@ public:
     // One tick. `ease` 1 runs on, 0 stands and waits.
     void run(float dt, float ease) {
         const unsigned k = piece(s_);
-        const float in = far_[k + 1] - far_[k], part = in > 0 ? (s_ - far_[k]) / in : 0;
+        const float in = far(k + 1) - far(k), part = in > 0 ? (s_ - far(k)) / in : 0;
         // Between two pieces as the brakes have it: the square of the speed goes with the way.
-        const float most = std::sqrt(top_[k] * top_[k] + (top_[k + 1] * top_[k + 1] - top_[k] * top_[k]) * part) * ease;
+        const float a = 1e-4f * top_[k], b = 1e-4f * top_[k + 1];
+        const float most = std::sqrt(a * a + (b * b - a * a) * part) * ease;
         v_ = most > v_ ? std::fmin(most, v_ + lim_.accel * dt) : std::fmax(most, v_ - 3 * lim_.accel * dt);
         s_ = std::fmin(length(), s_ + std::fmax(v_, ease > 0.5f ? 0.01f : 0.0f) * dt);
     }
@@ -108,7 +115,7 @@ public:
     At soon(float seconds) const { return at(std::fmin(length(), s_ + v_ * seconds)); }
     At at(float s) const {
         const unsigned k = piece(s);
-        const float in = far_[k + 1] - far_[k], part = in > 0 ? (s - far_[k]) / in : 0;
+        const float in = far(k + 1) - far(k), part = in > 0 ? (s - far(k)) / in : 0;
         const unsigned i = k / STEPS;
         const float u = (k % STEPS + part) / STEPS;
         float p[3], d[3], dd[3];
@@ -117,7 +124,7 @@ public:
         At a;
         a.ahead = p[0]; a.right = p[1]; a.depth = p[2];
         a.course = flat > 1e-3f ? std::atan2(d[1], d[0]) : NAN;             // straight down there is none
-        a.heading = h_[i] + std::remainder(h_[i + 1] - h_[i], 6.28318530718f) * u;
+        a.heading = bow(i) + std::remainder(bow(i + 1) - bow(i), 6.28318530718f) * u;
         const float v = s >= length() - 1e-4f ? 0.0f : v_;
         a.v_ahead = all > 0 ? v * d[0] / all : 0; a.v_right = all > 0 ? v * d[1] / all : 0;
         return a;
@@ -125,52 +132,58 @@ public:
 
 private:
     unsigned pieces() const { return n_ * STEPS; }
+    float far(unsigned k) const { return unit_ * far_[k]; }
     unsigned piece(float s) const {
         unsigned lo = 0, hi = pieces();
-        while (hi - lo > 1) { const unsigned m = (lo + hi) / 2; (far_[m] <= s ? lo : hi) = m; }
+        while (hi - lo > 1) { const unsigned m = (lo + hi) / 2; (far(m) <= s ? lo : hi) = m; }
         return lo;
     }
-    float c(int axis, int i) const {                 // beyond the ends the line goes on straight
-        const float* v = axis == 0 ? x_ : axis == 1 ? y_ : z_;
-        if (i < 0) return 2 * v[0] - v[1];
-        if (i > int(n_)) return 2 * v[n_] - v[n_ - 1];
-        return v[i];
+    float bow(int i) const { return how_ != Heading::GIVEN || i <= 0 ? 0.0f : p_.heading[i - 1]; }
+    // Point i, the hull's own place 0; beyond the ends the line goes on straight.
+    float c(int axis, int i) const {
+        if (i < 0) return 2 * c(axis, 0) - c(axis, 1);
+        if (n_ && i > int(n_)) return 2 * c(axis, n_) - c(axis, n_ - 1);
+        if (!i) return axis == 2 ? depth0_ : 0.0f;
+        return axis == 0 ? p_.ahead[i - 1] : axis == 1 ? p_.right[i - 1] : p_.depth[i - 1];
     }
     float apart(int i) const {                       // centripetal: the root of the way between two points
         const float a = c(0, i + 1) - c(0, i), b = c(1, i + 1) - c(1, i), d = c(2, i + 1) - c(2, i);
         return std::fmax(std::sqrt(std::sqrt(a * a + b * b + d * d)), 1e-3f);
     }
-    void ends(int i, int axis, float& p1, float& m1, float& p2, float& m2) const {
+    // The ends of stretch i and the slopes there, worked out once while the point is on it.
+    void stretch(int i) const {
+        if (i == at_stretch_) return;
+        at_stretch_ = i;
         const float t0 = apart(i - 1), t1 = apart(i), t2 = apart(i + 1);
-        const float a = c(axis, i - 1), b = c(axis, i + 2);
-        p1 = c(axis, i); p2 = c(axis, i + 1);
-        m1 = t1 * ((p1 - a) / t0 - (p2 - a) / (t0 + t1) + (p2 - p1) / t1);
-        m2 = t1 * ((p2 - p1) / t1 - (b - p1) / (t1 + t2) + (b - p2) / t2);
+        for (int k = 0; k < 3; ++k) {
+            const float a = c(k, i - 1), p1 = c(k, i), p2 = c(k, i + 1), b = c(k, i + 2);
+            p1_[k] = p1; p2_[k] = p2;
+            m1_[k] = t1 * ((p1 - a) / t0 - (p2 - a) / (t0 + t1) + (p2 - p1) / t1);
+            m2_[k] = t1 * ((p2 - p1) / t1 - (b - p1) / (t1 + t2) + (b - p2) / t2);
+        }
     }
     void point(unsigned i, float u, float out[3]) const {
-        for (int k = 0; k < 3; ++k) {
-            float p1, m1, p2, m2;
-            ends(int(i), k, p1, m1, p2, m2);
-            const float u2 = u * u, u3 = u2 * u;
-            out[k] = (2 * u3 - 3 * u2 + 1) * p1 + (u3 - 2 * u2 + u) * m1 + (3 * u2 - 2 * u3) * p2 + (u3 - u2) * m2;
-        }
+        stretch(int(i));
+        const float u2 = u * u, u3 = u2 * u;
+        for (int k = 0; k < 3; ++k)
+            out[k] = (2 * u3 - 3 * u2 + 1) * p1_[k] + (u3 - 2 * u2 + u) * m1_[k] + (3 * u2 - 2 * u3) * p2_[k] + (u3 - u2) * m2_[k];
     }
     void slope(unsigned i, float u, float d[3], float dd[3]) const {
+        stretch(int(i));
         for (int k = 0; k < 3; ++k) {
-            float p1, m1, p2, m2;
-            ends(int(i), k, p1, m1, p2, m2);
-            d[k] = (6 * u * u - 6 * u) * (p1 - p2) + (3 * u * u - 4 * u + 1) * m1 + (3 * u * u - 2 * u) * m2;
-            dd[k] = (12 * u - 6) * (p1 - p2) + (6 * u - 4) * m1 + (6 * u - 2) * m2;
+            d[k] = (6 * u * u - 6 * u) * (p1_[k] - p2_[k]) + (3 * u * u - 4 * u + 1) * m1_[k] + (3 * u * u - 2 * u) * m2_[k];
+            dd[k] = (12 * u - 6) * (p1_[k] - p2_[k]) + (6 * u - 4) * m1_[k] + (6 * u - 2) * m2_[k];
         }
     }
+    float slow(unsigned i) const { return p_.speed[i] > 0 ? p_.speed[i] : INFINITY; }
     float fastest(unsigned k) const {
-        const unsigned i = k == pieces() ? n_ - 1 : k / STEPS;
-        const float u = k == pieces() ? 1.0f : float(k % STEPS) / STEPS;
+        const unsigned i = k / STEPS;
+        const float u = float(k % STEPS) / STEPS;
         float d[3], dd[3];
         slope(i, u, d, dd);
         const float flat = std::hypot(d[0], d[1]), all = std::hypot(flat, d[2]);
-        float v = std::fmin(speed_, slow_[i]);
-        if (i && k == i * STEPS) v = std::fmin(v, slow_[i - 1]);         // a point belongs to both its stretches
+        float v = std::fmin(speed_, slow(i));
+        if (i && k == i * STEPS) v = std::fmin(v, slow(i - 1));         // a point belongs to both its stretches
         if (!(all > 1e-4f)) return v;
         if (std::fabs(d[2]) > 1e-4f) v = std::fmin(v, lim_.sink * all / std::fabs(d[2]));
         if (flat > 0.05f * all) {
@@ -181,8 +194,8 @@ private:
             }
         }
         if (how_ == Heading::GIVEN) {
-            const float turns = std::fabs(std::remainder(h_[i + 1] - h_[i], 6.28318530718f));
-            const float way = far_[(i + 1) * STEPS] - far_[i * STEPS];
+            const float turns = std::fabs(std::remainder(bow(i + 1) - bow(i), 6.28318530718f));
+            const float way = far((i + 1) * STEPS) - far(i * STEPS);
             if (turns > 1e-3f && way > 0) v = std::fmin(v, lim_.turn * way / turns);
         }
         return std::fmax(v, 0.03f);
@@ -190,9 +203,12 @@ private:
     unsigned n_ = 0;
     Heading how_ = Heading::HELD;
     Limits lim_;
-    float speed_ = 0, s_ = 0, v_ = 0;
-    float x_[MOST + 1]{}, y_[MOST + 1]{}, z_[MOST + 1]{}, h_[MOST + 1]{}, slow_[MOST]{};
-    float far_[MOST * STEPS + 1]{}, top_[MOST * STEPS + 1]{};
+    Points p_;
+    float speed_ = 0, s_ = 0, v_ = 0, depth0_ = 0;
+    float unit_ = 0;                                // m: a step of far_
+    uint16_t far_[MOST * STEPS + 1]{}, top_[MOST * STEPS + 1]{};        // steps of the line's length; 1e-4 m/s
+    mutable int at_stretch_ = -1;
+    mutable float p1_[3]{}, m1_[3]{}, p2_[3]{}, m2_[3]{};
 };
 
 enum class Status : uint8_t { RUNNING, REACHED, NO_SPEED };
@@ -208,9 +224,11 @@ public:
     static constexpr float CLEAR_M = 0.80f, ROUND_M = 2.0f, ASIDE_MPS = 0.30f;
     static constexpr float ROUND_EASE = 0.75f, PLACE_S = 0.7f;      // of its speed on the way round; s, over which its place is averaged
 
-    bool start(const Points& p, Heading how, float speed, float heading, float depth, fused_distance::Leg& leg, uint64_t now,
+    Points& points() { return line_.points(); }
+    // The points are in `points()` already.
+    bool start(Heading how, float speed, float heading, float depth, fused_distance::Leg& leg, uint64_t now,
                const vision_speed_bench::Receiver& flow, bool clear = false, const Limits& lim = Limits{}) {
-        if (!line_.make(p, depth, speed, how, lim)) return false;
+        if (!line_.make(depth, speed, how, lim)) return false;
         how_ = how; course_ = want_ = heading; settled_ = been_ = 0;
         last_ahead_ = last_right_ = off_x_ = off_y_ = 0;
         away_n_ = away_e_ = NAN;

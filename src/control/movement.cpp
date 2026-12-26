@@ -4,6 +4,7 @@
 
 #include "control/flight_iram.h"
 #include "control/movement.h"
+#include "comms/mission.h"
 #include "control/depth_ramp.h"
 #include "control/stunt.h"
 #include "control/attitude_control.h"
@@ -108,13 +109,6 @@ void setDistancePose(const fused_distance::Pose& pose) {
 }
 bool offerSighting(const target_track::Sighting& s) { return s_sightings.put(s); }
 static path_leg::Controller s_path_leg;
-static path_leg::Points s_path_offered;
-static portMUX_TYPE s_path_mux = portMUX_INITIALIZER_UNLOCKED;
-void offerPath(const path_leg::Points& p) {
-    portENTER_CRITICAL(&s_path_mux);
-    s_path_offered = p;
-    portEXIT_CRITICAL(&s_path_mux);
-}
 bool targetRecord(TargetRecord& out) { return s_target_published.read(out) && out.data[10] == 1.0f; }
 #else
 static distance_leg::Controller s_distance;
@@ -411,11 +405,9 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
             return;
         case Type::PATH: {
             feedModel();
-            portENTER_CRITICAL(&s_path_mux);
-            static path_leg::Points line;               // 0.5 kB: not on this task's stack
-            line = s_path_offered;
-            portEXIT_CRITICAL(&s_path_mux);
-            if (!s_path_leg.start(line, path_leg::Heading(submode & 3), speed, along, cur_depth, s_fused_leg, s_velocity_now, s_velocity,
+            // The points come straight from the mission store, with the check again: an upload that began since the command does not pass it.
+            if (!mission::path(unsigned(primary), uint32_t(aux), &s_path_leg.points()) ||
+                !s_path_leg.start(path_leg::Heading(submode & 3), speed, along, cur_depth, s_fused_leg, s_velocity_now, s_velocity,
                                   (submode & 4) != 0)) {
                 mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "PATH lost: no fresh speed, or no line to swim");
                 s_outcome = MoveOutcome::VELOCITY_LOST;

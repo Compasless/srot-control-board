@@ -636,7 +636,7 @@ int main() {
         assert(command(path) == MAV_RESULT_IN_PROGRESS);
         assert(g_state.control.mv_type == uint8_t(movement::Type::PATH) && g_state.control.mv_submode == 5 && g_state.control.mv_primary == 2);
         path_leg::Points got;
-        assert(mission::path(2, uint32_t(sum % 65521), got) && got.n == 2 && got.ahead[1] == 2.0f && got.right[1] == .5f && got.depth[0] == 1.2f && std::isnan(got.depth[1]) && std::isnan(got.heading[1]) && got.speed[1] == .2f);
+        assert(mission::path(2, uint32_t(sum % 65521), &got) && got.n == 2 && got.ahead[1] == 2.0f && got.right[1] == .5f && got.depth[0] == 1.2f && std::isnan(got.depth[1]) && std::isnan(got.heading[1]) && got.speed[1] == .2f);
         g_state.control.mode = FlightMode::DEPTH_HOLD;
         g_state.control.mv_tracked_seq = g_state.control.mv_seq;
     }

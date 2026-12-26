@@ -28,6 +28,8 @@ struct Noise {
 };
 template <class T, int N> struct Late { T v[N]{}; int i = 0; T push(T x) { T out = v[i]; v[i] = x; i = (i + 1) % N; return out; } };
 
+static bool made(Line& l, const Points& p, float depth, float speed, Heading how, const Limits& lim) { l.points() = p; return l.make(depth, speed, how, lim); }
+
 struct Rig {
     fused_distance::Leg leg;
     vision_speed_bench::Receiver flow;
@@ -60,10 +62,11 @@ struct Rig {
         for (int i = 0; i < 1500; ++i) { sense(); move(-cn, -ce); }          // somebody holds it against the current until it starts
         n = e = 0;
         Line truth;
-        assert(truth.make(p, depth, speed, how, Limits{}));
+        assert(made(truth, p, depth, speed, how, Limits{}));
         std::vector<Line::At> on;
         while (!truth.done()) { truth.run(.02f, 1); on.push_back(truth.at()); }
-        if (!fly.start(p, how, speed, yaw, depth, leg, now, flow, clear)) return Status::NO_SPEED;
+        fly.points() = p;
+        if (!fly.start(how, speed, yaw, depth, leg, now, flow, clear)) return Status::NO_SPEED;
         Status st = Status::RUNNING;
         for (took = 0; took < limit && st == Status::RUNNING; took += .002f) {
             floor = took < blind_from;
@@ -108,7 +111,7 @@ int main() {
                 p.ahead[i] = x; p.right[i] = y; p.depth[i] = NAN; straight += d;
             }
             Line l;
-            assert(l.make(p, 1, .4f, Heading::HELD, Limits{}));
+            assert(made(l, p, 1, .4f, Heading::HELD, Limits{}));
             assert(l.length() >= straight - .01f && l.length() < 1.35f * straight);
             std::vector<float> near(p.n, 1e9f);
             for (float t = 0; !l.done() && t < 400; t += .01f) {
@@ -121,12 +124,12 @@ int main() {
     }
     {   // What is no line.
         Line l; Points p;
-        assert(!l.make(p, 1, .4f, Heading::HELD, Limits{}));
+        assert(!made(l, p, 1, .4f, Heading::HELD, Limits{}));
         p.n = 2; p.ahead[0] = p.ahead[1] = 1; p.depth[0] = p.depth[1] = NAN;
-        assert(!l.make(p, 1, .4f, Heading::HELD, Limits{}));
-        p.ahead[1] = NAN; assert(!l.make(p, 1, .4f, Heading::HELD, Limits{}));
-        p.ahead[1] = 140; assert(!l.make(p, 1, .4f, Heading::HELD, Limits{}));
-        p.ahead[1] = 3; assert(l.make(p, 1, .4f, Heading::HELD, Limits{}) && !l.make(p, 1, 0, Heading::HELD, Limits{}) && !l.make(p, NAN, .4f, Heading::HELD, Limits{}));
+        assert(!made(l, p, 1, .4f, Heading::HELD, Limits{}));
+        p.ahead[1] = NAN; assert(!made(l, p, 1, .4f, Heading::HELD, Limits{}));
+        p.ahead[1] = 140; assert(!made(l, p, 1, .4f, Heading::HELD, Limits{}));
+        p.ahead[1] = 3; assert(made(l, p, 1, .4f, Heading::HELD, Limits{}) && !made(l, p, 1, 0, Heading::HELD, Limits{}) && !made(l, p, NAN, .4f, Heading::HELD, Limits{}));
     }
     for (Heading how : {Heading::HELD, Heading::ALONG}) {
         std::vector<float> off, bow, ends;
@@ -169,7 +172,7 @@ int main() {
         Line l; Points p; p.n = 3; float fast = 0, slow = 0;
         for (int i = 0; i < 3; ++i) { p.ahead[i] = 3 * (i + 1); p.depth[i] = NAN; p.heading[i] = i ? NAN : 1.0f; }
         p.speed[1] = .15f;
-        assert(l.make(p, 1, .4f, Heading::GIVEN, Limits{}));
+        assert(made(l, p, 1, .4f, Heading::GIVEN, Limits{}));
         while (!l.done()) {
             l.run(.01f, 1);
             const Line::At a = l.at();
@@ -194,7 +197,7 @@ int main() {
             Points p; p.n = 4; float took;
             const float bend = r.noise.in(-.8f, .8f);
             for (int i = 0; i < 4; ++i) { p.ahead[i] = 1.8f * (i + 1); p.right[i] = i % 2 ? bend : 0; p.depth[i] = NAN; }
-            Line l; assert(l.make(p, 1, .4f, Heading::HELD, Limits{}));
+            Line l; assert(made(l, p, 1, .4f, Heading::HELD, Limits{}));
             const Line::At at = l.at(l.length() * r.noise.in(.35f, .6f));
             const float by = r.noise.in(-.6f, .6f);
             r.tx = at.ahead - std::sin(at.course) * by; r.ty = at.right + std::cos(at.course) * by;
