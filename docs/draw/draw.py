@@ -304,10 +304,114 @@ def estimators():
     body.append(t(24, 430, 'Source: ALGORITHMS.md §1, §4, §5; ARCHITECTURE.md §2; revisions in docs/REVISIONS.txt. Shown for orientation, not a block diagram of the code.', 'n'))
     return svg(W, H, 'Estimates, their sources and users', body)
 
+
+# ── 8. a seen thing: its place, and how each sighting narrows it ──────────
+def places():
+    W, H = 830, 470
+    body = [t(24, 36, 'A seen thing: the board keeps its place, and each picture narrows it', 'h')]
+    body.append(t(24, 58, 'An illustration of the rule (revision 27), drawn from the code\'s description. It is not a measurement.', 'n'))
+    # the thing, at a true place; three moments of the hull; the place's error after each sighting
+    thing = (520, 240)
+    ox, oy = 0, 0
+    hulls = [(110, 380, 26), (250, 320, 14), (390, 290, 7)]         # hull x, y, the 1-sigma of the place (px)
+    colours = [AMBER, SEA_L, TEAL]
+    for i, (hx, hy, sig) in enumerate(hulls):
+        body.append(f'<line x1="{hx}" y1="{hy}" x2="{thing[0]}" y2="{thing[1]}" stroke="{colours[i]}" stroke-width="1" stroke-dasharray="3 4"/>')
+        body.append(f'<circle cx="{thing[0]}" cy="{thing[1]}" r="{sig}" fill="none" stroke="{colours[i]}" stroke-width="1.6"/>')
+        body.append(f'<path d="M{hx} {hy-12} L{hx-7} {hy+4} L{hx+7} {hy+4} z" fill="{INK}"/>')
+        body.append(t(hx - 16, hy + 22, f'sighting {i+1}', 'l'))
+    body.append(f'<circle cx="{thing[0]}" cy="{thing[1]}" r="4" fill="{RED_L}"/>')
+    body.append(t(thing[0] - 30, thing[1] - 34, 'the thing', 'r', 'middle'))
+    body.append(t(24, 120, 'The circle is the place\'s 1-sigma error.', 'v'))
+    body.append(t(24, 138, 'Each picture that fits narrows it.', 'v'))
+    body.append(t(24, 156, 'A picture that does not fit is refused;', 'v'))
+    body.append(t(24, 174, 'six in a row start the place again.', 'v'))
+    body.append(t(24, 420, 'Source: docs/VISION_API.md; revision 27 (firmware include/config.h, the ladder).', 'n'))
+    return svg(W, H, 'A seen thing and how sightings narrow its place', body)
+
+
+# ── 9. a parameter's life: edit, save, survive, reset ─────────────────────
+def parameters():
+    W, H = 830, 380
+    body = [t(24, 36, 'A parameter\'s life: set, saved, kept, and what can wipe it', 'h')]
+    body.append(t(24, 58, 'Drawn from docs/AUDIT.md R14 and the firmware README; each step is a rule the code keeps.', 'n'))
+    stages = [('set', 'a value written', 'saved when written', SEA_L),
+              ('saved', 'to flash, NVS', 'a new key: its default', SEA_L),
+              ('kept', 'a plain upload', 'the tune is kept', TEAL),
+              ('reset', 'version bumped', 'all back to default', AMBER),
+              ('erased', 'pio -t erase', 'CAL_* goes too', RED_L)]
+    x = 24
+    for i, (name, what, sub, col) in enumerate(stages):
+        body.append(f'<rect x="{x}" y="110" width="150" height="120" rx="4" fill="#07090d" stroke="{col}" stroke-width="1.2"/>')
+        body.append(t(x + 10, 132, name, 'v'))
+        body.append(t(x + 10, 152, what, 'n'))
+        body.append(t(x + 10, 178, sub, 'l'))
+        x += 160
+    body.append(t(24, 270, 'The rule that protects a tune:', 'v'))
+    body.append(t(24, 290, 'Export the parameters from Bondor before any reflash. The file also carries the CAL_* calibration.', 'n'))
+    body.append(t(24, 308, 'Do not bump PARAM_DEFAULTS_VER to add a parameter; it has cost four pool sessions (AGENTS.md).', 'n'))
+    body.append(t(24, 350, 'Source: AGENTS.md, docs/AUDIT.md (R14), docs/REVISIONS.txt (revision 7), PARAMETERS.md.', 'n'))
+    return svg(W, H, 'The life of a parameter', body)
+
+
+# ── 10. the build: the vehicle's two images, and how each reaches the board
+def building():
+    import re as _re
+    envs = _re.findall(r'^\[env:([^\]]+)\]', (ROOT / 'platformio.ini').read_text(encoding='utf-8'), _re.M)
+    W, H = 830, 400
+    body = [t(24, 36, 'Building and flashing: two images for the vehicle', 'h')]
+    body.append(t(24, 58, f'platformio.ini defines {len(envs)} environments. The vehicle uses two; the rest are bench and check builds.', 'n'))
+    lanes = [('./hengla build', 'the vehicle\'s two images', RED_L,
+              [('esp32-icm-arati', 'the flight controller', 'pio run -e esp32-icm-arati -t upload'),
+               ('pico', 'the thruster co-processor', 'pio run -e pico -t upload')]),
+             ('./hengla check', 'every host test, no board', SEA_L,
+              [('docs · regressions', 'the documents and the logic', 'python3 test/host/test_docs.py'),
+               ('native', 'the sources, compiled for the PC', 'bash tools/run_native_tests.sh')])]
+    y = 84
+    for head_, sub, col, rows in lanes:
+        body.append(t(24, y + 16, head_, 'r' if col == RED_L else 'b'))
+        body.append(t(24, y + 34, sub, 'n'))
+        x = 300
+        for name, what, cmd in rows:
+            body.append(f'<rect x="{x}" y="{y}" width="250" height="92" rx="4" fill="#07090d" stroke="{col}" stroke-width="1.2"/>')
+            body.append(t(x + 10, y + 22, name, 'v'))
+            body.append(t(x + 10, y + 40, what, 'n'))
+            body.append(t(x + 10, y + 62, cmd, 'l'))
+            x += 270
+        y += 120
+    body.append(t(24, 350, 'Warning: an erase wipes the CAL_* block; export parameters first. The first Pico flash needs BOOTSEL held.', 'a'))
+    body.append(t(24, 372, 'Source: platformio.ini (env names), README.md (build and flash), the hengla script (check, build).', 'n'))
+    return svg(W, H, 'Building and flashing the firmware', body)
+
+
+# ── 11. the bench: the levels a change passes before water ──────────────────
+def bench():
+    W, H = 830, 452
+    levels = [('1  host tests', './hengla check', 'the logic and the wire, as the code is built on the PC', 'no board, a minute'),
+              ('2  boot check', 'test/qemu/boot.sh', 'the image starts and runs its loops, in an emulator', 'Wi-Fi and the SAR ADC are not emulated'),
+              ('3  the desk', 'a board on USB, no thrusters', 'the sensors, the parameters, the motor directions', 'propellers off, always'),
+              ('4  the tank', 'a board, props fitted, a person on the kill switch', 'a move, held and braked, on the water surface', 'the first in water is a human decision'),
+              ('5  the pool', 'the whole vehicle', 'the missions, the camera, the floor speed', 'only after 1 to 4 are green')]
+    body = [t(24, 36, 'The bench: each level proves what the one below cannot', 'h')]
+    body.append(t(24, 58, 'A change moves up only when the level below it is green. Nothing reaches the pool that has not passed the desk.', 'n'))
+    y = 84
+    for i, (name, how, proves, limit) in enumerate(levels):
+        col = [SEA_L, SEA_L, TEAL, AMBER, RED_L][i]
+        x0 = 24 + i * 14
+        body.append(f'<rect x="{x0}" y="{y}" width="{806 - x0}" height="58" rx="4" fill="#07090d" stroke="{col}" stroke-width="1.2"/>')
+        body.append(t(x0 + 12, y + 20, name, 'v'))
+        body.append(t(x0 + 190, y + 20, how, 'l'))
+        body.append(t(x0 + 12, y + 40, proves, 'n'))
+        body.append(t(x0 + 12, y + 55, 'does not prove: ' + limit, 'l'))
+        y += 67
+    body.append(t(24, 440, 'Source: ./hengla (check), test/qemu/boot.sh, AGENTS.md (the pool rules), the pool-day runbook of arati_ws.', 'n'))
+    return svg(W, H, 'The bench: levels a change passes before water', body)
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     pictures = {'tick.svg': tick(), 'processors.svg': processors(), 'failsafe-ladder.svg': ladder(), 'revisions.svg': revisions(),
-                'modes.svg': modes(), 'trajectory.svg': trajectory(), 'estimators.svg': estimators()}
+                'modes.svg': modes(), 'trajectory.svg': trajectory(), 'estimators.svg': estimators(),
+                'places.svg': places(), 'parameters.svg': parameters(), 'building.svg': building(), 'bench.svg': bench()}
     for name, text in pictures.items():
         (OUT / name).write_text(text, encoding='utf-8')
         print('wrote', (OUT / name).relative_to(ROOT))

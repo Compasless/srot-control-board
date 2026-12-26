@@ -165,6 +165,10 @@ for `/arati/thruster_pack`, `/arati/safety`, Bondor/LoRa and freshness checks.
 | [Flight modes](docs/modes.md) | the twelve modes, what each holds, and which one for which job |
 | [Trajectories](docs/trajectories.md) | a drawn line: its curve, its checks, what it needs |
 | [Estimates](docs/estimators.md) | attitude, depth, speed over the floor, and the board's own model |
+| [Seen things](docs/seen-things.md) | how a picture becomes a place, and how the board flies to it |
+| [Parameters](docs/parameters.md) | how a value is saved, and what can wipe it |
+| [Building](docs/building.md) | the two images and the checks before a build is used |
+| [The bench](docs/bench.md) | the levels a change passes before water |
 | [docs/](docs/README.md) | the rest, one line each |
 
 ## The suite

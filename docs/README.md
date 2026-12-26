@@ -26,3 +26,8 @@ The references a change must keep true are in the root: [architecture](../ARCHIT
 - [modes.md](modes.md): the twelve flight modes, what each holds and which one for which job
 - [trajectories.md](trajectories.md): a drawn line, its curve, its checks and what it needs
 - [estimators.md](estimators.md): attitude, depth, speed over the floor, and the board's own model
+
+- [seen-things.md](seen-things.md): how a picture becomes a place, and how the board flies to it
+- [parameters.md](parameters.md): how a value is saved, and what can wipe it
+- [building.md](building.md): the two images, the checks, and the flash commands
+- [bench.md](bench.md): the levels a change passes before water
