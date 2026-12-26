@@ -40,6 +40,69 @@ HERE = np.array([12., 0.])                            # where the simulated runs
 
 
 # ── the runs: the firmware, in the simulated pool ──────────────────────────
+# The hull from the CAD (arati_sim/arati_sim/hull.py, 457 000 triangles), its silhouette in metres, simplified to sixty points.
+# HULL_SIDE: forward and down, the origin at the hull's middle. HULL_TOP: forward and starboard. Length 0.70 m; 0.41 m across at the
+# waist, 0.10 m at the bow; 0.17 m deep.
+HULL_SIDE = [
+    (-0.160, -0.085), (-0.127, -0.086), (-0.125, -0.072), (-0.123, -0.086), (+0.121, -0.086),
+    (+0.122, -0.069), (+0.125, -0.068), (+0.127, -0.086), (+0.155, -0.086), (+0.161, -0.082),
+    (+0.239, -0.072), (+0.269, -0.062), (+0.309, -0.064), (+0.349, -0.058), (+0.352, -0.055),
+    (+0.352, +0.033), (+0.309, +0.042), (+0.265, +0.040), (+0.239, +0.050), (+0.211, +0.052),
+    (+0.195, +0.058), (+0.173, +0.058), (+0.141, +0.066), (+0.126, +0.065), (+0.125, +0.046),
+    (+0.122, +0.047), (+0.121, +0.066), (+0.116, +0.065), (+0.115, +0.050), (+0.091, +0.050),
+    (+0.090, +0.055), (+0.104, +0.069), (+0.102, +0.077), (+0.093, +0.086), (-0.087, +0.086),
+    (-0.094, +0.079), (-0.094, +0.071), (-0.084, +0.057), (-0.083, +0.050), (-0.119, +0.050),
+    (-0.121, +0.066), (-0.124, +0.065), (-0.125, +0.050), (-0.127, +0.066), (-0.143, +0.066),
+    (-0.159, +0.060), (-0.195, +0.058), (-0.211, +0.052), (-0.239, +0.050), (-0.265, +0.040),
+    (-0.309, +0.042), (-0.345, +0.036), (-0.352, +0.033), (-0.351, -0.056), (-0.309, -0.064),
+    (-0.269, -0.062), (-0.239, -0.072), (-0.161, -0.082), (-0.160, -0.085),
+]
+HULL_TOP = [
+    (-0.068, -0.205), (+0.061, -0.206), (+0.078, -0.191), (+0.094, -0.157), (+0.114, -0.083),
+    (+0.122, -0.077), (+0.123, +0.070), (+0.126, +0.069), (+0.127, -0.078), (+0.227, -0.066),
+    (+0.235, -0.062), (+0.251, -0.062), (+0.257, -0.058), (+0.281, -0.058), (+0.349, -0.048),
+    (+0.352, -0.045), (+0.352, +0.043), (+0.321, +0.050), (+0.283, +0.052), (+0.279, +0.056),
+    (+0.255, +0.056), (+0.251, +0.060), (+0.231, +0.060), (+0.225, +0.064), (+0.159, +0.070),
+    (+0.155, +0.074), (+0.117, +0.074), (+0.090, +0.167), (+0.076, +0.191), (+0.061, +0.204),
+    (-0.069, +0.202), (-0.086, +0.185), (-0.096, +0.167), (-0.114, +0.109), (-0.121, +0.074),
+    (-0.155, +0.074), (-0.159, +0.070), (-0.225, +0.064), (-0.243, +0.058), (-0.279, +0.056),
+    (-0.283, +0.052), (-0.305, +0.052), (-0.351, +0.044), (-0.352, -0.045), (-0.347, -0.048),
+    (-0.281, -0.058), (-0.257, -0.058), (-0.253, -0.062), (-0.235, -0.062), (-0.197, -0.070),
+    (-0.147, -0.074), (-0.143, -0.078), (-0.127, -0.078), (-0.125, -0.062), (-0.124, -0.077),
+    (-0.120, -0.079), (-0.114, -0.111), (-0.096, -0.169), (-0.088, -0.185), (-0.068, -0.205),
+]
+
+
+_clip = [0]
+
+
+def _poly(points, x, y, k, sx=1., sy=1.):
+    return ' '.join(f'{x + sx * a * k:.1f},{y + sy * b * k:.1f}' for a, b in points)
+
+
+def hull_side(x, y, k, shade=RED, alpha=1.):
+    """Arati from the side, bow to the right, from the CAD's own silhouette: x, y the middle in px, k px a metre.
+    Red at both ends, a dark band across the middle (the hull's middle section)."""
+    _clip[0] += 1
+    cid = f'hs{_clip[0]}'
+    poly = _poly(HULL_SIDE, x, y, k)
+    band = f'<rect x="{x - .148 * k:.1f}" y="{y - .3 * k:.1f}" width="{.296 * k:.1f}" height="{.6 * k:.1f}" fill="#12161f" clip-path="url(#{cid})"/>'
+    return (f'<g opacity="{alpha:.2f}"><defs><clipPath id="{cid}"><polygon points="{poly}"/></clipPath></defs>'
+            f'<polygon points="{poly}" fill="{shade}"/>{band}</g>')
+
+
+def hull_top(x, y, k, heading_deg, shade=RED, alpha=1.):
+    """Arati from above, from the CAD's own silhouette: x, y the middle in px, k px a metre; the bow is at heading_deg,
+    clockwise from straight up (0 is up the page, 90 is to the right)."""
+    _clip[0] += 1
+    cid = f'ht{_clip[0]}'
+    poly = _poly(HULL_TOP, 0, 0, k)
+    band = f'<rect x="{-.148 * k:.1f}" y="{-.3 * k:.1f}" width="{.296 * k:.1f}" height="{.6 * k:.1f}" fill="#12161f" clip-path="url(#{cid})"/>'
+    return (f'<g transform="translate({x:.1f},{y:.1f}) rotate({heading_deg - 90:.2f})" opacity="{alpha:.2f}">'
+            f'<defs><clipPath id="{cid}"><polygon points="{poly}"/></clipPath></defs>'
+            f'<polygon points="{poly}" fill="{shade}"/>{band}<circle cx="{.33 * k:.1f}" cy="0" r="{max(1.5, .016 * k):.1f}" fill="{INK}"/></g>')
+
+
 def frame_ahead_right(p, a, h):
     """Rows of a path as (ahead, right) from a, in the heading h (radians)."""
     rel = p[:, 1:3] - a
@@ -121,7 +184,8 @@ def line_run(seed, points, speed=.4, learn=4, current=.03, blind_at=None, blind_
     heads = np.degrees(np.unwrap(np.radians(p[:, 6]))) - math.degrees(bow)
     drawn = curve(points, 0.)[:, :2]
     return dict(p=p, t0=t0, swum=swum, heads=heads, drawn=drawn, said=said, end=float(np.hypot(*(swum[-1] - drawn[-1]))),
-                blind=(blind_at, blind_for) if blind_at is not None else None)
+                blind=(blind_at, blind_for) if blind_at is not None else None,
+                scale=f.scale)
 
 
 class Watch(Swim):
@@ -198,26 +262,6 @@ def median_by(runs, value):
 
 
 # ── the drawing: palette, SVG, Chrome ──────────────────────────────────────
-def hull_side(x, y, k, shade=RED, alpha=1.):
-    """Arati from the side, bow to the right: x, y the middle in px, k px a metre."""
-    a, r = A * k, R * k
-    body = (f'M{-a * .78:.1f},{-r:.1f} L{a * .72:.1f},{-r:.1f} C{a * .92:.1f},{-r * .9:.1f} {a:.1f},{-r * .55:.1f} {a:.1f},0 '
-            f'C{a:.1f},{r * .55:.1f} {a * .92:.1f},{r * .9:.1f} {a * .72:.1f},{r:.1f} L{-a * .78:.1f},{r:.1f} '
-            f'C{-a * .95:.1f},{r * .7:.1f} {-a:.1f},{r * .4:.1f} {-a:.1f},0 C{-a:.1f},{-r * .4:.1f} {-a * .95:.1f},{-r * .7:.1f} {-a * .78:.1f},{-r:.1f}Z')
-    return (f'<g transform="translate({x:.1f},{y:.1f})" opacity="{alpha:.2f}"><path d="{body}" fill="{shade}"/>'
-            f'<rect x="{-a * .42:.1f}" y="{-r:.1f}" width="{a * .84:.1f}" height="{2 * r:.1f}" fill="#12161f"/></g>')
-
-
-def hull_top(x, y, k, heading_deg, shade=RED, alpha=1.):
-    """Arati from above: x, y the middle in px (right is +x, down is +y), k px a metre; heading 0 is bow up the page, 90 bow right."""
-    a, r = A * k, R * k
-    pts = [(a * s, -r * (1 - s * s) ** .5 * (1 + .12 * s)) for s in np.linspace(-1, 1, 41)]
-    pts += [(a * s, r * (1 - s * s) ** .5 * (1 + .12 * s)) for s in np.linspace(1, -1, 41)]
-    d = 'M' + ' L'.join(f'{u:.1f},{v:.1f}' for u, v in pts) + 'Z'
-    return (f'<g transform="translate({x:.1f},{y:.1f}) rotate({heading_deg - 90:.2f})" opacity="{alpha:.2f}">'
-            f'<path d="{d}" fill="{shade}"/><circle cx="{a * .9:.1f}" cy="0" r="{max(1.5, .018 * k):.1f}" fill="{INK}"/></g>')
-
-
 def text(x, y, s, cls='', anchor='start', extra=''):
     return f'<text x="{x:.1f}" y="{y:.1f}" class="{cls}" text-anchor="{anchor}" {extra}>{s}</text>'
 
@@ -288,8 +332,10 @@ def leg_picture(runs):
     body.append(text(X(-0.4), y0 + 100, 'from above, one hull every 2 s, the same clock as the speed below', 'n', 'start'))
     px0, py0, pw, ph = 90, 430, 960, 150
     vmax = max(.3, float(np.max(v)) * 1.15)
+    vmin = min(-.05, float(np.min(v)) * 1.3)
     tx = lambda s: px0 + pw * s / t[-1]
-    ty = lambda q: py0 + ph - ph * q / vmax
+    ty = lambda q: py0 + ph - ph * (q - vmin) / (vmax - vmin)
+    body.append(line(px0, ty(0), px0 + pw, ty(0), INK3, .8, '3 3'))
     body.append(line(px0, py0 + ph, px0 + pw, py0 + ph, RULE, 1.))
     body.append(line(px0, py0, px0, py0 + ph, RULE, 1.))
     for q in np.arange(.2, vmax, .2):
@@ -299,6 +345,10 @@ def leg_picture(runs):
     for s in range(0, int(t[-1]) + 1):
         body.append(text(tx(s), py0 + ph + 22, f'{s} s', 'n', 'middle'))
     body.append(polyline([(tx(s), ty(q)) for s, q in zip(t, v)], SEA, 2.5))
+    jm = int(np.argmin(v))
+    if v[jm] < 0:                                       # the hull swims back at the end
+        body.append(line(tx(t[jm]), ty(.13) + 8, tx(t[jm]), ty(v[jm]) - 4, AMBER, 1, '', .8))
+        body.append(text(tx(t[jm]) + 14, ty(.13), 'overshoots, comes back', 'n', 'middle', f'style="fill:{AMBER}"'))
     for i in strobes:
         body.append(line(tx(t[i]), py0 + ph - 6, tx(t[i]), py0 + ph + 2, INK2, 1.))
     pk = int(np.argmax(v))
@@ -324,10 +374,10 @@ def turn_picture(runs):
     overs = [runs[q]['over'] for q in runs]
     body = [text(40, 58, 'A turn of 90 degrees overshoots by about two degrees, then settles', 'b'),
             text(40, 86, f'Simulated: the real Hengla firmware in the simulated pool, not water. One of {len(runs)} turns: the one with the median overshoot.', 's')]
-    strobes = [int(np.argmin(np.abs(t - s))) for s in np.arange(0, t[-1] + .01, .5)]
+    strobes = [int(np.argmin(np.abs(t - s))) for s in np.arange(0, t[-1] + .01, 1.)]
     for n, i in enumerate(strobes):
         body.append(hull_top(cx, cy, k, turned[i], shade=RED, alpha=.15 + .85 * (n / max(1, len(strobes) - 1)) ** 1.5))
-    body.append(text(40, cy + .75 * k, 'from above, one hull every 0.5 s, the same clock as the heading', 'n', 'start'))
+    body.append(text(40, cy + .75 * k, 'from above, one hull every 1 s, the same clock as the heading', 'n', 'start'))
     px0, py0, pw, ph = 600, 150, 440, 300
     vmax = max(90. * 1.1, float(np.max(turned)) * 1.05)
     tx = lambda s: px0 + pw * s / t[-1]
@@ -358,27 +408,27 @@ def line_picture(runs):
     pts = np.array([(q[0], q[1]) for q in way_points(7, 7)])
     allp = np.vstack([drawn, swum, pts, [[0, 0]]])
     lo, hi = allp.min(0), allp.max(0)
-    k = min(470. / max(1e-6, hi[0] - lo[0]), 640. / max(1e-6, hi[1] - lo[1]))
-    x0 = 380 - (lo[1] + hi[1]) / 2 * k
-    y0 = 118 + hi[0] * k
-    S = lambda ah, rt: (x0 + rt * k, y0 - ah * k)
+    # the way lies across the page: ahead is to the right, the right side of the hull is down the page
+    k = min(1000. / max(1e-6, hi[0] - lo[0]), 430. / max(1e-6, hi[1] - lo[1]))
+    x0, y0 = 60 - lo[0] * k, 150 - lo[1] * k
+    S = lambda ah, rt: (x0 + ah * k, y0 + rt * k)
     W, H = 1100, 660
     body = [text(40, 58, 'A drawn way: the board makes one smooth curve through the points, and the hull swims it', 'b'),
-            text(40, 86, 'Simulated: the real Hengla firmware in the simulated pool, not water. Drawn from above; the hull held its heading at the start.', 's'),
+            text(40, 86, 'Simulated: the real Hengla firmware in the simulated pool, not water. Ahead to the right; the hull held its heading.', 's'),
+            text(40, 118, 'numbered: the points drawn', 'n', 'start', f'style="fill:{INK}"'),
+            text(300, 118, 'blue: the curve the board makes', 'n', 'start', f'style="fill:{SEA}"'),
+            text(620, 118, 'white, with hulls: where the hull went', 'n', 'start', f'style="fill:{INK}"'),
             polyline([S(a, b) for a, b in drawn], SEA, 2.5), polyline([S(a, b) for a, b in swum], INK, 1.4, .85)]
     for n in range(0, len(swum), 200):
         ah, rt = swum[n]
-        body.append(hull_top(*S(ah, rt), k, heads[n], shade=RED, alpha=.9))
+        body.append(hull_top(*S(ah, rt), k, 90. + heads[n], shade=RED, alpha=.9))
     for n, (a, b) in enumerate(pts, 1):
         cx_, cy_ = S(a, b)
         body.append(f'<circle cx="{cx_:.1f}" cy="{cy_:.1f}" r="5" fill="#000" stroke="{INK}" stroke-width="2"/>')
-        body.append(text(cx_ + 9, cy_ - 7, str(n), 'n', 'start', f'style="fill:{INK}"'))
-    body.append(text(640, 150, 'numbered: the points drawn', 'n', 'start', f'style="fill:{INK}"'))
-    body.append(text(640, 170, 'blue: the curve the board makes through them', 'n', 'start', f'style="fill:{SEA}"'))
-    body.append(text(640, 190, 'white, with hulls: where the hull went, heading and all', 'n', 'start', f'style="fill:{INK}"'))
+        body.append(text(cx_ + 6, cy_ - 9, str(n), 'n', 'start', f'style="fill:{INK}"'))
     off = np.array([np.min(np.hypot(*(drawn - s).T)) for s in swum[::5]]) * 100
-    body.append(text(40, 628, f'Simulator truth at 100 rows a second. This run, the one with the median mean offset: {off.mean():.0f} cm off the curve on average, '
-                             f'{off.max():.0f} cm at worst.', 'n'))
+    body.append(text(40, 628, f'Simulator truth at 100 rows a second. This run: {off.mean():.0f} cm off the curve on average, {off.max():.0f} cm at worst. '
+                             'Firmware revision 33.', 'n'))
     return W, H, body
 
 
@@ -536,44 +586,57 @@ def blind_picture(runs):
     ks = sorted(runs)
     r0 = runs[ks[0]]
     drawn = r0['drawn']
-    W, H = 1100, 660
     b0, b1 = r0['blind']
-    ends = np.array([runs[q]['swum'][-1] for q in ks])
-    off_end = np.array([np.hypot(*(runs[q]['swum'][-1] - drawn[-1])) for q in ks]) * 100
-    widest = max(np.hypot(*(a - b)) for i, a in enumerate(ends) for b in ends[i + 1:]) * 100
-    body = [text(40, 58, 'Ten seconds without the bottom camera: twelve runs of one way, and where each ends', 'b'),
-            text(40, 86, f'Simulated: the real firmware in the simulated pool, not water. Camera off from {b0:.0f} s to {b0 + b1:.0f} s (amber). Same way, twelve runs.', 's')]
+    W, H = 1100, 680
+    raw_ends = np.array([runs[q]['swum'][-1] for q in ks])
+    # the camera's metre: the sim draws it a few per cent out (f.scale, 1 sigma 2 %). The board stops when its own distance reaches the
+    # drawn one, so each track is the drawn way divided by f.scale; multiplying by f.scale takes the metre out
+    fixed = {q: runs[q]['swum'] * runs[q]['scale'] for q in ks}
+    fix_ends = np.array([fixed[q][-1] for q in ks])
+    off_raw = np.hypot(*(raw_ends - drawn[-1]).T) * 100
+    off_fix = np.hypot(*(fix_ends - drawn[-1]).T) * 100
+    def widest(e):
+        return max(np.hypot(*(a - b)) for i, a in enumerate(e) for b in e[i + 1:]) * 100
     allp = np.vstack([drawn] + [runs[q]['swum'] for q in ks])
     lo, hi = allp.min(0), allp.max(0)
-    k = min(300. / max(1e-6, hi[0] - lo[0]), 560. / max(1e-6, hi[1] - lo[1]))
-    ox, oy = 50 - lo[1] * k, 150 + hi[0] * k
-    S = lambda ah, rt: (ox + rt * k, oy - ah * k)
-    body.append(polyline([S(a, b) for a, b in drawn], INK2, 1.6, .9, '4 6'))
+    k = min(1000. / max(1e-6, hi[0] - lo[0]), 400. / max(1e-6, hi[1] - lo[1]))
+    x0, y0 = 60 - lo[0] * k, 150 - lo[1] * k
+    S = lambda ah, rt: (x0 + ah * k, y0 + rt * k)
+    body = [text(40, 58, 'Ten seconds without the bottom camera: twelve runs of one way, and where each ends', 'b'),
+            text(40, 86, f'Simulated: firmware revision 33 in the simulated pool, not water. Camera off from {b0:.0f} s to {b0 + b1:.0f} s (amber). Same way, twelve runs.', 's'),
+            text(40, 118, 'twelve tracks; amber while the camera is off; ahead to the right', 'n', 'start', f'style="fill:{INK2}"'),
+            polyline([S(a, b) for a, b in drawn], INK2, 1.8, .9, '4 6')]
     for q in ks:
         sw, p, t0 = runs[q]['swum'], runs[q]['p'], runs[q]['t0']
         dark = ((p[:, 0] - t0) >= b0) & ((p[:, 0] - t0) <= b0 + b1)
-        body.append(polyline([S(a, b) for a, b in sw], INK, 1.1, .45))
+        body.append(polyline([S(a, b) for a, b in sw], INK, 1.6, .5))
         seg = [S(a, b) for (a, b), d in zip(sw, dark) if d]
         if len(seg) > 1:
-            body.append(polyline(seg, AMBER, 2.2, .95))
-    body.append(text(40, 118, 'twelve tracks, amber while the camera is off', 'n', 'start', f'style="fill:{INK2}"'))
-    zx, zy, zk = 760, 390, 330.                          # 1 m = 330 px, the drawn end at the middle
+            body.append(polyline(seg, AMBER, 3.2, .95))
+    # the ends, in a zoom with cross-hairs on the drawn end: raw (white) and with the metre divided out (teal)
+    zx, zy, zk = 880, 455, 300.
     dx, dy = drawn[-1]
     Z = lambda ah, rt: (zx + (rt - dy) * zk, zy - (ah - dx) * zk)
-    body.append(f'<rect x="{zx - 230}" y="{zy - 150}" width="460" height="300" fill="none" stroke="{RULE}"/>')
-    body.append(line(zx - 230, zy, zx + 230, zy, RULE, 1))
-    body.append(line(zx, zy - 150, zx, zy + 150, RULE, 1))
-    body.append(f'<circle cx="{zx:.1f}" cy="{zy:.1f}" r="4" fill="{INK2}"/>')
-    body.append(text(zx + 10, zy + 20, 'the drawn end', 'n', 'start', f'style="fill:{INK2}"'))
-    for e in ends:
+    body.append(f'<rect x="{zx - 150}" y="{zy - 110}" width="300" height="220" fill="#000" stroke="{RULE}"/>')
+    body.append(line(zx - 150, zy, zx + 150, zy, INK3, .8, '3 3'))
+    body.append(line(zx, zy - 110, zx, zy + 110, INK3, .8, '3 3'))
+    body.append(f'<circle cx="{zx:.1f}" cy="{zy:.1f}" r="4" fill="{INK}"/>')
+    for e in raw_ends:
         cx_, cy_ = Z(e[0], e[1])
-        body.append(f'<circle cx="{cx_:.1f}" cy="{cy_:.1f}" r="5" fill="{AMBER}" opacity=".9"/>')
-    body.append(line(zx - 210, zy + 128, zx - 210 + .10 * zk, zy + 128, TEAL, 3))
-    body.append(text(zx - 210, zy + 114, '10 cm, to scale', 'n', 'start', f'style="fill:{TEAL}"'))
-    body.append(text(zx - 230, zy - 166, 'where the twelve end, from the drawn end; 1 m = 330 px', 'n', 'start'))
-    body.append(text(40, 628, f'Simulator truth at 100 rows a second. Ends {widest:.0f} cm apart at the widest; {np.median(off_end):.0f} cm off the drawn end (median), '
-                             f'{off_end.max():.0f} cm at worst.', 'n'))
-    return W, H, body
+        body.append(f'<circle cx="{cx_:.1f}" cy="{cy_:.1f}" r="4" fill="{AMBER}" opacity=".95"/>')
+    for e in fix_ends:
+        cx_, cy_ = Z(e[0], e[1])
+        body.append(f'<circle cx="{cx_:.1f}" cy="{cy_:.1f}" r="3" fill="{TEAL}"/>')
+    body.append(line(zx - 130, zy + 96, zx - 130 + .10 * zk, zy + 96, INK, 3))
+    body.append(text(zx - 130, zy + 84, '10 cm, to scale', 'n', 'start', f'style="fill:{INK}"'))
+    body.append(text(zx - 150, zy + 152, 'the ends from the drawn end, 1 m = 300 px', 'n', 'start'))
+    body.append(text(zx - 150, zy + 168, 'amber: as swum; teal: the metre taken out', 'n', 'start', f'style="fill:{INK2}"'))
+    body.append(text(40, 636, 'The camera\'s metre is up to a few per cent out, as before a pool is taped (simulated: 1 sigma 2 %).', 'n', 'start', f'style="fill:{INK}"'))
+    body.append(text(40, 656, f'Ends from the drawn end, median / worst: as swum {np.median(off_raw):.0f} / {off_raw.max():.0f} cm, widest pair {widest(raw_ends):.0f} cm; '
+                             f'metre taken out {np.median(off_fix):.1f} / {off_fix.max():.0f} cm, widest pair {widest(fix_ends):.0f} cm.', 'n'))
+    return W, H, body, dict(raw_median=float(np.median(off_raw)), raw_worst=float(off_raw.max()), fix_median=float(np.median(off_fix)),
+                            fix_worst=float(off_fix.max()), raw_widest=float(widest(raw_ends)), fix_widest=float(widest(fix_ends)),
+                            scales=[round(float(runs[q]['scale']), 4) for q in ks])
 
 
 # ── main ───────────────────────────────────────────────────────────────────
@@ -600,7 +663,10 @@ def main(names):
                 P[kind] = runs_of(pool, kind, seeds)
                 print(f'{kind}: {len(P[kind])} runs', flush=True)
             file, title, make = PICTURES[name]
-            w, h, body = make(P)
+            made = make(P)
+            w, h, body = made[:3]
+            if len(made) > 3:
+                print(name, made[3], flush=True)
             shoot(file, w, h, body, title)
 
 
