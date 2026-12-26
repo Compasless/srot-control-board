@@ -1,3 +1,5 @@
+<img src="docs/media/title.webp" alt="Arati's red bow with its propeller; under it a red mark for every 2 ms: 200 decisions, 0.4 seconds" width="100%">
+
 # Hengla: flight-control firmware for the SROT board
 
 **The board is SROT. The firmware is Hengla.** It flies [Arati](https://github.com/Compasless/arati_ws),
@@ -9,6 +11,12 @@ bidirectional DShot and reads each thruster's speed back. A companion computer (
 Pi 5) sends goals over one USB cable in MAVLink 2: "forward for 3 s", "turn 90 degrees", "hold this
 depth". The board flies them and answers with a result.
 
+
+## Give it a way, and it swims it
+
+<img src="docs/media/line.webp" alt="Seven points in a pool, the smooth curve the board makes of them, and the hull every two seconds on its way" width="100%">
+
+Simulated, with this very firmware. [How a line is swum](docs/trajectories.md) · [how a seen thing gets its place](docs/seen-things.md)
 
 ## Start here
 
