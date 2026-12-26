@@ -24,6 +24,7 @@
 #ifdef SROT_FUSED_DISTANCE
 #include "control/fused_distance.h"
 #include "control/target_track.h"
+#include "control/path_leg.h"
 #endif
 
 namespace movement {
@@ -31,7 +32,8 @@ namespace movement {
 enum class Type : uint8_t {
     NONE = 0, FWD, BACK, LEFT, RIGHT, TURN, DIVE, STOP, HOLD, STYLE, ARC,
     DIST = SROT_MOVE_DIST_WIRE + 1,
-    TARGET = SROT_MOVE_TARGET_WIRE + 1
+    TARGET = SROT_MOVE_TARGET_WIRE + 1,
+    PATH = SROT_MOVE_PATH_WIRE + 1
 };
 
 // Demand produced each control cycle.

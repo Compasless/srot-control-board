@@ -4,6 +4,7 @@
 
 #include "control/flight_iram.h"
 #include "control/movement.h"
+#include "comms/mission.h"
 #include "control/depth_ramp.h"
 #include "control/stunt.h"
 #include "control/attitude_control.h"
@@ -32,7 +33,7 @@
 
 namespace movement {
 
-enum { PH_IDLE = 0, PH_CRUISE, PH_BRAKE, PH_TURN, PH_DIVE, PH_STYLE, PH_HOLD, PH_DONE, PH_TARGET };
+enum { PH_IDLE = 0, PH_CRUISE, PH_BRAKE, PH_TURN, PH_DIVE, PH_STYLE, PH_HOLD, PH_DONE, PH_TARGET, PH_PATH };
 
 static Type     s_type  = Type::NONE;
 static uint8_t  s_phase = PH_IDLE;
@@ -107,6 +108,7 @@ void setDistancePose(const fused_distance::Pose& pose) {
     s_fused_leg.observePose(pose);
 }
 bool offerSighting(const target_track::Sighting& s) { return s_sightings.put(s); }
+static path_leg::Controller s_path_leg;
 bool targetRecord(TargetRecord& out) { return s_target_published.read(out) && out.data[10] == 1.0f; }
 #else
 static distance_leg::Controller s_distance;
@@ -355,6 +357,7 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
 #endif
 #ifdef SROT_FUSED_DISTANCE
         case Type::TARGET:
+        case Type::PATH:
 #endif
             s_yaw_lock = along; s_yaw_lock_pending = true;
             break;
@@ -400,6 +403,21 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
                 s_hold_on_flow = s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity, false);
             s_phase = PH_TARGET;
             return;
+        case Type::PATH: {
+            feedModel();
+            // The points come straight from the mission store, with the check again: an upload that began since the command does not pass it.
+            if (!mission::path(unsigned(primary), uint32_t(aux), &s_path_leg.points()) ||
+                !s_path_leg.start(path_leg::Heading(submode & 3), speed, along, cur_depth, s_fused_leg, s_velocity_now, s_velocity,
+                                  (submode & 4) != 0)) {
+                mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "PATH lost: no fresh speed, or no line to swim");
+                s_outcome = MoveOutcome::VELOCITY_LOST;
+                s_phase = PH_DONE;
+                return;
+            }
+            s_span = s_remain = s_path_leg.length();
+            s_phase = PH_PATH;
+            return;
+        }
 #endif
         case Type::FWD:   s_uf = +1; break;
         case Type::BACK:  s_uf = -1; break;
@@ -522,7 +540,7 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
         s_outcome = MoveOutcome::TIMED_OUT;
         stopDepthGoal(depth, depth_valid);
 #ifdef SROT_DISTANCE_CONTROL
-        if (s_type == Type::DIST || s_type == Type::TARGET) {
+        if (s_type == Type::DIST || s_type == Type::TARGET || s_type == Type::PATH) {
             s_phase = PH_DONE;
         } else
 #endif
@@ -693,6 +711,33 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             s_phase = PH_DONE;
             break;
         }
+        case PH_PATH: {
+            feedModel();
+            {
+                float n, e;
+                target_leg::inTheWay(s_things, 0, n, e);
+                s_path_leg.keepClear(n, e);
+            }
+            float heading = yaw, down = depth;
+            const auto status = s_path_leg.step(s_fused_leg, s_velocity_now, s_velocity, dt,
+                constrain(g_params.move_cruise_max, 0.0f, 1.0f), heading, down, d.fwd, d.lat);
+            if (isfinite(heading)) { d.yaw_lock = wrapPi(heading); d.yaw_lock_valid = true; }
+            s_depth_goal = constrain(down, 0.0f, SROT_MOVE_MAX_DEPTH_M);
+            s_remain = s_path_leg.left();
+            if (status == path_leg::Status::RUNNING) break;
+            char how[50];
+            if (status == path_leg::Status::REACHED) {
+                s_pos_hold.remember(s_fused_leg, s_velocity_now);
+                s_outcome = MoveOutcome::REACHED;
+                snprintf(how, sizeof(how), "PATH swum, %d cm behind at most", int(100.0f * s_path_leg.worst() + 0.5f));
+            } else {
+                s_outcome = MoveOutcome::VELOCITY_LOST;
+                snprintf(how, sizeof(how), "PATH lost: %s, %d cm left", fused_distance::lossName(s_fused_leg.loss()), int(100.0f * s_path_leg.left()));
+            }
+            mav_stream::queueStatusText(status == path_leg::Status::REACHED ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING, how);
+            s_phase = PH_DONE;
+            break;
+        }
 #endif
         case PH_DIVE: {
 #ifdef SROT_FUSED_DISTANCE
@@ -757,6 +802,7 @@ float progress() {
         // reports 1.0, so a client can distinguish "nearly there" from "done".
         case PH_TURN:
         case PH_TARGET:
+        case PH_PATH:
         case PH_DIVE:   return (s_span > 1e-3f)
                                ? constrain(1.0f - s_remain / s_span, 0.0f, 0.99f)
                                : 0.99f;   // asked to go where we already are

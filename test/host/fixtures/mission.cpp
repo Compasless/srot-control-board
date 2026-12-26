@@ -57,7 +57,7 @@ int main() {
     mission::handle(m); reply(MAVLINK_MSG_ID_MISSION_ACK,254,191); assert(mission::count()==0);
     mavlink_msg_mission_count_pack(254,191,&m,1,1,0,MAV_MISSION_TYPE_MISSION,0);
     mission::handle(m); reply(MAVLINK_MSG_ID_MISSION_ACK,254,191);
-    mavlink_msg_mission_count_pack(255,190,&m,1,1,65,MAV_MISSION_TYPE_MISSION,0);
+    mavlink_msg_mission_count_pack(255,190,&m,1,1,33,MAV_MISSION_TYPE_MISSION,0);
     mission::handle(m); reply(MAVLINK_MSG_ID_MISSION_ACK);
     puts("mission: requester destinations, upload ownership, retransmit and target filtering");
 }

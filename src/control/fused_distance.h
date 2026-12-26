@@ -74,7 +74,7 @@ public:
         hold_ = aimed_ = true;
         aim_cap_ = speed;
         asked_x_ = estimator_.vx(); asked_y_ = estimator_.vy();
-        sum_x_ = sum_y_ = 0;
+        sum_x_ = sum_y_ = lead_x_ = lead_y_ = 0;
         return true;
     }
     // The point, metres ahead of and to the right of the hull on the leg's heading; an axis not
@@ -83,6 +83,18 @@ public:
         estimator_.shiftDisplacement(x ? -ahead - estimator_.displacement(false) : 0.0f,
                                      y ? -right - estimator_.displacement(true) : 0.0f);
     }
+
+    // For a leg that goes on by what the hull's model says of its way, for so long at the most. After startAim.
+    void goBlindFor(uint64_t us) { blind_max_us_ = us; }
+
+    // The point runs (path_leg.h): moved on by so much on the leg's own axes, and its speed there, which the hull is to have as well.
+    void chase(float on_x, float on_y, float vx, float vy) {
+        estimator_.shiftDisplacement(-on_x, -on_y);
+        lead_x_ = vx; lead_y_ = vy;
+    }
+    // The hull, from the point it is held on, by the leg's own axes.
+    void fromPoint(float& x, float& y) const { x = estimator_.displacement(false); y = estimator_.displacement(true); }
+    float shortOf() const { return std::hypot(estimator_.displacement(false), estimator_.displacement(true)); }
 
     // A curve: `metres` along an arc that turns the hull by `turn` radians on the way.
     // The held point runs along it, from rest to rest, at up to `speed`; the hull is held on
@@ -170,8 +182,10 @@ public:
         hold_ = aimed_ = false;
         curve_m_ = 0;
         loss_ = Loss::NONE;
+        blind_max_us_ = model_blind_max_us;
         reference_yaw_ = reference;
         leg_generation_ = pose_.generation;
+        on_heading_us_ = now;
         last_capture_us_ = sample.capture_us;
         last_predict_us_ = now;
         last_model_aid_us_ = 0;
@@ -187,8 +201,8 @@ public:
         // through a pilot's turn.
         if (pose_.generation != leg_generation_ || !poseValid(now) || !last_capture_us_ || now < last_predict_us_ ||
             now - last_predict_us_ > 30000) return lost(tilted() ? Loss::TILT : Loss::POSE);
-        if (!hold_ && std::fabs(angle(pose_.yaw - (curving() ? curveHeading() : reference_yaw_))) > OFF_HEADING)
-            return lost(Loss::HEADING);
+        if (hold_ || std::fabs(angle(pose_.yaw - (curving() ? curveHeading() : reference_yaw_))) <= OFF_HEADING) on_heading_us_ = now;
+        if (now - on_heading_us_ > OFF_HEADING_US) return lost(Loss::HEADING);
         last_predict_us_ = now;
 
         float ax = 0, ay = 0;
@@ -227,7 +241,7 @@ public:
                 }
             }
         }
-        const uint64_t blind_limit = model_carries ? model_blind_max_us
+        const uint64_t blind_limit = model_carries ? blind_max_us_
                                    : acceleration_valid ? inertial_blind_max_us : vision_speed_bench::Receiver::maxAgeUs;
         if (capture_age >= blind_limit) return lost(Loss::CAMERA_GAP);
         controller_.allowSigma(sigmaBudget());
@@ -246,6 +260,7 @@ public:
             const float leg_x = controller_.sway() ? cross : along;
             const float leg_y = controller_.sway() ? along : cross;
             rotate(reference_yaw_ - pose_.yaw, leg_x, leg_y, forward, right);
+            if (on_heading_us_ != now) forward = right = 0;     // the bow first: the push is what turned it
         }
         return status;
     }
@@ -268,6 +283,9 @@ public:
     // heading still knows its place; past OFF_HEADING the heading loop has lost it. Both were 0.17, and a
     // 12 degree roll as a thruster restarted ended a leg (simulated board, 2026-12-24).
     static constexpr float TILT = 0.52f, OFF_HEADING = 0.35f;       // rad
+    // For so long: a thruster that stalls throws the bow 20 degrees off for a moment and the heading loop brings it back. The leg knows its
+    // place all the while, and ending at once lost 3 of 144 legs to the side (simulated board, 2026-12-26). It does not push until then.
+    static constexpr uint64_t OFF_HEADING_US = 2000000;
     // Of four pairs the least worst miss: 2 and 5 m legs in 0, 3 and 6 cm/s of swell, 40 each, all end,
     // 8 cm off at worst; without them none of the 320 in a swell but one did (test_long_leg.cpp's hull).
     static constexpr float EASE_MPS = 0.02f, EASE_MPS2 = 0.03f;
@@ -286,9 +304,12 @@ public:
         return std::fmax(estimator_.displacementSigma(false), estimator_.displacementSigma(true));
     }
     uint64_t lastCaptureUs() const { return last_capture_us_; }
-    // A camera observation younger than this vouches for the hull now; older,
-    // the leg runs on its prediction (hold_record evidence, the dwell's gate).
-    static constexpr uint64_t settle_age_us = 250000;
+    // A camera observation younger than this vouches for the hull now; older, two samples are missing and the leg runs on its
+    // prediction (hold_record evidence, the dwell's gate) and leans on the hull's model. Arati's samples are 130 to 200 ms old when
+    // they come, every 70: just before the next one the last is 270 old with nothing missing. At 250 ms the model was mixed in once
+    // for every camera sample, 2 cm/s wrong and sure to 0.4: the place was 15 cm out with a perfect camera, and is 1 without it
+    // (recorded legs, arati_sim tools/fly_path.py, 2026-12-26).
+    static constexpr uint64_t settle_age_us = 340000;
 
 private:
     // One tick towards a point set from outside. The way there is one vector: limited, and gathered, as one. The leg's two
@@ -303,9 +324,11 @@ private:
         rotate(reference_yaw_ - pose_.yaw, x, y, ahead, aside);
         const float per_s = far > 1e-4f ? (lim.position_per_s * ahead * ahead + lim.sway_position_per_s * aside * aside) / (far * far) : 0.0f;
         const float speed = std::fmin(aim_cap_, std::fmin(per_s * far, std::sqrt(2.0f * lim.decel * far)));
-        const float want_x = far > 1e-4f ? speed * x / far : 0.0f, want_y = far > 1e-4f ? speed * y / far : 0.0f;
+        float want_x = lead_x_ + (far > 1e-4f ? speed * x / far : 0.0f), want_y = lead_y_ + (far > 1e-4f ? speed * y / far : 0.0f);
+        const float wants = std::hypot(want_x, want_y);
+        if (wants > aim_cap_) { want_x *= aim_cap_ / wants; want_y *= aim_cap_ / wants; }
         const float dx = want_x - asked_x_, dy = want_y - asked_y_, change = std::hypot(dx, dy);
-        const float most = (speed < std::hypot(asked_x_, asked_y_) ? BRAKES : lim.surge_accel) * dt;
+        const float most = (std::fmin(wants, aim_cap_) < std::hypot(asked_x_, asked_y_) ? BRAKES : lim.surge_accel) * dt;
         const float share = change > most ? most / change : 1.0f;
         asked_x_ += dx * share;
         asked_y_ += dy * share;
@@ -329,6 +352,7 @@ private:
         }
     }
     static constexpr float BRAKES = 1.0f;       // m/s^2: slower may be asked for sooner than faster, the approach already plans it
+    float lead_x_ = 0, lead_y_ = 0;             // m/s of the point itself
     float aim_cap_ = 0, asked_x_ = 0, asked_y_ = 0, sum_x_ = 0, sum_y_ = 0;
     // One tick of the point along its curve. The hull trails it a little on the way and
     // closes on it as it slows: the point's speed fed forward bought nothing (test_curve_leg.cpp).
@@ -366,6 +390,7 @@ private:
     ModelSample model_[model_capacity]{};
     unsigned model_next_ = 0, model_count_ = 0;
     uint64_t last_model_aid_us_ = 0;
+    uint64_t blind_max_us_ = model_blind_max_us;
 
     // The newest model sample at least `lag` old, if it is carried and recent.
     bool modelAt(uint64_t now, uint64_t lag, ModelSample& out) const {
@@ -392,6 +417,7 @@ private:
     unsigned next_ = 0, count_ = 0;
     uint64_t last_heading_us_ = 0, last_capture_us_ = 0, last_predict_us_ = 0;
     uint32_t leg_generation_ = 0;
+    uint64_t on_heading_us_ = 0;
     float reference_yaw_ = 0;
     bool hold_ = false, aimed_ = false;
     velocity_estimator::Estimator estimator_;

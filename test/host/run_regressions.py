@@ -87,7 +87,7 @@ cases = {
     'persistence_icm': ['control/calibration.cpp','control/mixer.cpp','control/thrust_trim.cpp'],
     'movement': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
     'movement_distance': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp'],
-    'movement_fused': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp',
+    'movement_fused': ['control/movement.cpp','control/stunt.cpp','control/attitude_control.cpp','comms/mission.cpp',
                        'control/dead_reckoning.cpp'],
     'move_token': ['comms/mavlink_bridge.cpp'],
     'parser': ['comms/mavlink_bridge.cpp'],
