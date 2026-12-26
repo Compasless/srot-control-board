@@ -32,10 +32,70 @@ each cost us something.
 | Thrusters | seven, `FRAME_CLASS` 4 ([map](docs/THRUSTER_MAP.md)). The build default is still 0, the older eight-thruster frame, so it must be set |
 | Sensors | ICM-42605 at 500 Hz with the BNO085 as its reference, Bar30 depth, leak, both packs |
 | In water, 2026-12-18 | depth, attitude and heading hold, every timed move, both turns, the arc and the kill switch, untethered |
-| Built, not yet in water | moves by measured distance and `POS_HOLD`, which need the companion's camera velocity |
+| Built, not yet in water | moves by measured distance, `POS_HOLD` and drawn lines (`follow`, revision 32), which need the companion's downward camera. Revision 33 is on main; none of it has flown in water |
 
 The other environments in `platformio.ini` are bench and check builds. **Do not flash one to the
 vehicle**: several hold the outputs off on purpose, and `esp32-rmt` expects different wiring.
+
+## One tick of the loop
+
+The control loop runs every 2 ms, on the core nothing else may interrupt. Its order is fixed by the code, and
+[the architecture page](ARCHITECTURE.md#2-the-control-loop-per-2-ms-tick) has the detail behind each stage.
+
+![One control tick, in code order](docs/media/tick.svg)
+
+The stages are drawn in order, not to scale: the repository has no measured width for each stage. Three rules come out of the order.
+A stick that has gone quiet is ramped to zero before any demand is made, so a lost operator never keeps driving. The safety gates
+run before the demands, so a failsafe can change the mode in the same tick it is raised. And the thruster outputs are the last thing
+computed, so each tick's delivered thrust is what the attitude and depth loops see on the next.
+
+## Who does what, and over which wire
+
+![Two processors and the wire between them](docs/media/processors.svg)
+
+The companion sends goals, never a thruster command. The board holds the attitude, the depth and the motors against the water, and
+answers each goal with one terminal result. The Pico 2 drives the seven electronic speed controllers with bidirectional DShot and reads
+back each motor's speed, so the board knows whether a thruster is turning. Bondor is a second link, and only one sender commands at a
+time. [The shared wire contract](COMPANION_COMMS.md) is the document the companion codes against.
+
+## How a move ends, and how a failsafe is chosen
+
+A move is braked on the board, not by the companion, and every move ends with exactly one answer:
+`ACCEPTED`, `CANCELLED`, `FAILED` or `DENIED`, with `TEMPORARILY_REJECTED` on a busy lock. A companion that never receives the
+terminal answer waits forever, so this is an invariant of the wire ([AGENTS.md](AGENTS.md), invariant 3). The braking, the turns and
+the arc are in [ALGORITHMS §11](ALGORITHMS.md#11-auto-movement-primitives-controlmovementcpp-mode-23).
+
+Every failsafe is a timer or a freshness check in the code. They are not a single switch, and the longest is the operator's:
+
+![The failsafe ladder](docs/media/failsafe-ladder.svg)
+
+The full inventory of what is armed, when, and what clears it is [FAILSAFES.md](docs/FAILSAFES.md). A stale input that keeps being
+used is the bug class this firmware has repeated most, so every external input carries a value, a stamp and a valid flag.
+
+## Estimates: depth, speed and heading
+
+The board estimates its attitude from the BNO085 and the ICM-42605, depth from the Bar30, and its own speed from what its thrusters
+do. [ALGORITHMS §1, §4 and §5](ALGORITHMS.md) give each estimator and its model. Two things a reader must know before trusting a
+number from the board:
+
+- The speed of the hull over the floor comes from the companion's downward camera, and is only trusted while it is fresh. The board
+  learns its own thrust and drag (revision 21), and carries the speed through a camera gap by that model (revisions 21 to 33).
+- Revision 33 adds one filter that never stops. It holds the speed by the accelerometer, the thrust model and what it learnt from the
+  camera, so a line or a measured leg keeps its speed for about ten blind seconds in the simulator. Those figures are simulated.
+
+A value the board cannot stand behind is not sent as zero. A missing depth reads as no depth, and the arming and the failsafes refuse
+to act on it.
+
+## The revisions, as a timeline
+
+Each revision changed what a mission can rely on. Revisions below 20 are the foundations (heading, braking, reporting); from 20 on the
+board does things a mission can ask for. The companion checks the revision it is talking to, and refuses a move the board is too old
+for (`FW_BEHAVIOUR_REV` in `include/config.h`).
+
+![Firmware revisions 1 to 33](docs/media/revisions.svg)
+
+The plain words are in [REVISIONS.txt](docs/REVISIONS.txt), the source of this picture, which `python3 docs/draw/draw.py` redraws.
+Revision 33 is on this repository's main branch.
 
 ## Where things are
 
