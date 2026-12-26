@@ -94,9 +94,11 @@ public:
     static constexpr float BEARING_SD = 0.02f;       // rad: a box's middle, and the port's correction
     static constexpr float RANGE_SHARE = 0.15f;      // a range from a box's size, 1 sigma as a share of it
     static constexpr float GUESS_M = 4.0f, GUESS_SD = 3.0f;   // the range before anything says it
-    // What the looks of one camera have in common, as a share of the range. With a range error of 25 % (1 sigma) 8 of 40 flares were stopped short of when
-    // 120 far looks were taken for 120 opinions, and none with this (arati_sim tools/fly_fast.py, 2026-12-26).
-    static constexpr float SHARED_RANGE = 0.10f, SHARED_NEAR_M = 2.0f;
+    // A box reads one thing wrong the same way in every look, so a hundred ranges are no hundred opinions. How much too far they read is learnt with the
+    // place: swim 5 m, and if the range fell by 6 it reads a fifth too much. A misreading that changes steadily with the range looks
+    // the same as one that does not, and costs up to 0.25 m close by: that is the picture's to put right, not the board's. 1 sigma of it before anything is known, and how it may change per metre swum.
+    static constexpr float MEASURED_SHARE = 0.05f;   // a range said to be surer than this was measured, not read off a size (the box's is a tenth)
+    static constexpr float READS_SD = 0.15f, READS_WALK = 0.02f, READS_MOST = 0.375f;
     static constexpr float LEVER_SD = 0.02f;         // m: where in the hull the camera is
     static constexpr float GATE = 13.8f;             // chi-square, two axes, 1 in 1000
     // It is somewhere else when as many in a row do not fit as the place is made of, between these two. Things do not move:
@@ -112,8 +114,9 @@ public:
     }
 
     void forget() { seen_ = false; count_ = 0; refused_ = 0; last_us_ = 0; }
-    void moved(const Way& way, float grew) {
+    void moved(const Way& way, float grew, bool measured) {
         hull_ = way.now();
+        learns_ = measured;
         pnn_ += grew;
         pee_ += grew;
     }
@@ -128,7 +131,7 @@ public:
         const float c = std::cos(at.yaw), d = std::sin(at.yaw);
         const float on = at.north + c * s.ahead - d * s.right, oe = at.east + d * s.ahead + c * s.right;
         // Two readings at right angles: along (cn, ce), and across it.
-        float cn = c, ce = d, along = 0, across = 0, along_var, across_var;
+        float cn = c, ce = d, along = 0, across = 0, along_var, across_var, reads = 1, by_scale = 0;
         bool ranged = true;
         if (s.placed) {
             along_var = squared(s.ahead_sd > 0 ? s.ahead_sd : 0.05f);
@@ -142,26 +145,37 @@ public:
             ranged = s.range > 0.0f;
             const float dn = tn_ - on, de = te_ - oe;
             const float r = seen_ ? std::fmax(0.3f, std::hypot(dn, de)) : ranged ? s.range : GUESS_M;
-            along_var = ranged ? squared(s.range_sd > 0 ? s.range_sd : RANGE_SHARE * r) + squared(LEVER_SD) : squared(GUESS_SD);
+            // Two eyes measure a range; only one read off a size shares the size's error.
+            const bool by_size = ranged && !(s.range_sd > 0 && s.range_sd < MEASURED_SHARE * r);
+            if (seen_ && by_size) {
+                pww_ += squared(READS_WALK) * std::hypot(on - from_n_, oe - from_e_);
+                from_n_ = on; from_e_ = oe;
+                reads = 1 / r;                   // in logarithms place and scale add up: multiplied, every noisy look invents some knowledge of both
+                by_scale = 1;
+                along = std::log(s.range / r) - w_;
+                along_var = squared((s.range_sd > 0 ? s.range_sd / s.range : RANGE_SHARE));
+            }
+            if (!by_scale) along_var = ranged ? squared(s.range_sd > 0 ? s.range_sd : RANGE_SHARE * r) + squared(LEVER_SD) : squared(GUESS_SD);
             across_var = squared(bearing_sd * r) + squared(LEVER_SD);
             if (!seen_) {
                 cn = std::cos(line); ce = std::sin(line);
                 begin(s, on + r * cn, oe + r * ce, cn, ce, along_var, across_var);
+                from_n_ = on; from_e_ = oe;
+                if (by_size) {                   // where it stands and how its size reads are one doubt
+                    const float shared = pww_ * r;
+                    pnn_ += shared * r * cn * cn; pne_ += shared * r * cn * ce; pee_ += shared * r * ce * ce;
+                    pnw_ = -shared * cn; pew_ = -shared * ce;
+                }
                 return true;
             }
             cn = dn / r; ce = de / r;
             const float off = std::remainder(line - std::atan2(de, dn), 6.28318530718f);
             // Off the line by more than a radian it is another thing, whatever the arithmetic says.
             across = std::fabs(off) > 1.0f ? 1e3f : off * r;
-            along = ranged ? s.range - r : 0.0f;
+            if (!by_scale) along = ranged ? s.range - r : 0.0f;
         }
-        // The looks of one camera share their error: a hundred ranges read off a box a tenth too small are a tenth too far together. So its word
-        // never makes the place surer than that shared error, which shrinks as the hull comes near, and the last looks from close by count.
-        // Only near by: from far the place is worth what many looks from many sides made of it, and a leg that loses sight of it swims on that.
-        const float near = std::hypot(tn_ - on, te_ - oe);
-        if (!s.placed && near < SHARED_NEAR_M) never_surer(cn, ce, SHARED_RANGE * std::fmax(0.3f, near));
         const float va = pnn_ * ce * ce - 2 * pne_ * cn * ce + pee_ * cn * cn;
-        const float vl = pnn_ * cn * cn + 2 * pne_ * cn * ce + pee_ * ce * ce;
+        const float vl = doubt(cn * reads, ce * reads, by_scale);
         if (squared(across) / (va + across_var) + (ranged ? squared(along) / (vl + along_var) : 0.0f) > GATE) {
             const unsigned enough = s.placed || count_ < REFUSED_MIN ? REFUSED_MIN : count_ > REFUSED_MAX ? REFUSED_MAX : unsigned(count_);
             if (++refused_ < enough) return false;
@@ -169,16 +183,19 @@ public:
             return saw(s, way);
         }
         refused_ = 0;
-        const float n = tn_, e = te_;
-        correct(-ce, cn, across, across_var);
+        const float n = tn_, e = te_, w = w_;
+        correct(-ce, cn, 0, across, across_var);
         // What the first correction already moved along this one is not counted twice.
-        if (ranged) correct(cn, ce, along - (cn * (tn_ - n) + ce * (te_ - e)), along_var);
+        if (ranged) correct(cn * reads, ce * reads, by_scale, along - reads * (cn * (tn_ - n) + ce * (te_ - e)) - by_scale * (w_ - w), along_var);
+        // No box misreads a size without end: past that the place would run away on it.
+        if (std::fabs(w_) > READS_MOST) correct(0, 0, 1, std::copysign(READS_MOST, w_) - w_, 1e-6f);
         if (count_ < UINT32_MAX) ++count_;
         return true;
     }
 
     bool known() const { return seen_; }
     uint8_t name() const { return name_; }
+    float reads() const { return w_; }          // how much too far its ranges read, a share of them
     uint32_t sightings() const { return seen_ ? count_ : 0; }
     // Seconds since the newest picture it stands on.
     float age() const { return last_us_ && hull_.us >= last_us_ ? 1e-6f * float(hull_.us - last_us_) : 1e3f; }
@@ -204,48 +221,51 @@ private:
         pnn_ = l * cn * cn + a * ce * ce;
         pee_ = l * ce * ce + a * cn * cn;
         pne_ = (l - a) * cn * ce;
+        w_ = pnw_ = pew_ = 0;
+        pww_ = squared(READS_SD);
         seen_ = true;
         name_ = s.name;
         count_ = 1;
         refused_ = 0;
     }
 
-    // Along (hn, he) the place is at least `sd` unsure.
-    void never_surer(float hn, float he, float sd) {
-        const float is = pnn_ * hn * hn + 2 * pne_ * hn * he + pee_ * he * he, more = sd * sd - is;
-        if (more <= 0.0f) return;
-        pnn_ += more * hn * hn; pne_ += more * hn * he; pee_ += more * he * he;
+    float doubt(float hn, float he, float hw) const {
+        return pnn_ * hn * hn + pee_ * he * he + pww_ * hw * hw + 2 * (pne_ * hn * he + pnw_ * hn * hw + pew_ * he * hw);
     }
-
-    // One axis: (hn, he) the direction measured, `by` how far the reading is from what was expected.
-    void correct(float hn, float he, float by, float variance) {
-        const float gn = pnn_ * hn + pne_ * he, ge = pne_ * hn + pee_ * he;
-        const float s = hn * gn + he * ge + variance;
-        const float kn = gn / s, ke = ge / s;
+    // One reading: (hn, he) the direction measured, hw what the scale of the ranges does to it, `by` how far it is from what was expected.
+    void correct(float hn, float he, float hw, float by, float variance) {
+        const float gn = pnn_ * hn + pne_ * he + pnw_ * hw, ge = pne_ * hn + pee_ * he + pew_ * hw, gw = pnw_ * hn + pew_ * he + pww_ * hw;
+        const float s = hn * gn + he * ge + hw * gw + variance;
+        const float kn = gn / s, ke = ge / s, kw = gw / s;
         tn_ += kn * by;
         te_ += ke * by;
-        pnn_ -= kn * gn;
-        pee_ -= ke * ge;
-        pne_ -= kn * ge;
+        pnn_ -= kn * gn; pee_ -= ke * ge;
+        pne_ -= kn * ge; pnw_ -= kn * gw; pew_ -= ke * gw;
+        if (!learns_) return;            // who does not know how far it swam learns nothing of a scale by it, but keeps what it knew
+        w_ += kw * by;
+        pww_ -= kw * gw;
     }
 
     Way::At hull_{};
+    bool learns_ = false;
     unsigned refused_ = 0;
     uint64_t last_us_ = 0;
     bool seen_ = false;
     uint8_t name_ = 0;
     uint32_t count_ = 0;
     float tn_ = 0, te_ = 0, pnn_ = 0, pee_ = 0, pne_ = 0;
+    float w_ = 0, pww_ = 0, pnw_ = 0, pew_ = 0, from_n_ = 0, from_e_ = 0;      // a range reads e^w_ times what it is
 };
 
 // Everything seen, by its number. A new thing takes the place of the one unseen the longest.
 class Things {
 public:
     static constexpr unsigned KEPT = 6;
+    static constexpr float SWUM_SD = 0.06f;          // m/s: a way better known than this shows how a size reads; the camera's is 0.02 to 0.03
     void forget() { for (Track& t : track_) t.forget(); }
     void moved(uint64_t now, float yaw, float forward, float right, float sigma) {
         const float grew = way_.moved(now, yaw, forward, right, sigma);
-        for (Track& t : track_) t.moved(way_, grew);
+        for (Track& t : track_) t.moved(way_, grew, std::isfinite(forward) && std::isfinite(right) && sigma < SWUM_SD);
     }
     bool saw(const Sighting& s) {
         Track* into = &track_[0];

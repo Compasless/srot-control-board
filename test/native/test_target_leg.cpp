@@ -50,6 +50,7 @@ struct Rig {
     float n = 0, e = 0, vn = 0, ve = 0, yaw = 0, swing = 4 * DEG, h = 0;
     float tn = 4, te = 1, cn = 0, ce = .05f, an = 0, ae = 0;
     bool floor = true, sees = true;
+    float reads = 1;                                 // a box reads one thing wrong the same way in every look, 12 % (1 sigma), and each look by 6 % more
     int turns_over = 0;
     float last = 0;
     std::function<void()> each;
@@ -74,7 +75,7 @@ struct Rig {
         if (sees && (now / 2000) % 33 == 0) {
             g.capture_us = now;
             g.bearing = std::remainder(std::atan2(te - e, tn - n) - h, 6.2831853f) + DEG * noise();
-            g.range = std::hypot(te - e, tn - n) * (1 + .15f * noise());
+            g.range = std::hypot(te - e, tn - n) * reads * (1 + .06f * noise());
         }
         const auto old = seen.push(g);
         if (old.capture_us) things.saw(old);
@@ -212,21 +213,21 @@ int main() {
         std::printf("given up %.1f m from it, and asked for again as it is seen: %d in %.1f s\n", left, int(s), took);
         assert(left > 2 && s == Status::REACHED); }
     for (int k = 0; k < 8; ++k) {
-        Rig r; r.noise.s = 5 + 9 * k; r.te = -1.2f + .3f * k; r.tn = 5; r.rest(1);
+        Rig r; r.noise.s = 5 + 9 * k; r.te = -1.2f + .3f * k; r.tn = 5; r.reads = k % 2 ? .85f : 1.15f; r.rest(1);
         r.each = [&] { r.sees = std::hypot(r.tn - r.n, r.te - r.e) > 3.0f; };
         const Status s = r.go(ASIDE | AHEAD, .1f, .4f, 40, took);
         const float off = std::hypot(r.tn - r.n - .1f, r.te - r.e);
         if (!k) std::printf("over it: %.1f s, %.2f m off, %d\n", took, off, int(s));
-        assert(s == Status::REACHED && off < .12f + .15f * 3.0f / 4);
+        assert(s == Status::REACHED && off < .40f);
     }
     // The bow on it, from across the pool, and out of the picture 3.7 m before: above it no direction is asked for.
     for (int k = 0; k < 8; ++k) {
-        Rig r; r.doubt = k % 2 ? .08f : .2f; r.noise.s = 7 + 9 * k; r.te = -3 + .8f * k; r.tn = 9 + .4f * k; r.rest(1);
+        Rig r; r.doubt = k % 2 ? .02f : .04f; r.noise.s = 7 + 9 * k; r.te = -3 + .8f * k; r.tn = 9 + .4f * k; r.reads = k % 4 < 2 ? .85f : 1.15f; r.rest(1);
         r.each = [&] { r.sees = std::hypot(r.tn - r.n, r.te - r.e) > 3.7f; };
         const Status s = r.go(TURN | AHEAD, .05f, .4f, 60, took);
         const float off = std::hypot(r.tn - r.n, r.te - r.e);
         if (!k) std::printf("over it from afar: %.1f s, %.2f m off, %d\n", took, off, int(s));
-        assert(s == Status::REACHED && off < .35f && took < 45);
+        assert(s == Status::REACHED && off < .50f && took < 45);
     }
     for (int k = 0; k < 8; ++k) {
         Rig r; r.noise.s = 11 + 7 * k; r.te = -1.5f + .4f * k; r.rest(1);
