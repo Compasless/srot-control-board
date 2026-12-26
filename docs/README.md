@@ -21,3 +21,8 @@ The references a change must keep true are in the root: [architecture](../ARCHIT
 | [AUDIT](AUDIT.md) | Every defect found and how it was fixed; comments in `src/` cite it as R1, R2, ... |
 | [ROADMAP](ROADMAP.md) | The research behind each decision, and the progress log |
 | [history/](history/README.md) | Dated hand-offs and findings, kept as written |
+
+- [control-loop.md](control-loop.md): the 500 Hz tick, its stages and its timers
+- [modes.md](modes.md): the twelve flight modes, what each holds and which one for which job
+- [trajectories.md](trajectories.md): a drawn line, its curve, its checks and what it needs
+- [estimators.md](estimators.md): attitude, depth, speed over the floor, and the board's own model

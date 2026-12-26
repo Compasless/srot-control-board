@@ -182,9 +182,132 @@ def revisions():
     return svg(W, H, 'Firmware revisions as a timeline', body)
 
 
+
+# ── 5. the flight modes, as the code names them and what each one holds ───
+MODES = [
+    ('STABILIZE', 0, 'attitude held (angle → rate)', 'CTRL'),
+    ('ACRO', 1, 'rates only, no level', 'CTRL'),
+    ('DEPTH_HOLD', 2, 'attitude + depth from the Bar30', 'CTRL'),
+    ('POS_HOLD', 16, 'depth + the point over the floor, on the camera', 'CTRL'),
+    ('SURFACE', 9, 'translation zeroed; ascends to the surface', 'SAFE'),
+    ('MANUAL', 19, 'pilot sticks, passed straight through', 'CTRL'),
+    ('AUTO', 23, 'the companion\'s movement primitives, braked on board', 'MOVE'),
+    ('AUTOTUNE', 21, 'relay tune of the loops, safety-monitored', 'TEST'),
+    ('MOTOR_DETECT', 20, 'which way each motor turns', 'TEST'),
+    ('MOTOR_TUNE', 22, 'per-thruster RPM tune; spins the motors', 'TEST'),
+    ('STUNT', 100, 'N full turns on one axis', 'CUSTOM'),
+    ('PATTERN', 101, 'a multi-step pattern', 'CUSTOM'),
+]
+
+
+def modes():
+    W, H = 830, 452
+    groups = {'CTRL': ('hold a state', RED, RED_L), 'SAFE': ('a failsafe destination', AMBER, '#ffc070'),
+              'MOVE': ('moves from the companion', SEA, SEA_L), 'TEST': ('tests that spin motors', TEAL, TEAL),
+              'CUSTOM': ('custom manoeuvres', DIM, INK)}
+    body = [t(24, 36, 'Flight modes: twelve in the enum, what each one holds', 'h')]
+    body.append(t(24, 58, 'Numbers are the mode ids on the wire (include/state_types.h). Groups follow what the loop does with each.', 'n'))
+    y = 80
+    for name, mid, what, g in MODES:
+        label, col, lit = groups[g]
+        body.append(f'<rect x="24" y="{y}" width="8" height="24" rx="2" fill="{col}"/>')
+        body.append(t(42, y + 16, name, 'v'))
+        body.append(t(190, y + 16, f'id {mid}', 'l'))
+        body.append(t(260, y + 16, what, 'n'))
+        y += 26
+    y += 10
+    x = 24
+    for g, (label, col, lit) in groups.items():
+        body.append(f'<rect x="{x}" y="{y}" width="12" height="12" rx="2" fill="{col}"/>')
+        body.append(t(x + 18, y + 11, label, 'n'))
+        x += 150
+    body.append(t(24, 440, 'Source: include/state_types.h (FlightMode); src/tasks/task_control_loop.cpp (what each mode drives).', 'n'))
+    return svg(W, H, 'Flight modes and what each holds', body)
+
+
+# ── 6. a drawn line: the centripetal Catmull-Rom curve through its points ─
+def _cr(p0, p1, p2, p3, alpha=0.5, n=24):
+    def tj(ti, a, b):
+        return ti + max(1e-9, ((b[0]-a[0])**2 + (b[1]-a[1])**2) ** (alpha / 2))
+    t0 = 0.0
+    t1 = tj(t0, p0, p1); t2 = tj(t1, p1, p2); t3 = tj(t2, p2, p3)
+    out = []
+    for i in range(n + 1):
+        ti = t1 + (t2 - t1) * i / n
+        def lerp(pa, pb, ta, tb):
+            k = (ti - ta) / (tb - ta)
+            return (pa[0] + (pb[0]-pa[0]) * k, pa[1] + (pb[1]-pa[1]) * k)
+        a1 = lerp(p0, p1, t0, t1); a2 = lerp(p1, p2, t1, t2); a3 = lerp(p2, p3, t2, t3)
+        b1 = lerp(a1, a2, t0, t2); b2 = lerp(a2, a3, t1, t3)
+        out.append(lerp(b1, b2, t1, t2))
+    return out
+
+
+def trajectory():
+    pts = [(0, 0), (3, 0), (5, 2), (8, 2), (9, 0)]           # metres: ahead, right (an example, not a mission)
+    ext = [(pts[0][0] - (pts[1][0]-pts[0][0]), pts[0][1])] + pts + [(pts[-1][0] + (pts[-1][0]-pts[-2][0]), pts[-1][1])]
+    curve = []
+    for i in range(1, len(ext) - 2):
+        seg = _cr(ext[i-1], ext[i], ext[i+1], ext[i+2])
+        curve += seg if not curve else seg[1:]
+    W, H = 830, 470
+    ox, oy, s = 120, 368, 26                                  # origin (ahead 0, right 0), metres to pixels
+    px = lambda p: (ox + p[1] * s, oy - p[0] * s)            # right to the x axis, ahead up the page
+    body = [t(24, 36, 'A drawn line: one smooth curve through the points', 'h')]
+    body.append(t(24, 58, 'Example points, in metres ahead and to the right of the hull at the start. Centripetal Catmull-Rom, as the firmware draws it.', 'n'))
+    body.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy-300}" stroke="{RULE}"/><line x1="{ox-40}" y1="{oy}" x2="{ox+200}" y2="{oy}" stroke="{RULE}"/>')
+    body.append(t(ox + 6, oy - 282, 'ahead, metres', 'l')); body.append(t(ox + 150, oy + 16, 'right, metres', 'l'))
+    poly = ' '.join(f'{px(c)[0]:.1f},{px(c)[1]:.1f}' for c in curve)
+    body.append(f'<polyline points="{poly}" fill="none" stroke="{SEA_L}" stroke-width="2.4"/>')
+    for i, p in enumerate(pts):
+        x, y = px(p)
+        body.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="#000" stroke="{RED_L}" stroke-width="1.6"/>')
+        if i:
+            body.append(t(x + 12, y - 6, f'{i+1}: {p[0]} ahead, {p[1]} right', 'l'))
+    x0, y0 = px((0, 0))
+    body.append(f'<path d="M{x0:.1f} {y0-14:.1f} L{x0-7:.1f} {y0+2:.1f} L{x0+7:.1f} {y0+2:.1f} z" fill="{INK}"/>')
+    body.append(t(x0 + 12, y0 + 16, 'hull at start', 'l'))
+    rows = ['the curve goes through every point, with no loop or cusp between them',
+            'the bow follows the line (bow=along), is held (hold), or turns to each point (points)',
+            'speed is settled before the start: 0.10 m/s2 sideways in a bend, 0.15 m/s of sink, gentle over the last 1.5 m']
+    for i, r in enumerate(rows):
+        body.append(t(24, 414 + i * 16, r, 'n'))
+    body.append(t(24, 462, 'Source: docs/TRAJECTORY.md; the curve is computed by docs/draw/draw.py, not measured.', 'n'))
+    return svg(W, H, 'A drawn line through its points', body)
+
+
+# ── 7. the estimates: which sensor feeds which estimate, and what uses it ─
+def estimators():
+    W, H = 830, 448
+    body = [t(24, 36, 'Where each estimate comes from, and what uses it', 'h')]
+    body.append(t(24, 58, 'Inputs on the left, estimates in the middle, the loops on the right. Revisions are when each input or model arrived.', 'n'))
+    srcs = [('BNO085 · ICM-42605', 'attitude, rates, gravity', 92, SEA, SEA_L),
+            ('Bar30', 'depth, from pressure', 172, SEA, SEA_L),
+            ('Pico telemetry', 'speed of each motor (RPM)', 252, AMBER, '#ffc070'),
+            ('companion camera', 'speed over the floor (flow)', 332, TEAL, TEAL)]
+    ests = [('attitude', 'roll, pitch, yaw', 92, RED, RED_L),
+            ('depth', 'with the vertical aid from the IMU', 172, RED, RED_L),
+            ('velocity model', 'thrust and drag learnt (rev 21)', 252, RED, RED_L),
+            ('gap filter', 'speed without the camera (rev 33)', 332, RED, RED_L)]
+    uses = [('loops', 'attitude and depth loops, mixer', 92), ('failsafes', 'depth and link checks', 172),
+            ('AUTO moves', 'braking and legs', 252)]
+    for name, sub, y, col, lit in srcs:
+        body.append(box(24, y, 230, 56, '#07090d', col, name, 'b' if col == SEA else 't', sub))
+    for name, sub, y, col, lit in ests:
+        body.append(box(300, y, 250, 56, '#07090d', col, name, 'r', sub))
+    for name, sub, y in uses:
+        body.append(box(600, y, 206, 56, '#07090d', INK, name, 'v', sub))
+    for sy in (120, 200, 280, 360):
+        body.append(f'<path d="M254 {sy} L300 {sy}" stroke="{DIM}" stroke-width="1" fill="none"/>')
+    for ey in (120, 200, 280):
+        body.append(f'<path d="M550 {ey} L600 {ey}" stroke="{DIM}" stroke-width="1" fill="none"/>')
+    body.append(t(24, 430, 'Source: ALGORITHMS.md §1, §4, §5; ARCHITECTURE.md §2; revisions in docs/REVISIONS.txt. Shown for orientation, not a block diagram of the code.', 'n'))
+    return svg(W, H, 'Estimates, their sources and users', body)
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    pictures = {'tick.svg': tick(), 'processors.svg': processors(), 'failsafe-ladder.svg': ladder(), 'revisions.svg': revisions()}
+    pictures = {'tick.svg': tick(), 'processors.svg': processors(), 'failsafe-ladder.svg': ladder(), 'revisions.svg': revisions(),
+                'modes.svg': modes(), 'trajectory.svg': trajectory(), 'estimators.svg': estimators()}
     for name, text in pictures.items():
         (OUT / name).write_text(text, encoding='utf-8')
         print('wrote', (OUT / name).relative_to(ROOT))

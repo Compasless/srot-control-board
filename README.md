@@ -161,6 +161,10 @@ for `/arati/thruster_pack`, `/arati/safety`, Bondor/LoRa and freshness checks.
 | [COMPANION_COMMS](COMPANION_COMMS.md) | the wire contract with the companion |
 | [PARAMETERS](PARAMETERS.md) | every parameter, its default and unit |
 | [HARDWARE](HARDWARE.md) | pins, buses, power |
+| [The control loop](docs/control-loop.md) | the 500 Hz tick, its stages and its timers |
+| [Flight modes](docs/modes.md) | the twelve modes, what each holds, and which one for which job |
+| [Trajectories](docs/trajectories.md) | a drawn line: its curve, its checks, what it needs |
+| [Estimates](docs/estimators.md) | attitude, depth, speed over the floor, and the board's own model |
 | [docs/](docs/README.md) | the rest, one line each |
 
 ## The suite
