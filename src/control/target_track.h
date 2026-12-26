@@ -97,7 +97,8 @@ public:
     static constexpr float LEVER_SD = 0.02f;         // m: where in the hull the camera is
     static constexpr float GATE = 13.8f;             // chi-square, two axes, 1 in 1000
     // It is somewhere else when as many in a row do not fit as the place is made of, between these two. Things do not move:
-    // a wrong box of half a second must not outweigh a hundred pictures.
+    // a wrong box of half a second must not outweigh a hundred pictures. The camera below gives the place itself, not a bearing to it,
+    // and the errors of a hundred looks from ahead are one error: against it the first number is enough.
     static constexpr unsigned REFUSED_MIN = 6, REFUSED_MAX = 90;
 
     static bool sane(const Sighting& s) {
@@ -154,7 +155,8 @@ public:
         const float va = pnn_ * ce * ce - 2 * pne_ * cn * ce + pee_ * cn * cn;
         const float vl = pnn_ * cn * cn + 2 * pne_ * cn * ce + pee_ * ce * ce;
         if (squared(across) / (va + across_var) + (ranged ? squared(along) / (vl + along_var) : 0.0f) > GATE) {
-            if (++refused_ < (count_ < REFUSED_MIN ? REFUSED_MIN : count_ > REFUSED_MAX ? REFUSED_MAX : unsigned(count_))) return false;
+            const unsigned enough = s.placed || count_ < REFUSED_MIN ? REFUSED_MIN : count_ > REFUSED_MAX ? REFUSED_MAX : unsigned(count_);
+            if (++refused_ < enough) return false;
             forget();
             return saw(s, way);
         }

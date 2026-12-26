@@ -105,6 +105,17 @@ int main() {
       assert(n >= made_of || n >= 90);
       assert(n >= 6 && n <= 90);
       assert(std::fabs(w.t.heading() - was - 14 * DEG) < 1 * DEG); }
+    // The camera below gives the thing's own place. Over a drum the hull stands on hundreds of looks from ahead that are all 30 cm out together, and three
+    // balls of four fell beside it while those outvoted the camera that saw it (arati_sim, 2026-12-26): its word counts after the few that rule out a stray box.
+    { Water w; w.run(20, 0, 0, lo, hi);
+      assert(w.t.sightings() > 200);
+      Sighting g; g.placed = true; g.ahead_sd = g.right_sd = .05f;
+      const float c = std::cos(w.t.heading()), d = std::sin(w.t.heading()), r = w.t.range() + .5f;
+      g.ahead = r * c; g.right = r * d;                       // the bow is north here
+      unsigned n = 0;
+      for (bool taken = false; !taken && n < 200; ++n) { w.now += 33000; w.all.moved(w.now, 0, 0, 0, .02f); g.capture_us = w.now; taken = w.all.saw(g); }
+      std::printf("the camera below is believed after %u looks\n", n);
+      assert(n >= 3 && n <= Track::REFUSED_MIN && std::fabs(w.t.range() - r) < .1f); }
     { Water w; w.run(6, 0, 0, lo, hi);
       w.sees = false; w.run(5, 0, .2f, lo, hi);
       const float truth = std::atan2(w.te - w.e, w.tn - w.n);
