@@ -28,8 +28,22 @@ int main() {
     assert(fwd > 0 && std::fabs(right) < 1e-5f);
     leg.observePose(pose(504000, .3f));
     assert(leg.update(504000, flow, .002f, .2f, fwd, right) == Status::RUNNING);    // 17 degrees off: it still knows its place
-    leg.observePose(pose(506000, .4f));
-    assert(leg.update(506000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
+    // Past 20 degrees it stops pushing and lets the bow come back; back in time it goes on, and only a bow that stays off ends it.
+    uint64_t at = 506000;
+    vision_speed_bench::Receiver seen = flow;
+    auto turned = [&](float yaw, float seconds) {
+        Status st = Status::RUNNING;
+        for (const uint64_t end = at + uint64_t(1e6f * seconds); at < end && st == Status::RUNNING; at += 2000) {
+            if (at % 70000 == 0) assert(seen.observe(true, at, at - 100000, 0, 0, .0025f, .0036f));
+            leg.observePose(pose(at, yaw));
+            st = leg.update(at, seen, .002f, .2f, fwd, right);
+        }
+        return st;
+    };
+    assert(turned(.4f, 1.0f) == Status::RUNNING && fwd == 0 && right == 0);
+    assert(turned(.1f, 0.2f) == Status::RUNNING && fwd > 0);
+    assert(turned(.4f, 1.9f) == Status::RUNNING && fwd == 0 && right == 0);
+    assert(turned(.4f, 0.3f) == Status::LOST_VELOCITY);
     assert(fwd == 0 && right == 0 && leg.loss() == fused_distance::Leg::Loss::HEADING);
     {   // A roll of 25 degrees as it starts is ridden out; past 30 the leg ends, and says that it tipped.
         fused_distance::Leg rolled;
@@ -152,13 +166,16 @@ int main() {
     fused_distance::Leg holdover;
     warmup(holdover);
     assert(holdover.start(1, .2f, false, 500000, flow));
-    for (uint64_t now=502000; now < 652000; now+=2000) {
+    // The picture is from 400000: the leg goes on until two are missing.
+    const uint64_t missing = flow.capture_us + fused_distance::Leg::settle_age_us;
+    uint64_t now_h = 502000;
+    for (uint64_t now=502000; now <= missing; now = now_h += 2000) {
         // ICM attitude remains live while acceleration aiding is withdrawn.
         holdover.observePose({now, 0, 0, 0, 0, 0, 0, 0});
         assert(holdover.update(now, flow, .002f, .2f, fwd, right) == Status::RUNNING);
     }
-    holdover.observePose({652000, 0, 0, 0, 0, 0, 0, 0});
-    assert(holdover.update(652000, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
+    holdover.observePose({now_h, 0, 0, 0, 0, 0, 0, 0});
+    assert(holdover.update(now_h, flow, .002f, .2f, fwd, right) == Status::LOST_VELOCITY);
     assert(fwd == 0 && right == 0);
 
     velocity_estimator::Estimator estimate;

@@ -91,6 +91,10 @@
 // Fly to where the thing in LANDING_TARGET stands (control/target_leg.h): p2 the standoff in metres,
 // p3 the speed in m/s, p4 the axes (1 turn to it, 2 aside, 4 ahead), p5 the time allowed, p7 its number.
 #define SROT_MOVE_TARGET_WIRE          11
+// Swim the line uploaded over the mission protocol (control/path_leg.h): p2 how many points, p3 the speed in m/s, p4 the bow (0 held,
+// 1 along the line, 2 as each point says; 4 more: keep clear of what must not be touched, else it is swum as drawn), p5 the time allowed, p7 the line's check (comms/mission.h, pathCheck): another line than the
+// one meant is refused. Items: NAV_WAYPOINT in MAV_FRAME_LOCAL_FRD, x ahead and y right in 1e-4 m, z depth in m (NaN: as before), param4 deg.
+#define SROT_MOVE_PATH_WIRE            12
 // Match Arati's one-command envelope; these bounds are admission limits.
 #define SROT_MOVE_MAX_DURATION_S       600.0f
 #define SROT_MOVE_MAX_DEPTH_M          10.0f
@@ -1070,7 +1074,11 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // moment or sent the other way, though it turns as it did until it was slow (setRpmDirection); a motor measured standing still counted as unknown (dead_reckoning.cpp, STILL_RPM); and the fit's doubt
 // followed what the camera claims and not what the residuals show (velocity_model.h, relSigma). After two minutes of swimming, 10 s
 // without the camera are 0.20 m off in the median and 0.39 in 95 of 100, where they were 2.70 and 4.46. Flash the Pico as well: one of the three is there.
-#define SROT_FW_BEHAVIOUR_REV   31
+// Revision 32: SROT_MOVE type 12 swims a line drawn elsewhere (control/path_leg.h, docs/TRAJECTORY.md): up to 32 points over the
+// mission protocol, in the plane or in depth, the bow held, along the line or as each point says, round what must not be touched only
+// when asked. A leg leans on the hull's model only when two camera samples are missing: it did so for every sample, on a board that had
+// learnt its hull, and the place was 15 cm out with a perfect camera. A leg whose bow is thrown off its heading waits 2 s for it.
+#define SROT_FW_BEHAVIOUR_REV   32
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.

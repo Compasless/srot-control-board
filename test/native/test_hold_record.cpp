@@ -25,8 +25,8 @@ int main() {
     {   // what vouches for the point
         Snapshot s;
         s.kind = 2; s.holding = true; s.capture_us = 1000000;
-        assert(hold_record::evidence(s, 1000000 + 250000) == Evidence::OBSERVED);
-        assert(hold_record::evidence(s, 1000000 + 250001) == Evidence::PREDICTED);
+        assert(hold_record::evidence(s, 1000000 + fused_distance::Leg::settle_age_us) == Evidence::OBSERVED);
+        assert(hold_record::evidence(s, 1000001 + fused_distance::Leg::settle_age_us) == Evidence::PREDICTED);
         s.holding = false;                                     // NO_FLOW or the pilot's
         assert(hold_record::evidence(s, 1000000 + 1000) == Evidence::UNAVAILABLE);
         s.holding = true; s.kind = 0;                          // the exit record

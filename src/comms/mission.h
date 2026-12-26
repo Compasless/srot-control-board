@@ -13,6 +13,9 @@
 
 #include <Arduino.h>
 #include "comms/mavlink_bridge.h"
+#ifdef SROT_FUSED_DISTANCE
+#include "control/path_leg.h"
+#endif
 
 namespace mission {
 
@@ -24,5 +27,11 @@ bool handle(const mavlink_message_t& msg);
 // Number of stored mission items.
 uint16_t count();
 bool getItem(uint16_t seq, mavlink_mission_item_int_t& out);
+
+#ifdef SROT_FUSED_DISTANCE
+// The stored mission as a line to swim. False unless every item is a waypoint in MAV_FRAME_LOCAL_FRD, there are `points` of them and
+// their check is `check`: the sum of the raw x, y, z (mm) and param4 (cdeg), each times its place, modulo 65521.
+bool path(unsigned points, uint32_t check, path_leg::Points& out);
+#endif
 
 }  // namespace mission

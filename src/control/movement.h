@@ -24,6 +24,7 @@
 #ifdef SROT_FUSED_DISTANCE
 #include "control/fused_distance.h"
 #include "control/target_track.h"
+#include "control/path_leg.h"
 #endif
 
 namespace movement {
@@ -31,7 +32,8 @@ namespace movement {
 enum class Type : uint8_t {
     NONE = 0, FWD, BACK, LEFT, RIGHT, TURN, DIVE, STOP, HOLD, STYLE, ARC,
     DIST = SROT_MOVE_DIST_WIRE + 1,
-    TARGET = SROT_MOVE_TARGET_WIRE + 1
+    TARGET = SROT_MOVE_TARGET_WIRE + 1,
+    PATH = SROT_MOVE_PATH_WIRE + 1
 };
 
 // Demand produced each control cycle.
@@ -60,6 +62,8 @@ void setDistancePose(const fused_distance::Pose& pose);
 // What Arati's cameras see (comms/sightings.h): put by the MAVLink task, kept as places by the
 // control loop on every tick, whatever flies (target_track.h).
 bool offerSighting(const target_track::Sighting& s);
+// The line the next PATH swims, put by the MAVLink task before that move is asked for.
+void offerPath(const path_leg::Points& p);
 void trackTargets(uint64_t now_us);
 // TGT_REC, every thing kept, for the companion (DEBUG_FLOAT_ARRAY): 0 format (1), 1 sightings taken,
 // 2 refused, then eight a thing: number, ahead, right (m), across, along (1 sigma, m), age (s),

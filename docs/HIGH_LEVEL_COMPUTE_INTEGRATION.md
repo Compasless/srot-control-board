@@ -491,3 +491,4 @@ Two documents are specifically about this integration and are not linked above:
   team, ranked by what blocks them. Read it before filing anything.
 - [`VISION_API.md`](VISION_API.md) — how the board takes what the cameras see (`LANDING_TARGET`) and flies
   to it (`SROT_MOVE` type 11), from behaviour revision 27. Choosing which thing stays with the companion.
+- [`TRAJECTORY.md`](TRAJECTORY.md) — how the board swims a line of points by itself (`SROT_MOVE` type 12), from revision 32.
