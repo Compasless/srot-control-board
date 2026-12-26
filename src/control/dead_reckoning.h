@@ -19,6 +19,9 @@ struct Inputs {
     uint32_t now_ms = 0;
     float demand_fwd = 0, demand_lat = 0;   // before FRAME_REVERSE, 0 while disarmed
     float yaw_rate = 0;                      // rad/s, clockwise from above positive
+    // Level acceleration over north and east, gravity out, by the gyro's own level (inertial_attitude.h, pulled); NaN for none.
+    float accel_n = NAN, accel_e = NAN, yaw = NAN;
+    uint32_t frame = 0;                      // another number: north is somewhere else now
     const int16_t*  rpm = nullptr;           // signed mechanical RPM per output
     const uint32_t* rpm_stamp_ms = nullptr;  // 0 unless valid with a known direction
     const uint16_t* rpm_magnitude = nullptr;     // what each ESC measures, whichever way it turns
@@ -33,6 +36,7 @@ enum : uint8_t {
     FLAG_RPM_KNOWN_X = 1, FLAG_RPM_KNOWN_Y = 2, FLAG_DEMAND_KNOWN_X = 4, FLAG_DEMAND_KNOWN_Y = 8,
     FLAG_REVERSED = 16, FLAG_RPM_INPUT = 32,
     FLAG_CARRIED = 64,   // a learnt model carries both axes for the inputs in use now
+    FLAG_WAY = 128,      // the velocity is the one filter's of everything on board (inertial_way.h)
 };
 
 struct Published {

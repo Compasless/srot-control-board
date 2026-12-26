@@ -468,6 +468,17 @@ public:
                unforced(axis, rpm_ok, u_rpm, u_demand);
     }
     const Learner& learner(int axis, Input in) const { return learn_[axis][in]; }
+    // What the hull should be gaining at a speed, along its axes and with the turning term out, and how fast an error in the speed dies.
+    // False when either axis is pushed by something not learnt.
+    bool gains(bool rpm_ok, const float u_rpm[2], const float u_demand[2], const float v[2], float f[2], float d[2]) const {
+        for (int k = 0; k < 2; ++k) {
+            const Input in = rpm_ok && known(k, INPUT_RPM, u_rpm[k]) ? INPUT_RPM : known(k, INPUT_DEMAND, u_demand[k]) ? INPUT_DEMAND : INPUTS;
+            if (in == INPUTS) return false;
+            f[k] = learn_[k][in].accel(in == INPUT_RPM ? u_rpm[k] : u_demand[k], v[k]);
+            d[k] = learn_[k][in].damping(v[k]);
+        }
+        return true;
+    }
     // The current on an axis from the fit that carries it, if that fit predicts.
     bool currentOf(int k, float& b, float& sigma) const {
         const Learner& l = learn_[k][learn_[k][INPUT_RPM].excited() >= learn_[k][INPUT_DEMAND].excited() ? INPUT_RPM : INPUT_DEMAND];

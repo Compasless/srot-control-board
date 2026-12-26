@@ -151,6 +151,7 @@ struct LoopIn {
 #ifdef SROT_FUSED_DISTANCE
     uint32_t imu_linear_stamp_ms, imu_generation;
     Vec3f linear_accel;
+    float level_n = 0, level_e = 0;     // m/s^2, to add to it: the gyro's own level (inertial_attitude.h, pulled)
 #endif
 #endif
 };
@@ -692,10 +693,12 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             const uint64_t sample_us = in.imu_ok
                 ? now_us-(static_cast<uint32_t>(now_us)-in.control_gyro_stamp_us) : 0;
             const uint64_t acceleration_us = in.imu_linear_stamp_ms ? sample_us : 0;
-            movement::setDistancePose({sample_us, acceleration_us,
+            fused_distance::Pose pose{sample_us, acceleration_us,
                 in.roll, in.pitch, in.yaw, in.linear_accel.x, in.linear_accel.y, in.linear_accel.z,
-                in.imu_generation
-            });
+                in.imu_generation};
+            in.level_n = pose.level_n = inertial::Attitude::gravity * imu.pulled.y;
+            in.level_e = pose.level_e = -inertial::Attitude::gravity * imu.pulled.x;
+            movement::setDistancePose(pose);
 #else
             const uint32_t now_ms = static_cast<uint32_t>(now_us / 1000);
             auto toBootUs = [&](uint32_t stamp, uint32_t max_age_ms) -> uint64_t {
@@ -1749,6 +1752,17 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             dr.demand_fwd = dem_fwd * delivered.level;
             dr.demand_lat = dem_lat * delivered.level;
             dr.yaw_rate = in.gz;
+#ifdef SROT_ICM_CONTROL
+            if (in.imu_ok && in.imu_linear_stamp_ms) {
+                const float cp = cosf(in.pitch), sp = sinf(in.pitch), cr = cosf(in.roll), sr = sinf(in.roll), cy = cosf(in.yaw), sy = sinf(in.yaw);
+                const float ahead = cp * in.linear_accel.x + sp * (sr * in.linear_accel.y + cr * in.linear_accel.z);
+                const float right = cr * in.linear_accel.y - sr * in.linear_accel.z;
+                dr.accel_n = cy * ahead - sy * right + in.level_n;
+                dr.accel_e = sy * ahead + cy * right + in.level_e;
+                dr.yaw = in.yaw;
+                dr.frame = in.imu_generation;
+            }
+#endif
             dr.rpm = in.rpm;
             dr.rpm_stamp_ms = in.rpm_stamp_ms;
             dr.rpm_magnitude = in.rpm_magnitude;

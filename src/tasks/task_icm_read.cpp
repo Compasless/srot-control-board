@@ -145,6 +145,7 @@ void Task_IcmRead(void*) {
             controlSample.angles = angles;
             controlSample.rates = estimate.rate();
             controlSample.linear = estimate.linear();
+            controlSample.pulled = estimate.pulled();
             controlSample.ever_valid = true;
         }
         icm_control_sample::publish(controlSample);

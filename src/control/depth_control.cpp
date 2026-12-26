@@ -327,8 +327,8 @@ SROT_FLIGHT_IRAM float surface(float meas_depth, float dt) {
         s_target_rate = 0.0f;
     } else {
         if (isfinite(meas_depth)) s_target = fminf(s_target, meas_depth);
-        s_target = fmaxf(0.0f, s_target - SURFACE_ASCENT_M_S * dt);
-        s_target_rate = s_target > 0.0f ? -SURFACE_ASCENT_M_S : 0.0f;   // rising: negative down-rate
+        s_target = fmaxf(-SURFACE_PAST_M, s_target - SURFACE_ASCENT_M_S * dt);
+        s_target_rate = s_target > -SURFACE_PAST_M ? -SURFACE_ASCENT_M_S : 0.0f;   // rising: negative down-rate
     }
     float target;
     const float out = update(0, meas_depth, dt, target);

@@ -95,6 +95,7 @@ static void feedModel() {
     sample.vy = vm.vy;
     sample.sigma = vm.sigma_x > vm.sigma_y ? vm.sigma_x : vm.sigma_y;
     sample.carried = (vm.flags & dead_reckoning::FLAG_CARRIED) != 0;
+    sample.whole = (vm.flags & dead_reckoning::FLAG_WAY) != 0;
     s_fused_leg.observeModel(sample);
 }
 static fused_distance::Pose s_pose;

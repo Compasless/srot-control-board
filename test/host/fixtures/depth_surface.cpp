@@ -27,16 +27,18 @@ static float bar_noise() {                  // about 1 cm, as the installed sens
 
 // Up for 60 s from 2 m. `weight` is its push at rest, m/s^2, positive when it floats; it loses
 // buoyancy as its top leaves the water, 6 cm down.
-static void ascend(const char* name, float weight, float& deepest_late, float& push_late) {
-    constexpr float authority = 0.5f, drag = 1.0f, top = .06f;
+// `zero`: how deep the sensor was when it was zeroed; `authority`: the vertical pair at full, m/s^2 (3: the pool hull's).
+static float s_shallowest;
+static void ascend(const char* name, float weight, float& deepest_late, float& push_late, float zero = 0, float authority = 0.5f) {
+    constexpr float drag = 1.0f, top = .06f;
     float z = 2.0f, w = 0, peak = 0, surfacedAt = -1;
-    deepest_late = 0; push_late = 0;
+    deepest_late = 0; push_late = 0; s_shallowest = z;
     host_millis += 60000;
     depth::reset(z);
     for (int i = 0; i < 30000; ++i) {
         host_millis += 2;
         static float seen = 2.0f;
-        if (i % 25 == 0) { depth::setPressureSampleStamp(host_millis); seen = z + bar_noise(); }
+        if (i % 25 == 0) { depth::setPressureSampleStamp(host_millis); seen = z - zero + bar_noise(); }
         const float out = depth::surface(seen, dt);
         if (z > FS_SURFACE_DEPTH_M + 0.05f) peak = fmaxf(peak, fabsf(out));
         if (z < FS_SURFACE_DEPTH_M && surfacedAt < 0) surfacedAt = i * dt;
@@ -48,7 +50,8 @@ static void ascend(const char* name, float weight, float& deepest_late, float& p
         const float up = authority * out + weight - (z < top ? 40.0f * (top - z) : 0.0f) + drag * w;
         w -= up * dt;
         z += w * dt;
-        assert(depth::target() >= 0.0f);
+        s_shallowest = fminf(s_shallowest, z);
+        assert(depth::target() >= -SURFACE_PAST_M);
     }
     std::fprintf(stderr, "SURFACE from 2 m, %s: peak heave %.3f, at the float band after %.1f s, then no deeper than %.2f m on %.3f of thrust\n",
                 name, peak, surfacedAt, deepest_late, push_late);
@@ -69,6 +72,10 @@ int main() {
         assert(deepest < 0.14f);                             // up there, and it stays
         ascend("floating", 0.05f, deepest, push);
         assert(deepest < 0.14f && push < 0.01f);             // and this one's motors rest
+        // Zeroed in somebody's hands 10 cm under: what the sensor calls the surface is not. The hull's top, 6 cm above the sensor here, still has to show.
+        ascend("50 g heavy, zeroed 10 cm deep", -0.05f, deepest, push, 0.10f, 3.0f);
+        std::fprintf(stderr, "    its top came %.1f cm out\n", 6 - 100 * s_shallowest);
+        assert(s_shallowest < 0.03f);
     }
     g_params.depth_vel_max = 0;
 

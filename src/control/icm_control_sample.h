@@ -11,6 +11,7 @@ namespace icm_control_sample {
 struct Sample {
     rotation::Quaternion attitude;
     rotation::Vector angles, rates, linear;
+    rotation::Vector pulled;         // rad, inertial_attitude.h
     uint32_t stamp_us = 0, stamp_ms = 0;
     uint32_t generation = 0;
     bool holdover = false;
