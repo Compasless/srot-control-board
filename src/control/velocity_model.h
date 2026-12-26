@@ -66,6 +66,7 @@ public:
         excited_ = 0; pos_seen_ = 0; neg_seen_ = 0;
         for (float& r : nis_) r = 0.0f;
         nis_head_ = 0; nis_count_ = 0;
+        unit_ = 1.0f; unit_count_ = 0;
         q2_ = q2_avg_ = Q2_START;
         clearScores();
     }
@@ -271,11 +272,25 @@ private:
         if (theta_[B] > DIST_MAX) theta_[B] = DIST_MAX;
         if (theta_[B] < -DIST_MAX) theta_[B] = -DIST_MAX;
     }
+    // The doubt of a number as a part of it, by what the residuals say of the noise and not by what the camera claims:
+    // the variance of unit weight, as in any least squares. Arati claims 2.6 cm/s and is about 1 off, so P was five times
+    // too large, and a push ahead known to 5 % was called 12 and not trusted for two minutes and more (simulated, 2026-12-26).
+    // So many residuals say it only so well: what counts is the 95 % upper bound of their mean (chi-square, 1 + 3.3/sqrt(n): 1.6 for
+    // 32, 1.3 for the 127 of a mean that forgets by UNIT_RATE). Taken as they came, 32 of them kept a fit trusted after ten seconds of a
+    // bad camera. Never below UNIT_LEAST, and never up: known() judges that itself, over WINDOW.
     float relSigma(int i) const {
-        const float t = std::fabs(theta_[i]);
-        return t > 0.0f ? std::sqrt(P_[i][i] > 0.0f ? P_[i][i] : 0.0f) / t : 1e9f;
+        const float t = std::fabs(theta_[i]), unit = unit_ * (1.0f + 3.3f / std::sqrt(float(unit_count_ > 0 ? unit_count_ : 1)));
+        const float scale = unit >= 1.0f ? 1.0f : unit > UNIT_LEAST ? unit : UNIT_LEAST;
+        return t > 0.0f ? std::sqrt(P_[i][i] > 0.0f ? scale * P_[i][i] : 0.0f) / t : 1e9f;
     }
+    static constexpr float UNIT_LEAST = 0.15f, UNIT_RATE = 1.0f / 64.0f;
+    static constexpr int UNIT_MOST = 127;        // residuals such a mean is worth
+    float unit_ = 1.0f;
+    int unit_count_ = 0;
     void record(float nis) {
+        if (unit_count_ < UNIT_MOST) ++unit_count_;
+        const float take = 1.0f / unit_count_;
+        unit_ += (take > UNIT_RATE ? take : UNIT_RATE) * (nis - unit_);
         nis_[nis_head_] = nis;
         nis_head_ = (nis_head_ + 1) % WINDOW;
         if (nis_count_ < WINDOW) ++nis_count_;

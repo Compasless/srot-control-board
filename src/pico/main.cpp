@@ -219,8 +219,11 @@ static inline uint16_t rawToThrottle(int16_t d) {
     return (uint16_t)v;
 }
 
-// Direction is inferred from low-speed eRPM plus the applied command. Command edges
-// and sample gaps invalidate it. Unknown samples carry positive magnitude.
+// Direction is inferred from low-speed eRPM plus the applied command. A command the other way
+// and sample gaps invalidate it. Unknown samples carry positive magnitude. A motor let go coasts on
+// the way it went, and keeps its direction until it is so slow that the water could turn it: a hull
+// holding its place lets go of a motor many times a second, and forgetting at each left the axial
+// one unknown for 70 % of the time the velocity model was without speeds (simulated, 2026-12-26).
 static const int32_t RPM_SIGN_FLIP_MAX = 60;      // below this the prop may have reversed
 static int8_t s_rpm_sign[TL_NUM_THRUSTERS] = {1}; // last reported sign, per motor
 static int8_t s_direction_cmd[TL_NUM_THRUSTERS] = {0};
@@ -228,12 +231,13 @@ static bool s_rpm_known[TL_NUM_THRUSTERS] = {false};
 static bool s_rpm_reversing[TL_NUM_THRUSTERS] = {false};
 
 static void setRpmDirection(int idx, int8_t want) {
-    if (want != s_direction_cmd[idx]) {
-        s_rpm_reversing[idx] = want && s_direction_cmd[idx] && want != s_direction_cmd[idx];
-        s_rpm_known[idx] = false;
-        s_rpm_sample_us[idx] = 0;
-        s_direction_cmd[idx] = want;
-    }
+    if (want == s_direction_cmd[idx]) return;
+    const int8_t was = s_direction_cmd[idx];
+    s_direction_cmd[idx] = want;
+    if (!want || (s_rpm_known[idx] && want == s_rpm_sign[idx])) return;     // let go, or on again the same way
+    s_rpm_reversing[idx] = was || s_rpm_known[idx];
+    s_rpm_known[idx] = false;
+    s_rpm_sample_us[idx] = 0;
 }
 
 static inline int16_t signedRpm(int idx, int dir, uint32_t erpm) {
@@ -243,6 +247,7 @@ static inline int16_t signedRpm(int idx, int dir, uint32_t erpm) {
         s_rpm_known[idx] = false;
     const int8_t want = dir < 0 ? -1 : (dir > 0 ? 1 : 0);
     setRpmDirection(idx, want);
+    if (!want && mag < RPM_SIGN_FLIP_MAX) s_rpm_known[idx] = false;     // let go and slow: anything may turn it
     if (want && mag < RPM_SIGN_FLIP_MAX) {
         if (!s_rpm_known[idx]) s_rpm_sample_us[idx] = 0;
         s_rpm_sign[idx] = want;

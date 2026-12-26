@@ -14,6 +14,10 @@ namespace dead_reckoning {
 static constexpr float RPM_REF = 3000.0f;
 // ESC telemetry older than this is not a propeller speed now.
 static constexpr uint32_t RPM_FRESH_MS = 50;
+// A motor measured slower than this pushes nothing (a quarter of a percent of the push at cruise), whichever way it turns.
+// A motor that stands has no direction, and one such on an axis left the learnt model unused: in the simulated pool it was
+// trusted in 0 of 6 runs at the moment the camera went, though it had learnt the hull within a minute (2026-12-26).
+static constexpr uint16_t STILL_RPM = 150;
 
 static velocity_model::Model s_model;
 static bool s_started = false;
@@ -30,14 +34,21 @@ static bool rpmInputs(const Inputs& in, float& u_fwd, float& u_right) {
     const frames::Frame* f = frames::get(mixer::activeFrameClass());
     if (!f || f->n > NUM_THRUSTERS) return false;
     float direction[ALLOC_MAX_THRUSTERS];
+    int16_t rpm[ALLOC_MAX_THRUSTERS];
     uint32_t valid = 0;
     for (int i = 0; i < f->n; ++i) {
         // RPM carries the sign of the frame sent to the ESC, which is the output
         // times its direction; FRAME_REVERSE flips which way an output pushes.
         direction[i] = float(in.direction[i]) * (in.frame_reverse ? -1.0f : 1.0f);
+        rpm[i] = in.rpm[i];
         if (in.rpm_stamp_ms[i] && in.now_ms - in.rpm_stamp_ms[i] < RPM_FRESH_MS) valid |= 1u << i;
+        else if (in.rpm_magnitude && in.rpm_magnitude_ms && in.rpm_magnitude_ms[i] &&
+                 in.now_ms - in.rpm_magnitude_ms[i] < RPM_FRESH_MS && in.rpm_magnitude[i] < STILL_RPM) {
+            rpm[i] = 0;
+            valid |= 1u << i;
+        }
     }
-    return velocity_model::rpmInputs(*f, direction, in.rpm, valid, RPM_REF, u_fwd, u_right);
+    return velocity_model::rpmInputs(*f, direction, rpm, valid, RPM_REF, u_fwd, u_right);
 }
 
 void step(const Inputs& in, const vision_speed_bench::Receiver& camera) {

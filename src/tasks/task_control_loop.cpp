@@ -125,6 +125,8 @@ struct LoopIn {
     // per-thruster RPM (Pico telemetry) — used by MOTOR_TUNE + the safety monitor
     int16_t    rpm[NUM_THRUSTERS];
     uint32_t   rpm_stamp_ms[NUM_THRUSTERS];
+    uint16_t   rpm_magnitude[NUM_THRUSTERS];
+    uint32_t   rpm_magnitude_ms[NUM_THRUSTERS];
     bool       pico_recovery_pending;
 #ifdef SROT_ICM_NOTCH_SOURCES
     uint64_t rpm_receipt_us;
@@ -300,6 +302,8 @@ static void readInputs(LoopIn& in) {
             for (int i = 0; i < NUM_THRUSTERS; ++i) {
                 in.rpm[i] = g_state.thrusters.rpm[i];
                 in.rpm_stamp_ms[i] = g_state.thrusters.rpm_stamp_ms[i];
+                in.rpm_magnitude[i] = g_state.thrusters.rpm_magnitude[i];
+                in.rpm_magnitude_ms[i] = g_state.thrusters.rpm_magnitude_ms[i];
             }
         }
     }
@@ -1747,6 +1751,8 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
             dr.yaw_rate = in.gz;
             dr.rpm = in.rpm;
             dr.rpm_stamp_ms = in.rpm_stamp_ms;
+            dr.rpm_magnitude = in.rpm_magnitude;
+            dr.rpm_magnitude_ms = in.rpm_magnitude_ms;
             dr.direction = in.dir;
             dr.direction_valid = in.direction_snapshot_valid;
             dr.frame_reverse = g_params.frame_reverse > 0.5f;

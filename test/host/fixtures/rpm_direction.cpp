@@ -31,8 +31,19 @@ int main() {
     test_us+=RPM_FEEDBACK_TIMEOUT_US;
     assert(sample(1,800)==800 && !s_rpm_known[0]);
     assert(sample(1,0)==0 && s_rpm_known[0]);
-    assert(sample(0,400)==400 && !s_rpm_known[0]);
+    // Let go, it coasts on the way it went; on again the same way nothing was lost.
+    assert(sample(0,400)==400 && s_rpm_known[0] && !s_rpm_reversing[0]);
+    assert(sample(1,700)==700 && s_rpm_known[0]);
+    assert(sample(-1,0)==0 && sample(-1,800)==-800 && s_rpm_known[0]);
+    assert(sample(0,600)==-600 && s_rpm_known[0]);
+    assert(sample(-1,600)==-600 && s_rpm_known[0]);
+    // Let go and then sent the other way: nobody knows until it was slow.
+    assert(sample(0,600)==-600 && sample(1,600)==600 && !s_rpm_known[0] && s_rpm_reversing[0]);
+    assert(sample(0,600)==600 && !s_rpm_known[0]);          // and letting go does not make it known
+    assert(sample(1,0)==0 && s_rpm_known[0]);
+    // Let go until it stands: the water may turn it either way.
     assert(sample(0,0)==0 && !s_rpm_known[0]);
+    assert(sample(0,300)==300 && !s_rpm_known[0]);
     assert(sample(-1,800)==800 && !s_rpm_known[0]);
     assert(sample(-1,0)==0 && s_rpm_known[0]);
     // Returning to an earlier request does not reconstruct unobserved rotor motion.
@@ -44,5 +55,5 @@ int main() {
     assert(sample(-1,800)==-800 && s_rpm_known[0]);
     s_rpm_sample_us[0]=0;
     assert(sample(-1,800)==800 && !s_rpm_known[0]);
-    puts("RPM direction: inferred low-speed provenance, missed-zero reversals, gaps/neutral/reset and rollover PASS");
+    puts("RPM direction: inferred low-speed provenance, missed-zero reversals, gaps/coasting/reset and rollover PASS");
 }

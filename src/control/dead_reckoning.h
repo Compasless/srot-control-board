@@ -21,6 +21,8 @@ struct Inputs {
     float yaw_rate = 0;                      // rad/s, clockwise from above positive
     const int16_t*  rpm = nullptr;           // signed mechanical RPM per output
     const uint32_t* rpm_stamp_ms = nullptr;  // 0 unless valid with a known direction
+    const uint16_t* rpm_magnitude = nullptr;     // what each ESC measures, whichever way it turns
+    const uint32_t* rpm_magnitude_ms = nullptr;  // 0 when never measured
     const int8_t*   direction = nullptr;     // effective MOT direction per output
     bool direction_valid = false;
     bool frame_reverse = false;

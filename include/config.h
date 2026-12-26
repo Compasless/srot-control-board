@@ -1065,7 +1065,12 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // dive, not only once the board has learnt its hull. MOT_KEEP_TURN keeps the four upright thrusters from stopping and starting.
 // Revision 30 stops above a thing on the floor that the camera ahead lost metres before: right above it no direction to it is
 // asked for, and the move ends REACHED, for the camera below to go on; on the way there it gives up only past 1 m of doubt. 29 gave it up there or never ended.
-#define SROT_FW_BEHAVIOUR_REV   30
+// Revision 31: the velocity model is used where it was only learnt. It got the motors' speeds 22 % of the time and was trusted in
+// none of 18 simulated runs when the camera went; three causes. The Pico forgot a motor's direction each time it was let go for a
+// moment (setRpmDirection); a motor measured standing still counted as unknown (dead_reckoning.cpp, STILL_RPM); and the fit's doubt
+// followed what the camera claims and not what the residuals show (velocity_model.h, relSigma). After two minutes of swimming, 10 s
+// without the camera are 0.23 m off in the median where they were 2.70. Flash the Pico as well: one of the three is there.
+#define SROT_FW_BEHAVIOUR_REV   31
 // Marker for the one-shot PM2_VMULT units migration (volts-per-count -> aux trim). A marker,
 // not a value test: re-testing the value on every boot would overwrite a small trim the
 // operator set deliberately, which is the failure this round removed from PM1_VMULT.
