@@ -33,7 +33,8 @@ hundredths of a degree (999999 for NaN in either) and the speed in mm/s. A line 
   and floor speed come late. A current does not bend the line. When the hull falls behind, the point waits: it is a line and not a timetable.
 - **It is swum as drawn**, whatever stands on it. Asked to keep clear, it bows round things told as `target_num` 200 or higher, 0.8 m from middle to
   middle, and comes back.
-- **Without floor speed** it goes on by the hull's learnt model for 15 s at most. With no model learnt it ends after a second, as every leg does.
+- **Without floor speed** it goes on for 15 s at most, by one filter of everything on board (`control/inertial_way.h`, revision 33): the accelerometer on the gyro's own
+  level, the thrust model, and what both were off by while the camera saw the floor. A board that has watched the floor for less than 15 s since it began ends the line after a second, as every leg does.
 
 It ends REACHED, or `VELOCITY_LOST` with the reason and the way left in a STATUSTEXT.
 
@@ -46,5 +47,7 @@ Not in water yet. The bars are what the props allow: 5 cm off the line in 95 of 
 | simple hull, 60 random lines, currents to 10 cm/s (`test/native/test_path_leg.cpp`) | 0.9, 3.0 cm |
 | this firmware whole, on the simulated hull, camera's metre right (arati_sim `tools/fly_path.py`) | 2.0, 5.9 cm |
 | the same, metre 2 % out as measured of the camera | 2.8, 15.5 cm |
+| metre right, no camera for 5 s on the way (96 lines, revision 33) | 1.9, 6.3 cm; the end 3.7, 7.3 |
+| the same, 10 s | 2.4, 11.2 cm; the end 6.3, 13.0 |
 
 The camera's metre is what is left to win: give Arati a taped tile or pool depth.

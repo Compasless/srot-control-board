@@ -38,7 +38,7 @@ One message a sighting, for as many things as there are, each with its own numbe
 | `q[3]` | 1: `time_usec` is the board's clock. Anything else is refused |
 
 The board's clock is on every `ATTITUDE`; `TIMESYNC` answers too. Six things are kept. A sighting
-that does not fit the place kept is refused, and six in a row that do not fit start the place again.
+that does not fit the place kept is refused, and it is started again when as many in a row do not fit as it was made of (6 at least, 90 at most, from revision 33; 6 when the thing's own place is given, as the camera below does).
 
 ## Out: `TGT_REC` (`DEBUG_FLOAT_ARRAY`)
 

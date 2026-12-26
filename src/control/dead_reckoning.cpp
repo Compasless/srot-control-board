@@ -3,9 +3,11 @@
 #include "control/frames.h"
 #include "control/mixer.h"
 #include "control/velocity_model.h"
+#include "control/inertial_way.h"
 #include "comms/params.h"
 #include "config.h"
 #include <math.h>
+#include <new>
 #include <freertos/FreeRTOS.h>
 
 namespace dead_reckoning {
@@ -21,6 +23,8 @@ static constexpr uint16_t STILL_RPM = 150;
 
 static velocity_model::Model s_model;
 static bool s_started = false;
+static inertial_way::Way* s_way = nullptr;         // on the heap: the board's fixed memory has a kilobyte left
+static uint32_t s_frame = 0;
 static uint64_t s_last_capture_us = 0;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static Published s_published;
@@ -52,13 +56,21 @@ static bool rpmInputs(const Inputs& in, float& u_fwd, float& u_right) {
 }
 
 void step(const Inputs& in, const vision_speed_bench::Receiver& camera) {
-    if (!s_started) { s_model.reset(in.now_us); s_started = true; }
+    if (!s_started) { s_model.reset(in.now_us); s_started = true; s_way = new (std::nothrow) inertial_way::Way; }
     float u_fwd = 0, u_right = 0;
     const bool rpm_ok = rpmInputs(in, u_fwd, u_right);
     s_model.tick(in.now_us, rpm_ok, u_fwd, u_right, in.demand_fwd, in.demand_lat, in.yaw_rate);
     if (camera.capture_us && camera.capture_us != s_last_capture_us && camera.fresh(in.now_us)) {
         s_last_capture_us = camera.capture_us;
         s_model.camera(camera.capture_us, camera.x, camera.y, camera.variance_x, camera.variance_y);
+        if (s_way) s_way->camera(camera.capture_us, camera.x, camera.y, fmaxf(camera.variance_x, camera.variance_y));
+    }
+    if (s_way) {
+        if (in.frame != s_frame) { s_way->reset(); s_frame = in.frame; }
+        const float u[2] = {u_fwd, u_right}, w[2] = {in.demand_fwd, in.demand_lat}, v[2] = {s_way->vx(), s_way->vy()};
+        float f[2] = {0, 0}, d[2] = {0, 0};
+        const bool known = s_model.gains(rpm_ok, u, w, v, f, d);
+        s_way->tick(in.now_us, in.accel_n, in.accel_e, in.yaw, known, f[0], f[1], d[0], d[1]);
     }
     using M = velocity_model::Model;
     Published p;
@@ -77,6 +89,11 @@ void step(const Inputs& in, const vision_speed_bench::Receiver& camera) {
     if (rpm_ok) p.flags |= FLAG_RPM_INPUT;
     if (s_model.carries(0, rpm_ok, u_fwd, in.demand_fwd) && s_model.carries(1, rpm_ok, u_right, in.demand_lat))
         p.flags |= FLAG_CARRIED;
+    if (s_way && s_way->learnt()) {
+        p.vx = s_way->vx(); p.vy = s_way->vy();
+        p.sigma_x = p.sigma_y = s_way->sigma();
+        p.flags |= FLAG_WAY | FLAG_CARRIED;
+    }
     float bx, by, sx, sy;
     if (s_model.currentOf(0, bx, sx) && s_model.currentOf(1, by, sy)) {
         p.current_x = bx; p.current_y = by; p.current_sigma = sx > sy ? sx : sy;

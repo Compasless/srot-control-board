@@ -128,6 +128,16 @@ public:
         if (now_us - history_us_[newest()] >= HISTORY_STEP_US) push(now_us);
     }
 
+    // The speed as another filter has it, for a tick the camera is silent in: held as it is, with its doubt, so the place goes on by it. That
+    // filter's error is the same from tick to tick, so it is no measurement to be meaned with others.
+    void carry(float vx, float vy, float sigma) {
+        if (!std::isfinite(vx) || !std::isfinite(vy) || !(sigma > 0.0f)) return;
+        x_.v = vx; y_.v = vy;
+        x_.pvv = y_.pvv = sigma * sigma;
+        x_.pvb = y_.pvb = 0.0f;
+        guard(x_); guard(y_);
+    }
+
     // A camera sample: the velocity at `capture_us`, with its variance. Returns
     // false, changing nothing, for a sample this cannot place: older than the
     // history, not newer than the last one, from the future, or not finite.
