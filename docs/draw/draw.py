@@ -284,31 +284,6 @@ def estimators():
 
 
 # ── 8. a seen thing: its place, and how each sighting narrows it ──────────
-def places():
-    W, H = 830, 470
-    body = [t(24, 36, 'A seen thing: the board keeps its place, and each picture narrows it', 'h')]
-    body.append(t(24, 58, 'An illustration of the rule (revision 27), drawn from the code\'s description. It is not a measurement.', 'n'))
-    # the thing, at a true place; three moments of the hull; the place's error after each sighting
-    thing = (520, 240)
-    ox, oy = 0, 0
-    hulls = [(110, 380, 26), (250, 320, 14), (390, 290, 7)]         # hull x, y, the 1-sigma of the place (px)
-    colours = [AMBER, SEA_L, TEAL]
-    for i, (hx, hy, sig) in enumerate(hulls):
-        body.append(f'<line x1="{hx}" y1="{hy}" x2="{thing[0]}" y2="{thing[1]}" stroke="{colours[i]}" stroke-width="1" stroke-dasharray="3 4"/>')
-        body.append(f'<circle cx="{thing[0]}" cy="{thing[1]}" r="{sig}" fill="none" stroke="{colours[i]}" stroke-width="1.6"/>')
-        body.append(f'<path d="M{hx} {hy-12} L{hx-7} {hy+4} L{hx+7} {hy+4} z" fill="{INK}"/>')
-        body.append(t(hx - 16, hy + 22, f'sighting {i+1}', 'l'))
-    body.append(f'<circle cx="{thing[0]}" cy="{thing[1]}" r="4" fill="{RED_L}"/>')
-    body.append(t(thing[0] - 30, thing[1] - 34, 'the thing', 'r', 'middle'))
-    body.append(t(24, 120, 'The circle is the place\'s 1-sigma error.', 'v'))
-    body.append(t(24, 138, 'Each picture that fits narrows it.', 'v'))
-    body.append(t(24, 156, 'A picture that does not fit is refused;', 'v'))
-    body.append(t(24, 174, 'six in a row start the place again.', 'v'))
-    body.append(t(24, 420, 'Source: docs/VISION_API.md; revision 27 (firmware include/config.h, the ladder).', 'n'))
-    return svg(W, H, 'A seen thing and how sightings narrow its place', body)
-
-
-# ── 9. a parameter's life: edit, save, survive, reset ─────────────────────
 def parameters():
     W, H = 830, 380
     body = [t(24, 36, 'A parameter\'s life: set, saved, kept, and what can wipe it', 'h')]
@@ -389,7 +364,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     pictures = {'tick.svg': tick(), 'processors.svg': processors(), 'revisions.svg': revisions(),
                 'modes.svg': modes(), 'trajectory.svg': trajectory(), 'estimators.svg': estimators(),
-                'places.svg': places(), 'parameters.svg': parameters(), 'building.svg': building(), 'bench.svg': bench()}
+                'parameters.svg': parameters(), 'building.svg': building(), 'bench.svg': bench()}
     for name, text in pictures.items():
         (OUT / name).write_text(text, encoding='utf-8')
         print('wrote', (OUT / name).relative_to(ROOT))

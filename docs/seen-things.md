@@ -1,13 +1,14 @@
 # Seen things: how the board flies to what the cameras saw
 
-![A seen thing: the board keeps its place, and each picture narrows it](media/places.svg)
+![A seen thing: each sighting narrows the place the board keeps, until the hull is on it](media/place.webp)
 
 The board does not steer on a picture. A gate, a flare or a drum stays where it is, so the board keeps the thing's
 **place**, and every picture makes that place better known. The hull is flown to the place by the same loop that holds a
 point in POS_HOLD. A picture that comes late, or never comes, changes nothing the hull does.
 
-The picture above is an illustration of the rule, not a measurement: the circle is the place's one-sigma error, and each
-sighting narrows it.
+The picture is one simulated run of the flare job, of the firmware in the simulated pool, not water. Each blue ray is a sighting,
+drawn to where it put the thing; its dotted line is that sighting's error. The amber ellipses are the board's own kept place
+(its `TGT_REC` report), at true size: one sigma along and across the line of sight.
 
 ## The path from a picture to a thruster
 
