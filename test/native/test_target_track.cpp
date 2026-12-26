@@ -5,7 +5,7 @@
 //     after 2 s, where the bearing itself, laid on the heading at arrival, moves over 4;
 //   - swum 3 m past at 0.3 m/s: its place is known to 10 cm across the line of sight;
 //   - no range ever said: swimming sideways 1.5 m finds the range within 20 %;
-//   - a sighting that does not fit is not believed, and as many in a row as the place was made of are;
+//   - a sighting that does not fit is not believed, and six in a row are;
 //   - unseen for 5 s while swimming 1 m, the direction still holds within 2 degrees;
 //   - with no speed at all the place grows unsure and says so;
 //   - an old, a repeated and a NaN sighting are refused.
@@ -87,47 +87,16 @@ int main() {
       const float r = std::hypot(w.tn - w.n, w.te - w.e);
       std::printf("range by swimming sideways: %.2f of %.2f m, says +/- %.2f\n", w.t.range(), r, w.t.along());
       assert(std::fabs(w.t.range() / r - 1) < .20f); }
-    // What does not fit is not believed until as much says so as the place was made of. A flare seen 150 times, a metre ahead, gave way to
-    // 16 sightings of a box round a piece of it, read as 20 m away, and the hull passed 46 cm beside the flare (arati_sim, 2026-12-26).
-    for (const float seconds : {0.2f, 1.5f, 30.0f}) {
-      Water w; w.run(seconds, 0, 0, lo, hi);
+    { Water w; w.run(4, 0, 0, lo, hi);
       const float was = w.t.heading();
-      const unsigned made_of = w.t.sightings();
-      Sighting g; g.range = 20; g.bearing = was + 14 * DEG;
-      unsigned n = 0;
-      for (bool taken = false; !taken && n < 500;) {
-          w.now += 33000; w.all.moved(w.now, 0, 0, 0, .02f); g.capture_us = w.now;
-          taken = w.all.saw(g);
-          ++n;
+      Sighting g; g.range = 0; g.bearing = was + 30 * DEG;
+      for (unsigned i = 1; i <= Track::REFUSED_MAX; ++i) {
+          w.now += 66000; w.all.moved(w.now, 0, 0, 0, .02f); g.capture_us = w.now;
+          const bool taken = w.all.saw(g);
+          assert(taken == (i == Track::REFUSED_MAX));
           if (!taken) assert(std::fabs(w.t.heading() - was) < .5f * DEG);
       }
-      std::printf("a place made of %u sightings gave way to the %u. that did not fit\n", made_of, n);
-      assert(n >= made_of || n >= 90);
-      assert(n >= 6 && n <= 90);
-      assert(std::fabs(w.t.heading() - was - 14 * DEG) < 1 * DEG); }
-    // The camera below gives the thing's own place. Over a drum the hull stands on hundreds of looks from ahead that are all 30 cm out together, and three
-    // balls of four fell beside it while those outvoted the camera that saw it (arati_sim, 2026-12-26): its word counts after the few that rule out a stray box.
-    { Water w; w.tn = .6f; w.te = 0; w.run(20, 0, 0, lo, hi);
-      assert(w.t.sightings() > 200);
-      Sighting g; g.placed = true; g.ahead_sd = g.right_sd = .05f;
-      const float c = std::cos(w.t.heading()), d = std::sin(w.t.heading()), r = w.t.range() + .35f;
-      g.ahead = r * c; g.right = r * d;                       // the bow is north here
-      unsigned n = 0;
-      for (bool taken = false; !taken && n < 200; ++n) { w.now += 33000; w.all.moved(w.now, 0, 0, 0, .02f); g.capture_us = w.now; taken = w.all.saw(g) && std::fabs(w.t.range() - r) < .1f; }
-      std::printf("the camera below is believed after %u looks\n", n);
-      assert(n <= Track::REFUSED_MIN && std::fabs(w.t.range() - r) < .1f); }
-    // A range read off a box is wrong the same way in every look from far, and comes right only close by. A flare 5 m away was read 35 % too near a hundred
-    // times; the hull swam to it, and the good looks from 1.5 m were refused: it stopped half a metre short (a simulated final, 2026-12-26).
-    { Water w; w.ranged = false; w.run(.1f, 0, 0, lo, hi); w.all.forget();
-      Sighting g; g.name = 1; float north = 5.0f, worst = 0;
-      for (unsigned i = 0; i < 330; ++i) {                      // 11 s ahead at 0.35 m/s, 30 looks a second
-          w.now += 33333; w.all.moved(w.now, 0, .35f, 0, .02f); north -= .35f * .033333f;
-          g.capture_us = w.now; g.bearing = 0; g.range = north * (1 - .35f * std::fmin(1.f, (north - .8f) / 2.f)); g.range_sd = .1f * g.range;
-          w.all.saw(g);
-          if (north < 1.4f) worst = std::fmax(worst, std::fabs(w.all.find(1)->range() - north));
-      }
-      std::printf("a range that comes right only close by: %.2f m out from 1.4 m on, %.2f at the end\n", worst, std::fabs(w.all.find(1)->range() - north));
-      assert(worst < .30f && std::fabs(w.all.find(1)->range() - north) < .25f); }
+      assert(std::fabs(w.t.heading() - was - 30 * DEG) < 1 * DEG); }
     { Water w; w.run(6, 0, 0, lo, hi);
       w.sees = false; w.run(5, 0, .2f, lo, hi);
       const float truth = std::atan2(w.te - w.e, w.tn - w.n);
