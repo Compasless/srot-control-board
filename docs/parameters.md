@@ -1,9 +1,18 @@
 # Parameters: how a value is saved, and what can wipe it
 
-![The life of a parameter: set, saved, kept, reset, erased](media/parameters.svg)
 
 Every tunable value on the board is a parameter. A value is kept in the board's flash, so it survives a power cut and an
 ordinary firmware upload. Four things can change it, and only one of them is a mistake you can make by accident.
+
+## The five steps
+
+| step | what happens | where the code keeps it |
+|---|---|---|
+| set | a value is written, and the write is confirmed | a setting is confirmed when written (revision 7) |
+| saved | it goes to flash (NVS); a new key takes its default | `src/comms/params.cpp` |
+| kept | a plain upload keeps the tune | `PARAM_DEFAULTS_VER` is not bumped by an upload |
+| reset | a bumped `PARAM_DEFAULTS_VER` rewrites every parameter from its default | `src/comms/params.cpp` (init) |
+| erased | `pio run -t erase` wipes the flash, `CAL_*` included | the warning below |
 
 ## The rules that protect a tune
 

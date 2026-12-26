@@ -9,7 +9,6 @@ bidirectional DShot and reads each thruster's speed back. A companion computer (
 Pi 5) sends goals over one USB cable in MAVLink 2: "forward for 3 s", "turn 90 degrees", "hold this
 depth". The board flies them and answers with a result.
 
-![SROT and Hengla: the companion sends intent; the board owns attitude, depth, mixing and failsafes](docs/media/system.svg)
 
 ## Start here
 
@@ -42,16 +41,14 @@ vehicle**: several hold the outputs off on purpose, and `esp32-rmt` expects diff
 The control loop runs every 2 ms, on the core nothing else may interrupt. Its order is fixed by the code, and
 [the architecture page](ARCHITECTURE.md#2-the-control-loop-per-2-ms-tick) has the detail behind each stage.
 
-![One control tick, in code order](docs/media/tick.svg)
 
-The stages are drawn in order, not to scale: the repository has no measured width for each stage. Three rules come out of the order.
+The stages run in this order; the repository has no measured width for each, so none is drawn to scale. Three rules come out of the order.
 A stick that has gone quiet is ramped to zero before any demand is made, so a lost operator never keeps driving. The safety gates
 run before the demands, so a failsafe can change the mode in the same tick it is raised. And the thruster outputs are the last thing
 computed, so each tick's delivered thrust is what the attitude and depth loops see on the next.
 
 ## Who does what, and over which wire
 
-![Two processors and the wire between them](docs/media/processors.svg)
 
 The companion sends goals, never a thruster command. The board holds the attitude, the depth and the motors against the water, and
 answers each goal with one terminal result. The Pico 2 drives the seven electronic speed controllers with bidirectional DShot and reads
@@ -94,9 +91,8 @@ Each revision changed what a mission can rely on. Revisions below 20 are the fou
 board does things a mission can ask for. The companion checks the revision it is talking to, and refuses a move the board is too old
 for (`FW_BEHAVIOUR_REV` in `include/config.h`).
 
-![Firmware revisions 1 to 33](docs/media/revisions.svg)
 
-The plain words are in [REVISIONS.txt](docs/REVISIONS.txt), the source of this picture, which `python3 docs/draw/draw.py` redraws.
+The plain words are in [REVISIONS.txt](docs/REVISIONS.txt).
 Revision 33 is on this repository's main branch.
 
 ## Where things are

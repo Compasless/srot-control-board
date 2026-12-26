@@ -1,6 +1,5 @@
 # The control loop
 
-![One control tick, in code order](media/tick.svg)
 
 The board runs its control loop 500 times a second, on the core nothing else may interrupt. Each run does the same
 stages in the same order, and that order is what keeps a safety decision ahead of the motors.

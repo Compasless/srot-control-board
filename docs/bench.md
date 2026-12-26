@@ -1,6 +1,5 @@
 # The bench: what a change passes before water
 
-![The bench: levels a change passes before water](media/bench.svg)
 
 A change goes up one level at a time, and only when the level below it is green. Each level proves something the one below
 cannot, and each says what it still does not prove. Nothing is tested in water that has not passed the desk.

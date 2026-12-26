@@ -1,9 +1,17 @@
 # Estimates: attitude, depth, speed, and what uses them
 
-![Where each estimate comes from, and what uses it](media/estimators.svg)
 
 The board never trusts a number it cannot stand behind. Every input carries its own stamp and a limit on its age; an
 estimate that depends on a stale input is not sent as zero, it is not used.
+
+## Who uses what
+
+| estimate | from | used by | since |
+|---|---|---|---|
+| attitude: roll, pitch, yaw | the BNO085's fused attitude; the ICM-42605's rates and gravity | the attitude and depth loops, the mixer | from the first revisions |
+| depth | the Bar30's pressure, with the IMU's vertical aid | the depth loop; the failsafes (a depth older than 1.5 s is not used, `DEPTH_STALE_MS`) | from the first revisions |
+| velocity model | each thruster's speed (the Pico's RPM) and the camera's flow | the speed over the floor, the AUTO moves | revision 21 |
+| gap filter | the same inputs, carried through a camera gap | POS_HOLD and AUTO when the camera is blind | revision 33 |
 
 ## Attitude and heading
 

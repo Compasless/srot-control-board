@@ -1,9 +1,15 @@
 # Building and flashing
 
-![Building and flashing: two images for the vehicle](media/building.svg)
 
 The firmware is built with PlatformIO. `platformio.ini` defines 17 environments; the vehicle uses two of them, and the rest are
 bench builds, check builds, or older boards. `./hengla` is the entry point for each job.
+
+## What each job runs
+
+| job | what it runs | where it is defined |
+|---|---|---|
+| `./hengla build` | the vehicle's two images: `esp32-icm-arati` and `pico` | `platformio.ini`, the `hengla` script |
+| `./hengla check` | the documents (`test/host/test_docs.py`), the regressions (`test/host/run_regressions.py`), the native tests (`tools/run_native_tests.sh`), and the other host tests the script lists | the `hengla` script |
 
 ## The two images for the vehicle
 

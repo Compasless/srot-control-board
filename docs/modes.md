@@ -1,10 +1,29 @@
 # Flight modes
 
-![Twelve flight modes, what each holds](media/modes.svg)
 
 A mode decides what the six demands are. The board never has two modes at once: the mode is the one value every stage of
 the loop reads. Three groups matter on the water. The modes that hold a state (STABILIZE, DEPTH_HOLD, POS_HOLD) are
 what a vehicle flies in. SURFACE is where a failsafe ends. AUTO is where the companion's movements run.
+
+## The twelve modes
+
+The mode ids are the wire's (`include/state_types.h`, `FlightMode`). The group says what the loop does with the mode: CTRL holds
+a state, SAFE is where a failsafe ends, MOVE is the companion's, TEST spins motors, CUSTOM is a manoeuvre.
+
+| mode | id | what it holds | group |
+|---|---|---|---|
+| STABILIZE | 0 | attitude held (angle to rate) | CTRL |
+| ACRO | 1 | rates only, no level | CTRL |
+| DEPTH_HOLD | 2 | attitude and depth from the Bar30 | CTRL |
+| SURFACE | 9 | translation zeroed; ascends to the surface | SAFE |
+| POS_HOLD | 16 | depth and the point over the floor, on the camera | CTRL |
+| MANUAL | 19 | pilot sticks, passed straight through | CTRL |
+| MOTOR_DETECT | 20 | which way each motor turns | TEST |
+| AUTOTUNE | 21 | relay tune of the loops, safety-monitored | TEST |
+| MOTOR_TUNE | 22 | per-thruster RPM tune; spins the motors | TEST |
+| AUTO | 23 | the companion's movement primitives, braked on board | MOVE |
+| STUNT | 100 | N full turns on one axis | CUSTOM |
+| PATTERN | 101 | a multi-step pattern | CUSTOM |
 
 ## Which mode for which job
 
