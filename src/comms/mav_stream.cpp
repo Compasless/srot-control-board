@@ -589,6 +589,13 @@ static void sendBattery(uint8_t id, float volts, float amps) {
     mav::tx(m);
 }
 
+// Both packs on the battery rate. Shared by the normal path and a parameter download, so a
+// download cannot silently stop the companion's battery reads (issue #53).
+static void sendBatteries(const Snap& s) {
+    if (s.pm1_present) sendBattery(0, s.pm1, s.curr);   // current on the main battery
+    if (s.pm2_present) sendBattery(1, s.pm2, 0);
+}
+
 static bool sendSysStatus(const Snap& s) {
     mavlink_message_t m;
     // Advertise IMU + baro + control subsystems (mag omitted — it's disabled).
@@ -1638,9 +1645,10 @@ void update(uint32_t now) {
     updateManoeuvre(now);
     updateMove(s, now);        // AUTO move progress/completion ACKs (SROT_MOVE)
 
-    // While the GCS is downloading the parameter list, throttle everything except the
-    // heartbeat so the download completes fast (→ setup tabs latch) and doesn't starve
-    // the reliable PARAM_VALUE sends of TX bandwidth.
+    // While the GCS is downloading the parameter list, hold back the bulk stream (the
+    // rest, below) so the download completes fast (→ setup tabs latch) and doesn't starve
+    // the reliable PARAM_VALUE sends of TX bandwidth. The mission inputs in the branch
+    // above keep their rates.
     // ESC_STATUS is deliberately EXEMPT: it is only ~70 B x2 at 5 Hz, and suppressing it
     // here is why the motor-test tab read 0 rpm — Bondor pulls the param list when you
     // open Setup, which is exactly when you are watching the motors.
@@ -1654,6 +1662,13 @@ void update(uint32_t now) {
     // instead of silencing the link for a full heartbeat interval.
     if (now - t_hb >= iv_hb && sendHeartbeat(s)) t_hb = now;
     if (mav_commands::paramDownloadActive()) {
+        // Issue #53: what a mission reads (depth, baro and leak health, battery, ATTITUDE, ESC)
+        // keeps its own rate through a download. Only the rate of the bulk stream is held
+        // back; ATTITUDE, ESC_STATUS and the depth and health frames are a few tens of bytes.
+        servicePressure(s, now, iv_prs, t_prs);
+        if (iv_sys && now - t_sys >= iv_sys) { t_sys = now; sendSysStatus(s); }
+        if (iv_hud && now - t_hud >= iv_hud) { t_hud = now; sendVfrHud(s); }
+        if (iv_bat && now - t_bat >= iv_bat) { t_bat = now; sendBatteries(s); }
         if (iv_esc && now - t_esc >= iv_esc) { t_esc = now; sendEscStatus(s, now); }
         if (iv_att && now - t_att >= iv_att && sendAttitude(s, now)) t_att = now;
         return;
@@ -1669,11 +1684,7 @@ void update(uint32_t now) {
     if (now - t_vibe >= 500 && sendVibration(s, now)) t_vibe = now;
 #endif
     if (iv_hud && now - t_hud >= iv_hud) { t_hud = now; sendVfrHud(s); }
-    if (iv_bat && now - t_bat >= iv_bat) {
-        t_bat = now;
-        if (s.pm1_present) sendBattery(0, s.pm1, s.curr);   // current on the main battery
-        if (s.pm2_present) sendBattery(1, s.pm2, 0);
-    }
+    if (iv_bat && now - t_bat >= iv_bat) { t_bat = now; sendBatteries(s); }
     if (iv_pwr && now - t_pwr >= iv_pwr) { t_pwr = now; sendPowerStatus(s); }
     if (iv_esc && now - t_esc >= iv_esc) { t_esc = now; sendEscStatus(s, now); }  // per-thruster RPM
     if (iv_rpm_evidence && now - t_rpm_evidence >= iv_rpm_evidence) {

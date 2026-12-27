@@ -109,6 +109,7 @@ cases = {
     'authority_icm': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'manual_axes': [],
     'manual_control': ['comms/mavlink_bridge.cpp'],
+    'download_telemetry': [],
 }
 unknown = set(args.case or ()) - set(cases)
 if unknown:
@@ -580,6 +581,11 @@ for name, modules in cases.items():
             start=source.index('            // fault: PRESENT but commanded to spin and effectively stopped.')
             end=source.index('\n            }\n        }', start) + len('\n            }')
             (Path(d)/'pico_stall_logic.inc').write_text(source[start:end])
+        if name=='download_telemetry':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('    if (mav_commands::paramDownloadActive()) {')
+            end=source.index('    if (iv_imu && now - t_imu >= iv_imu)',start)
+            (Path(d)/'download_telemetry_block.inc').write_text(source[start:end])
         if name=='flare_order':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('        case MAV_CMD_SROT_FLARE_ORDER:')
