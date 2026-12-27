@@ -337,9 +337,9 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     s_depth_rate_base_ms = s_depth_rate_stamp_ms = 0;
 #ifdef SROT_FUSED_DISTANCE
     // A turn or a dive asks for no translation, so a current carried the hull off its
-    // point for as long as either ran. With fresh flow they hold it as HOLD does. A turn
-    // waits for MOVE_HOLD_XY 2: a camera whose offset nobody removed reads a turn as
-    // travel, and holding against that moves the hull 1.65 times the offset.
+    // point for as long as either ran. With fresh flow they hold it as HOLD does (MOVE_HOLD_XY
+    // 1: dives alone). A camera whose offset nobody removed reads a turn as travel, and holding
+    // against that moves the hull 1.65 times the offset: still less than the turn itself does.
     // Without a speed at the start it takes the hold as soon as one comes: a hull rocking at the
     // surface has none, and its whole first dive went unheld (0.5 m astern in 1 of 10, simulated).
     s_hold_on_flow = (t == Type::DIVE && g_params.move_hold_xy > 0.5f) ||

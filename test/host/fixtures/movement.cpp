@@ -354,7 +354,9 @@ static void checkMovesHoldTheirPoint() {
         hold_record::Snapshot snap;
         assert(movement::holdSnapshot(snap) && snap.kind == 3 && snap.holding);
     }
-    g_params.move_hold_xy = DEF_MOVE_HOLD_XY;                // a turn as shipped: the old move
+    g_params.move_hold_xy = DEF_MOVE_HOLD_XY;                // a turn as shipped stays; with 1 it does not
+    assert(stay(Type::TURN, 90, .05f, true, 0).end < .05f);
+    g_params.move_hold_xy = 1;
     assert(stay(Type::TURN, 90, .05f, true, 0).end > .1f);
     g_params.move_hold_xy = 0; g_params.move_depth_rate = rate; g_params.move_yaw_rate = yaw_rate;
 }
