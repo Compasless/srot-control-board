@@ -108,6 +108,33 @@ int main(int argc, char** argv) {
     bar30::begin();
     assert(host_delay_calls == 0 && g_fake.transactions == 0);
     assert(bar30::healthReason() == 3 && bar30::initStatus() == InitStatus::WAITING);
+    if (scenario == "hold_time") {
+        // How long a call holds the 500 Hz sensor task. The blocking read() waits for each
+        // conversion inside the call; poll() starts it, returns, and fetches on a later tick.
+        tick(400);
+        MS5837 ref(&Wire); assert(ref.begin(MS5837_TYPE_30));
+        uint32_t worstRead = 0;
+        for (int i = 0; i < 5; ++i) {
+            const uint32_t before = host_millis;
+            assert(ref.read(OSR_BITS) == 0);
+            if (host_millis - before > worstRead) worstRead = host_millis - before;
+        }
+        uint32_t worstPoll = 0, delays = 0; unsigned worstTx = 0;
+        for (uint32_t elapsed = 0; elapsed < 4000; elapsed += 2, host_millis += 2) {
+            bar30::Sample s;
+            const uint32_t before = host_millis, d0 = host_delay_calls;
+            const unsigned tx0 = g_fake.transactions;
+            bar30::poll(s, 1013.25f);
+            if (host_millis - before > worstPoll) worstPoll = host_millis - before;
+            if (g_fake.transactions - tx0 > worstTx) worstTx = g_fake.transactions - tx0;
+            delays += host_delay_calls - d0;
+        }
+        assert(worstRead >= 2u * (MS5837::conversionMillis(OSR_BITS) - 1u));   // the trap is real
+        assert(worstPoll == 0 && delays == 0 && worstTx <= 3);
+        printf("hold_time: blocking read() held the task %u ms per call; poll() %u ms, %u delay() calls, at most %u transactions per call PASS\n",
+               (unsigned)worstRead, (unsigned)worstPoll, (unsigned)delays, worstTx);
+        return 0;
+    }
     if (scenario == "hot_unplug") {
         assert(tick(1000).samples && bar30::healthy());
         // The Bar30 disappears while in service. Every addressed command

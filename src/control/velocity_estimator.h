@@ -182,6 +182,16 @@ public:
     float sigma(bool sway) const { return std::sqrt(sway ? y_.pvv : x_.pvv); }
     float bias(bool sway) const { return sway ? y_.bias : x_.bias; }
 
+    // The accelerometer's bias is the sensor's own offset, not the leg's, so the next leg keeps
+    // the one this estimator learnt. Its doubt grows by the bias walk over the gap, up to the
+    // start value, which is what reset() gives. reset() alone starts both from nothing (arati-6xnn).
+    void carryBias(const Estimator& last, uint64_t now_us) {
+        const float dt = now_us > last.last_us_ ? (now_us - last.last_us_) * 1e-6f : 0.0f;
+        const float walk = cfg_.bias_walk * cfg_.bias_walk * dt;
+        carryAxis(x_, last.x_, walk);
+        carryAxis(y_, last.y_, walk);
+    }
+
     // Distance covered along a body axis since zeroDisplacement(), and how well
     // it is known (1 sigma, metres). The sigma only ever grows between zeroings:
     // a velocity sensor cannot say where the hull is, only refine how far it came.
@@ -203,6 +213,13 @@ public:
     }
 
 private:
+    void carryAxis(Axis& a, const Axis& o, float walk) const {
+        // One that never ran has a doubt of 0, which is not certainty: nothing was learnt.
+        if (!std::isfinite(o.bias) || !std::isfinite(o.pbb) || !(o.pbb > 0.0f)) return;
+        const float start = cfg_.bias_sigma0 * cfg_.bias_sigma0;
+        a.bias = o.bias;
+        a.pbb = o.pbb + walk < start ? o.pbb + walk : start;
+    }
     void stepAccel(Axis& a, float accel, float dt) {
         a.p += a.v * dt;
         a.v += (accel - a.bias) * dt;

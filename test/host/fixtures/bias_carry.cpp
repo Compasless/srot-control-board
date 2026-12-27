@@ -1,0 +1,60 @@
+// The learnt accelerometer bias survives the start of the next leg (arati-6xnn).
+//
+// The leg estimator learns the accelerometer's bias from the camera. start() of the next leg
+// builds a fresh estimator, so the bias went back to zero (with its doubt back to 0.3 m/s2)
+// at every leg. This test learns a 0.1 m/s2 offset over five seconds, starts a new leg the way
+// fused_distance.h does, and checks that the next leg begins from the bias the last one learnt.
+#include <cmath>
+#include <cstdio>
+#include "control/velocity_estimator.h"
+
+using velocity_estimator::Estimator;
+
+int main() {
+    const float TRUE_BIAS = 0.10f;        // m/s2 the accelerometer reads with the hull still
+    Estimator last;
+    last.reset(0, 0.0f, 0.0f);
+    uint64_t now = 0;
+    for (int step = 1; step <= 500; ++step) {                 // 5 s at 100 Hz predictions
+        now = uint64_t(step) * 10000u;
+        last.predict(now, true, TRUE_BIAS, 0.0f, 0.0f, 0.0f, 0.0f);
+        if (step % 10 == 0) last.correct(now, 0.0f, 0.0f, 0.01f, 0.01f);   // camera: still
+    }
+    const float learnt = last.bias(false);
+    int failures = 0;
+    if (std::fabs(learnt - TRUE_BIAS) > 0.03f) {
+        std::printf("  the first leg learnt bias %.3f, not %.2f: the test does not learn\n", learnt, TRUE_BIAS);
+        ++failures;
+    }
+
+    // The next leg, as fused_distance.h start() builds it: configure, reset, then the carry.
+    Estimator next;
+    next.configure(last.config());
+    next.reset(now + 10000u, 0.0f, 0.0f);
+    next.carryBias(last, now + 10000u);
+    const float carried = next.bias(false);
+    if (std::fabs(carried - learnt) > 1e-6f) {
+        std::printf("  the next leg starts with bias %.3f; the last leg learnt %.3f\n", carried, learnt);
+        ++failures;
+    }
+    if (std::fabs(next.bias(true) - last.bias(true)) > 1e-6f) {
+        std::printf("  the sway bias was not carried\n");
+        ++failures;
+    }
+    // The first leg of a dive: the estimator before it never ran. It must still be able to learn.
+    Estimator never, first;
+    first.reset(0, 0.0f, 0.0f);
+    first.carryBias(never, 0);
+    for (int step = 1; step <= 500; ++step) {
+        const uint64_t t = uint64_t(step) * 10000u;
+        first.predict(t, true, TRUE_BIAS, 0.0f, 0.0f, 0.0f, 0.0f);
+        if (step % 10 == 0) first.correct(t, 0.0f, 0.0f, 0.01f, 0.01f);
+    }
+    if (std::fabs(first.bias(false) - TRUE_BIAS) > 0.03f) {
+        std::printf("  a first leg learnt %.3f, not %.2f: it was sure of zero\n", first.bias(false), TRUE_BIAS);
+        ++failures;
+    }
+    if (failures) { std::printf("bias_carry: FAIL\n"); return 1; }
+    std::printf("bias_carry: PASS (learnt %.3f m/s2 in leg one; leg two starts from %.3f)\n", learnt, carried);
+    return 0;
+}

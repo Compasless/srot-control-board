@@ -169,6 +169,7 @@ public:
         velocity_estimator::Estimator candidate;
         candidate.configure(estimator_.config());
         candidate.reset(sample.capture_us, vx, vy);
+        candidate.carryBias(estimator_, sample.capture_us);   // the sensor's bias, not the leg's (arati-6xnn)
         if (!candidate.correct(sample.capture_us, vx, vy, vx_variance, vy_variance)) return false;
         candidate.predict(now, false, 0, 0, 0, 0, 0);
         estimated_leg::Limits limits;

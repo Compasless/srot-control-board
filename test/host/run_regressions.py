@@ -109,6 +109,11 @@ cases = {
     'authority_icm': ['control/mixer.cpp','control/thrust_trim.cpp','control/attitude_control.cpp','control/depth_control.cpp','control/allocator.cpp'],
     'manual_axes': [],
     'manual_control': ['comms/mavlink_bridge.cpp'],
+    'download_telemetry': [],
+    'analog_cadence': [],
+    'pca_health': [],
+    'bias_carry': [],
+    'heal_gate': [],
 }
 unknown = set(args.case or ()) - set(cases)
 if unknown:
@@ -580,6 +585,23 @@ for name, modules in cases.items():
             start=source.index('            // fault: PRESENT but commanded to spin and effectively stopped.')
             end=source.index('\n            }\n        }', start) + len('\n            }')
             (Path(d)/'pico_stall_logic.inc').write_text(source[start:end])
+        if name=='download_telemetry':
+            source=(root/'src/comms/mav_stream.cpp').read_text()
+            start=source.index('    if (mav_commands::paramDownloadActive()) {')
+            end=source.index('    if (iv_imu && now - t_imu >= iv_imu)',start)
+            (Path(d)/'download_telemetry_block.inc').write_text(source[start:end])
+        if name=='heal_gate':
+            source=(root/'src/drivers/bno085.cpp').read_text()
+            start=source.index('    {\n        uint32_t now_ms = millis();')
+            end=source.index('    // A single SHTP packet can carry',start)
+            (Path(d)/'heal_gate_block.inc').write_text(source[start:end])
+        if name=='analog_cadence':
+            source=(root/'src/tasks/task_sensor_read.cpp').read_text()
+            marker='        // --- Battery / discrete, by clock time (see ANLG_PERIOD_MS) ---'
+            if marker not in source: marker='        // --- Battery / discrete decimated ---'   # older checkouts
+            start=source.index(marker)
+            end=source.index('        // --- Apply calibration (sensor frame) ---',start)
+            (Path(d)/'analog_cadence_block.inc').write_text(source[start:end])
         if name=='flare_order':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('        case MAV_CMD_SROT_FLARE_ORDER:')

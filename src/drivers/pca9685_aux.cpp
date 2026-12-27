@@ -4,11 +4,13 @@
 
 #include "drivers/pca9685_aux.h"
 #include <Adafruit_PWMServoDriver.h>
+#include "drivers/pca9685_health.h"
 
 namespace pca9685_aux {
 
 static Adafruit_PWMServoDriver* s_pwm = nullptr;
 static bool s_ok = false;
+static pca9685_health::Link s_link;   // the probe verdict; healthy() reads it
 
 bool begin(TwoWire* wire) {
     static Adafruit_PWMServoDriver pwm(I2C_ADDR_PCA9685, *wire);
@@ -23,7 +25,7 @@ bool begin(TwoWire* wire) {
 void writeState(const uint8_t  role[PCA9685_NUM_CH],
                 const uint16_t servo_us[PCA9685_NUM_CH],
                 const bool     switch_on[PCA9685_NUM_CH]) {
-    if (!s_ok || !s_pwm) return;
+    if (!s_ok || !s_pwm || !s_link.healthy) return;
     for (int ch = 0; ch < PCA9685_NUM_CH; ++ch) {
         switch (role[ch]) {
             case PCA_SERVO:
@@ -45,6 +47,8 @@ void writeState(const uint8_t  role[PCA9685_NUM_CH],
     }
 }
 
-bool healthy() { return s_ok; }
+void noteProbe(bool acked) { pca9685_health::note(s_link, acked); }
+
+bool healthy() { return s_ok && s_link.healthy; }
 
 }  // namespace pca9685_aux

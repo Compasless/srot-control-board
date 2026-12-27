@@ -120,6 +120,7 @@ void Task_UI_Status(void* pv) {
             pca_probe_last = now;
             Wire1Bus.beginTransmission(I2C_ADDR_PCA9685);
             pca_present = (Wire1Bus.endTransmission() == 0);
+            pca9685_aux::noteProbe(pca_present);
         }
         v.pca_ok = pca_present;
 
