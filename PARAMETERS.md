@@ -1,4 +1,7 @@
-# Hengla — Parameter Reference (complete)
+# Hengla: parameters, the longer story
+
+**Every parameter with its default, made from the code: [docs/parameter-table.md](docs/parameter-table.md).** This page explains the older ones at length
+and has the codes; where a default here differs, the table is right.
 
 > **On the naming.** Parameter IDs follow the **ArduPilot convention** (`ATC_RAT_RLL_P`, `MOT_*`,
 > `FS_*`, `PILOT_*`, `SERVOn_*`, `BTNn_FUNCTION`). That is a deliberate choice, not a claim of
@@ -212,7 +215,7 @@ firmware updates. To roll back, set `DEPTH_P=0.5`, `DEPTH_I=0.1` and `DEPTH_D=0.
 | `DEPTH_D` **[R]** | 0.2 | Gain on the downward rate (the estimator's, or filtered Bar30). 1.0 times the noisy pressure rate reversed the verticals 5-6 times a second in water; 0.2 was flown 2026-12-15. |
 | `DEPTH_FLTE` | 2 | Low-pass cutoff (Hz) on the measured depth the P and I terms act on. 0 uses the raw reading. 2 Hz, as flown 2026-12-15, removes single-sample pressure steps while adding ~80 ms of lag. |
 | `DEPTH_EST_W` | 3.0 | Crossover (rad/s) of the depth estimator that fuses the Bar30 with the ICM's earth-down acceleration (ICM-control builds). When it is ready (both sensors continuous, 1 s after a start) the damping term uses its velocity and the P and I terms its depth, in place of the differentiated pressure and `DEPTH_FLTE`. 0 restores the pressure-only path. Higher follows the pressure more closely and lets more of its noise through; 3 was best on the 2026-12-15 pool trace. Published as `DEPTH_VEL` (positive down) while in use. |
-| `DEPTH_SLEW` | 2 | Largest change of the depth output per second (normalized heave/s). 0 is off. 2, as flown 2026-12-15: a sudden correction becomes a 0.5 s ramp, and SURFACE still reaches full heave in 0.5 s. |
+| `DEPTH_SLEW` | 0.3 | Largest change of the depth output per second (normalized heave/s). 0 is off. 0.3 since the pool of 2026-12-18 (2 on 2026-12-15 let 1 to 3 Hz through). At 2: a sudden correction becomes a 0.5 s ramp, and SURFACE still reaches full heave in 0.5 s. |
 | `BARO_JIT_MAX` | 25.0 | Maximum pressure step or residual peak-to-peak change, in mbar. The health gate allows a bounded steady pressure trend. |
 | `HULL_REF_KPA` | 0 | Ambient absolute pressure for the OLED hull gauge. While disarmed, send `-1` with the hull vented to save the current BME280 reading, enter a measured reference of 30–110 kPa, or enter `0` to clear the reference. |
 

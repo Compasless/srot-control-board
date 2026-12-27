@@ -172,6 +172,7 @@ for `/arati/thruster_pack`, `/arati/safety`, Bondor/LoRa and freshness checks.
 | [Trajectories](docs/trajectories.md) | a drawn line: its curve, its checks, what it needs |
 | [Estimates](docs/estimators.md) | attitude, depth, speed over the floor, and the board's own model |
 | [Seen things](docs/seen-things.md) | how a picture becomes a place, and how the board flies to it |
+| [Every parameter](docs/parameter-table.md) | its default and what it does, made from the code |
 | [Parameters](docs/parameters.md) | how a value is saved, and what can wipe it |
 | [Building](docs/building.md) | the two images and the checks before a build is used |
 | [The bench](docs/bench.md) | the levels a change passes before water |

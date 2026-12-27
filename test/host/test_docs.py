@@ -35,3 +35,7 @@ history = (ROOT / 'docs/history/README.md').read_text(encoding='utf-8')
 unlisted = [f.name for f in files if f.parent == Path('docs/history') and f.name != 'README.md' and f.name not in history]
 assert not unlisted, f'docs/history/README.md does not list {unlisted}'
 print(f'{len(files)} documents: every link lands')
+
+# Every parameter has its row and a sentence, made from the code (tools/gen_parameters.py).
+got = subprocess.run(['python3', 'tools/gen_parameters.py', '--check'], cwd=ROOT, capture_output=True, text=True)
+assert got.returncode == 0, got.stdout + got.stderr
