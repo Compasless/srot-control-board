@@ -111,6 +111,7 @@ cases = {
     'manual_control': ['comms/mavlink_bridge.cpp'],
     'download_telemetry': [],
     'analog_cadence': [],
+    'pca_health': [],
     'heal_gate': [],
 }
 unknown = set(args.case or ()) - set(cases)

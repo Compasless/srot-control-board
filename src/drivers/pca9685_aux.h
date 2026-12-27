@@ -21,6 +21,9 @@ void writeState(const uint8_t  role[PCA9685_NUM_CH],
                 const uint16_t servo_us[PCA9685_NUM_CH],
                 const bool     switch_on[PCA9685_NUM_CH]);
 
+// The UI task's 1 Hz probe (an ACK on Wire1) feeds the link verdict. healthy() is that
+// verdict, not the boot flag; writeState() stops while it is unhealthy (issue #55).
+void noteProbe(bool acked);
 bool healthy();
 
 }  // namespace pca9685_aux
