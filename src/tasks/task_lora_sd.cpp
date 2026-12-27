@@ -273,7 +273,9 @@ void Task_LoRa_SD(void* pv) {
         if (espnow_started) {
             bool kill, fresh; float aux_v;
             bool encoder_fault = false;
-            espnow_link::poll(kill, aux_v, fresh, encoder_fault);
+            espnow_link::poll(kill, aux_v, fresh, encoder_fault, g_state.control.armed);
+            char who[50];
+            if (espnow_link::newcomer(who, sizeof who)) mav_stream::queueStatusText(MAV_SEVERITY_WARNING, who);
             {
                 StateLock lk(g_state.mtx_sensors, pdMS_TO_TICKS(2));
                 if (lk.ok()) {

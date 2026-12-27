@@ -5,6 +5,7 @@
 // =============================================================================
 
 #include "drivers/espnow_link.h"
+#include "drivers/power_senders.h"
 #include "config.h"
 #include <freertos/FreeRTOS.h>
 
@@ -16,8 +17,9 @@
 namespace espnow_link {
 
 static portMUX_TYPE s_rx_mux = portMUX_INITIALIZER_UNLOCKED;
-static uint8_t  s_kill_code = ESPNOW_KILL_CLEAR;
-static float    s_aux = 0;
+static power_senders::Senders s_senders;
+static bool     s_armed = false;
+static int      s_newcomer = -1;       // a board heard for the first time, not yet told to the operator
 static uint32_t s_last_ms = 0;
 static bool     s_got = false;
 static uint16_t s_hull_pressure = 0;
@@ -33,7 +35,6 @@ static uint32_t s_gap_max_ms = 0;
 
 // arduino-esp32 2.0.17 RX callback signature.
 static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
-    (void)mac;
     if (len == (int)sizeof(espnow_hull_temp_t) && data[0] == ESPNOW_HULL_TEMP_MAGIC) {
         espnow_hull_temp_t temp;
         memcpy(&temp, data, sizeof(temp));
@@ -76,8 +77,7 @@ static void onRecv(const uint8_t* mac, const uint8_t* data, int len) {
         if (since > 2u * (1000u / ESPNOW_TX_HZ)) ++s_gaps;
         if (since > s_gap_max_ms) s_gap_max_ms = since;
     }
-    s_kill_code = p.thruster_kill;
-    s_aux = p.aux_voltage;
+    if (s_senders.heard(mac, p.thruster_kill, p.aux_voltage, received_ms, s_armed) && s_got) s_newcomer = 1;
     s_last_ms = received_ms;
     s_got = true;
     portEXIT_CRITICAL(&s_rx_mux);
@@ -101,19 +101,35 @@ bool begin() {
     return true;
 }
 
-void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
+void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault, bool armed) {
     // WiFi's callback and the consumer take one coherent value/stamp snapshot.
     portENTER_CRITICAL(&s_rx_mux);
-    const bool got = s_got;
-    const uint32_t received_ms = s_last_ms;
-    const uint8_t kill_code = s_kill_code;
-    aux_v = s_aux;
+    s_armed = armed;
+    const power_senders::Senders senders = s_senders;
     portEXIT_CRITICAL(&s_rx_mux);
+    uint8_t kill_code = ESPNOW_KILL_CLEAR;
     // Read the clock after the snapshot: a callback between an earlier clock
     // read and the lock could otherwise make a new packet appear UINT32-old.
-    fresh = got && (millis() - received_ms < ESPNOW_STALE_MS);
+    fresh = senders.now(millis(), ESPNOW_STALE_MS, ESPNOW_KILL_CLEAR, kill_code, aux_v);
     kill = fresh && (kill_code != ESPNOW_KILL_CLEAR);
     encoder_fault = fresh && (kill_code == ESPNOW_KILL_ENCODER_FAULT);
+}
+
+bool newcomer(char* text, size_t size) {
+    portENTER_CRITICAL(&s_rx_mux);
+    const bool any = s_newcomer >= 0;
+    s_newcomer = -1;
+    const power_senders::Senders senders = s_senders;
+    portEXIT_CRITICAL(&s_rx_mux);
+    if (!any) return false;
+    const uint32_t now = millis();
+    int at = snprintf(text, size, "%d POWER BOARDS:", senders.onAir(now, ESPNOW_STALE_MS));
+    for (int i = 0; i < power_senders::Senders::KEPT && at > 0 && at < int(size); ++i) {
+        const power_senders::Sender& s = senders[i];
+        if (s.used && now - s.heard_ms < ESPNOW_STALE_MS)
+            at += snprintf(text + at, size - at, " %02X%02X%s%s", s.mac[4], s.mac[5], s.code == ESPNOW_KILL_CLEAR ? " on" : " CUT", s.ours ? "" : " ignored");
+    }
+    return true;
 }
 
 uint32_t gaps() {
@@ -154,7 +170,8 @@ bool hullTemperature(int16_t& temp_cdeg) {
 
 namespace espnow_link {
 bool begin() { return false; }
-void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault) {
+bool newcomer(char*, size_t) { return false; }
+void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault, bool) {
     kill = false; aux_v = 0; fresh = false; encoder_fault = false;
 }
 uint16_t hullPressure() { return 0; }
