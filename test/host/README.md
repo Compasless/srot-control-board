@@ -56,6 +56,7 @@ and may not compile against an older API.
 | manual_control | Actual MANUAL_CONTROL admission and LoRa telemetry. System targets, single-sender expiry, held-button handover, lock misses, reordered/stale/future receipts, clock wrap, AUTO handoff and reported source identity. |
 | manual_axes | The actual `MANUAL_CONTROL` mapping, through pack and decode: stick axes and gain unchanged, pitch (`s`) and roll (`t`) only when their extension bit is set, never scaled by the gain, clamped. |
 | download_telemetry | Actual stream scheduler during a parameter download. VFR_HUD (depth), SYS_STATUS (baro and leak health), BATTERY_STATUS, SCALED_PRESSURE2, ATTITUDE and ESC_STATUS keep their rates while the GCS downloads the list; the normal path is unchanged. Issue #53. |
+| heal_gate | Actual BNO085 self-heal block. A re-enable that blocks the bus for 300 ms is not repeated until 200 ms after it ENDED; the rate limit counted from its start re-fired on the next pass (issue #51). |
 
 The mutex shim can inject acquisition failure and rejects recursive acquisition.
 It does not schedule FreeRTOS tasks. `portMUX` operations are inert in this

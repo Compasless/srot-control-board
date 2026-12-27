@@ -110,6 +110,7 @@ cases = {
     'manual_axes': [],
     'manual_control': ['comms/mavlink_bridge.cpp'],
     'download_telemetry': [],
+    'heal_gate': [],
 }
 unknown = set(args.case or ()) - set(cases)
 if unknown:
@@ -586,6 +587,11 @@ for name, modules in cases.items():
             start=source.index('    if (mav_commands::paramDownloadActive()) {')
             end=source.index('    if (iv_imu && now - t_imu >= iv_imu)',start)
             (Path(d)/'download_telemetry_block.inc').write_text(source[start:end])
+        if name=='heal_gate':
+            source=(root/'src/drivers/bno085.cpp').read_text()
+            start=source.index('    {\n        uint32_t now_ms = millis();')
+            end=source.index('    // A single SHTP packet can carry',start)
+            (Path(d)/'heal_gate_block.inc').write_text(source[start:end])
         if name=='flare_order':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('        case MAV_CMD_SROT_FLARE_ORDER:')

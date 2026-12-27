@@ -389,12 +389,16 @@ bool poll(Sample& out) {
         const uint32_t starvedMs = now_ms - lastProgress;
         const bool starved = starvedMs > 250 && now_ms >= s_recovery_until;
         if (starved && now_ms - s_last_heal_ms > 200) {
-            s_last_heal_ms = now_ms;
+            // The 200 ms is counted from the END of the attempt. Both attempts block on the
+            // bus (an I2C re-enable or a whole session restart takes hundreds of ms), and a
+            // gate stamped at the start re-fires on the very next pass (issue #51).
             if (starvedMs > 2000) {
                 restart(out);
+                s_last_heal_ms = millis();
                 return false;
             }
             enableReportsChecked();
+            s_last_heal_ms = millis();
         }
     }
 
