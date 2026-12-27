@@ -112,6 +112,7 @@ cases = {
     'download_telemetry': [],
     'analog_cadence': [],
     'pca_health': [],
+    'bias_carry': [],
     'heal_gate': [],
 }
 unknown = set(args.case or ()) - set(cases)

@@ -59,6 +59,7 @@ and may not compile against an older API.
 | heal_gate | Actual BNO085 self-heal block. A re-enable that blocks the bus for 300 ms is not repeated until 200 ms after it ENDED; the rate limit counted from its start re-fired on the next pass (issue #51). |
 | analog_cadence | Actual sensor-task battery and leak cadence. Read every 100 ms of clock time, so a slow pass (300 ms here) still reads them; the old count of 50 passes gave none in 15 s. Fast passes keep 10 Hz. Issue #51, second half. |
 | pca_health | The payload-servo extender verdict (drivers/pca9685_health.h). Three unanswered 1 Hz probes in a row make it unhealthy, one answer restores it, a long outage does not wrap the count. Issue #55, the healthy() part. The probe itself is an ACK on Wire1, bench only. |
+| bias_carry | The leg estimator learns a 0.1 m/s2 accelerometer offset over 5 s. A new leg, started as fused_distance.h starts one, begins from the bias the last leg learnt, not zero. Issue arati-6xnn. |
 
 The mutex shim can inject acquisition failure and rejects recursive acquisition.
 It does not schedule FreeRTOS tasks. `portMUX` operations are inert in this
