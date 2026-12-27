@@ -54,6 +54,29 @@ int main() {
         std::printf("  a first leg learnt %.3f, not %.2f: it was sure of zero\n", first.bias(false), TRUE_BIAS);
         ++failures;
     }
+    // A hold through a gap in the pictures: the other filter's speed is put in at every tick, then the camera speaks again and disagrees by a
+    // swell's 0.1 m/s. The place is where the speeds say it went, and the first pictures after the gap may not move it by themselves.
+    Estimator hold;
+    hold.reset(0, 0.0f, 0.0f);
+    uint64_t at = 0;
+    for (int step = 1; step <= 400; ++step) {
+        at = uint64_t(step) * 10000u;
+        hold.predict(at, true, TRUE_BIAS, 0.0f, 0.0f, 0.0f, 0.0f);
+        if (step % 90 == 0) hold.correct(at, 0.0f, 0.0f, 0.0004f, 0.0004f);
+        if (step > 370) hold.carry(0.0f, 0.0f, 0.005f);
+    }
+    float jumped = 0.0f;
+    for (int step = 1; step <= 20; ++step) {
+        at += 10000u;
+        hold.predict(at, true, TRUE_BIAS, 0.0f, 0.0f, 0.0f, 0.0f);
+        const float before = hold.displacement(false);
+        hold.correct(at, 0.1f, 0.0f, 0.0004f, 0.0004f);
+        jumped = std::fmax(jumped, std::fabs(hold.displacement(false) - before));
+    }
+    if (jumped > 0.01f || !(hold.displacementSigma(false) > 0.001f)) {
+        std::printf("  a picture after a gap moved the held place by %.3f m, known to %.3f\n", jumped, hold.displacementSigma(false));
+        ++failures;
+    }
     if (failures) { std::printf("bias_carry: FAIL\n"); return 1; }
     std::printf("bias_carry: PASS (learnt %.3f m/s2 in leg one; leg two starts from %.3f)\n", learnt, carried);
     return 0;

@@ -135,6 +135,9 @@ public:
         x_.v = vx; y_.v = vy;
         x_.pvv = y_.pvv = sigma * sigma;
         x_.pvb = y_.pvb = 0.0f;
+        // And it says nothing of how wrong the place is. That link was kept, with the doubt of the speed cut a thousandfold beside it: the next pictures
+        // moved the held point by up to a metre, and the hull swam after it, sure to 0.000 m (one first dive in eight, simulated, 2026-12-27).
+        x_.ppv = y_.ppv = 0.0f;
         guard(x_); guard(y_);
     }
 
