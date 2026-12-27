@@ -310,8 +310,9 @@ SROT_FLIGHT_IRAM float surface(float meas_depth, float dt) {
     // faster than the ramp on its own buoyancy: that would push it back down.
     static float s_top = INFINITY, s_smooth = 0;      // the shallowest it has been near the surface
     static uint32_t s_rose_ms = 0;
+    static bool s_up = false;
     const uint32_t now = millis();
-    if (!outputFresh() || !isfinite(s_target)) { reset(meas_depth); s_top = INFINITY; }
+    if (!outputFresh() || !isfinite(s_target)) { reset(meas_depth); s_top = INFINITY; s_up = false; }
     const bool near = isfinite(meas_depth) && meas_depth < FS_SURFACE_DEPTH_M;
     if (near) {
         if (!isfinite(s_top)) { s_smooth = meas_depth; s_top = meas_depth; s_rose_ms = now; }
@@ -320,7 +321,11 @@ SROT_FLIGHT_IRAM float surface(float meas_depth, float dt) {
     } else if (!isfinite(meas_depth) || meas_depth > FS_SURFACE_DEPTH_M + 0.1f) {
         s_top = INFINITY;                                          // not up yet, or sunk again
     }
-    if (isfinite(s_top) && now - s_rose_ms >= SURFACE_TOP_MS) {
+    // "No further" counts only while it is pushed all the way: a hull that hung 13 cm under was not yet, and a crest was taken for the surface.
+    if (!isfinite(s_top)) s_up = false;
+    else if (!s_up && s_target > -SURFACE_PAST_M) s_rose_ms = now;
+    else if (now - s_rose_ms >= SURFACE_TOP_MS) s_up = true;
+    if (s_up) {
         // It rises no further, so this is the surface for this hull. Hold it just under: one
         // that floats needs no thrust for that, a heavy one is kept up.
         s_target = s_top + SURFACE_UNDER_M;

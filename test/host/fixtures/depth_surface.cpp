@@ -94,6 +94,22 @@ int main() {
     depth::reset(1.0f);
     for (int i = 0; i < 50; ++i) { host_millis += 2; out = depth::surface(1.0f - 0.004f * i, dt); }
     assert(out >= -0.02f);
+    // The sensor's own depths from a final (simulated arena 165, 2026-12-27): held 13 cm under, SURFACE asked for, and up 2 cm in the first two seconds,
+    // its target still on the way to the top. That was taken for the surface: the hull was held 6 cm under it and hung there for a minute.
+    static const float seen[] = {.13f, .13f, .13f, .125f, .115f, .115f};      // every half second
+    host_millis += 60000;
+    depth::reset(.13f);
+    for (int i = 0; i < 1250; ++i) {
+        host_millis += 2;
+        const float at = i * dt * 2; const int k = int(at);
+        if (i % 25 == 0) depth::setPressureSampleStamp(host_millis);
+        depth::surface(k < 5 ? seen[k] + (at - k) * (seen[k + 1] - seen[k]) : seen[5], dt);
+    }
+    std::fprintf(stderr, "after 2.5 s it aims at %.3f m\n", depth::target());
+    assert(depth::target() < -0.1f);
+    // Pushed all the way and still no higher for a second and a half: that is the surface for this hull, and it is held there.
+    for (int i = 0; i < 1500; ++i) { host_millis += 2; if (i % 25 == 0) depth::setPressureSampleStamp(host_millis); depth::surface(.115f, dt); }
+    assert(depth::target() > .1f);
     std::printf("depth_surface: PASS\n");
     return 0;
 }
