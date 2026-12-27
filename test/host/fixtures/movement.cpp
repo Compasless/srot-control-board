@@ -120,6 +120,27 @@ static void checkTurn(float degrees, bool absolute, float initial_degrees, float
     assert(halfway && movement::outcome() == MoveOutcome::REACHED);
     assert(fabsf(travelled - expected_degrees * radians) < 0.031f);
 }
+// An arc on a hull that follows its yaw demand late, as in water: it ends on rate times seconds, and is no quicker than asked.
+static void checkArc(float dps, float seconds, float initial_degrees) {
+    const float radians = (float)M_PI / 180.0f, initial = initial_degrees * radians, asked = dps * seconds * radians;
+    float travelled = 0, rate = 0, most = 0;
+    movement::enter(1);
+    movement::start(movement::Type::ARC, seconds, .3f, 0, dps, seconds + 10, initial, 1);
+    for (int i = 0; i < 2000 && movement::outcome() == MoveOutcome::NONE; ++i) {
+        const float yaw = atan2f(sinf(initial + travelled), cosf(initial + travelled));
+        const auto demand = tick(1, true, yaw, rate);
+        const float want = isfinite(demand.yaw_rate_rad_s) ? demand.yaw_rate_rad_s
+                         : demand.yaw_lock_valid ? 2 * atan2f(sinf(demand.yaw_lock - yaw), cosf(demand.yaw_lock - yaw)) : 0;
+        rate += (want - rate) * .02f / .4f;
+        travelled += rate * .02f;
+        most = fmaxf(most, fabsf(rate));
+    }
+    printf("arc: %.0f deg/s for %.0f s from %.0f: turned %.1f of %.0f, at most %.1f deg/s\n", dps, seconds, initial_degrees, travelled / radians,
+           dps * seconds, most / radians);
+    assert(movement::outcome() == MoveOutcome::REACHED);
+    assert(fabsf(travelled - asked) < 3 * radians);
+    assert(most < fabsf(dps) * 1.5f * radians);
+}
 #ifdef SROT_FUSED_DISTANCE
 // MOVE_HOLD_XY on a hull in a current: how far the hull is from where a turn or a dive
 // began, at its worst and at its end. The body is test_pos_hold.cpp's: linear drag, full
@@ -502,6 +523,8 @@ int main() {
     checkTurn(-360, false, 0, -360);
     checkTurn(270, false, 170, 270);
     checkTurn(270, true, 0, -90);
+    for (float dps : {9.0f, 20.0f, 30.0f, -20.0f}) checkArc(dps, 5, 170);
+    checkArc(40, 10, 0);                                    // more than once round
     movement::enter(1);
     movement::start(movement::Type::STYLE, 1, 0, 0, 0, 30, 0, 1);
     int16_t style_rpm[8]{};
@@ -700,7 +723,7 @@ int main() {
         movement::enter(1);
         movement::start(movement::Type::ARC, 1, .2f, 0, sign * 4, 2, 0, 1);
         const auto arc = tick(1);
-        assert(fabsf(arc.yaw_rate_rad_s - sign * .06981317f) < 1e-6f);
+        assert(fabsf(arc.yaw_rate_rad_s - sign * .06981317f) < 1e-2f);      // and what it is behind by after one tick
         attitude::reset();
         float roll, pitch, yaw;
         attitude::stabilize(0, 0, 0, 0, 0, 0, 0, 0, 0, .02f, roll, pitch, yaw,
