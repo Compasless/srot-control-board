@@ -57,6 +57,11 @@ public:
             else if (code == clear) code = k.code;
             fresh = true;
         }
+        if (!fresh) {                       // the last volts stay to be seen; `fresh` says they are old
+            const Sender* last = nullptr;
+            for (const Sender& k : kept_) if (k.used && k.ours && (!last || now - k.heard_ms < now - last->heard_ms)) last = &k;
+            if (last) volts = last->volts;
+        }
         return fresh;
     }
     int onAir(uint32_t now, uint32_t stale_ms) const {
