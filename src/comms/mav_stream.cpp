@@ -1973,7 +1973,8 @@ void update(uint32_t now) {
         // that actually matters: the companion has been seen, so arming Bondor-only really
         // would trip "companion lost".
         diagnostic("COMP_SEEN", mav_commands::companionSeen() ? 1.0f : 0.0f);
-        // DEPTH LOOP OBSERVABILITY (AUDIT R1). This loop has never run closed, and the
+        // DEPTH LOOP OBSERVABILITY (AUDIT R1). The loop closed in DEPTH_HOLD in water on
+        // 2026-08-06/07 and has never run closed in AUTO. The
         // documented bench check ("hand-move the vehicle in DEPTH_HOLD") only works in
         // WATER — in air a metre of height is ~1.2 mm of equivalent depth. So the sign was
         // untestable on a bench, which is much of why it stayed unverified.

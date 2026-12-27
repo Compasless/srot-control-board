@@ -414,7 +414,7 @@
 // SECTION 6 — FREERTOS TASK ALLOCATION
 //   Core 0 (comms / display / filesystem, low priority)
 //   Core 1 (deterministic real-time flight loop, high priority)
-// Rates: control loop 200 Hz; sensor read 200 Hz; DShot output 200 Hz.
+// Rates: control loop 500 Hz; sensor read 500 Hz; DShot output 500 Hz (the defines below).
 // -----------------------------------------------------------------------------
 #define CORE_COMMS              0
 #define CORE_FLIGHT             1
