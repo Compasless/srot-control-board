@@ -640,6 +640,13 @@ void init() {
         }
         s_prefs.putUChar(NVS_KEY_MAGREF_MIGRATED, 1);
     }
+    if (s_prefs.getUChar(NVS_KEY_HOLDXY_MIGRATED, 0) == 0) {
+        if (g_params.move_hold_xy == 1.0f) {
+            g_params.move_hold_xy = DEF_MOVE_HOLD_XY;
+            s_prefs.putFloat("MOVE_HOLD_XY", DEF_MOVE_HOLD_XY);
+        }
+        s_prefs.putUChar(NVS_KEY_HOLDXY_MIGRATED, 1);
+    }
     s_prefs.end();
 
     s_defaults_were_forced = force_defaults;   // reported once the MAVLink link is up

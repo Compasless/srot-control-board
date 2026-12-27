@@ -83,7 +83,7 @@ the codes of the buttons: [PARAMETERS.md](../PARAMETERS.md).
 | `MOVE_DEPTH_RATE` | 0.1 | m/s | How fast a dive goes |
 | `MOVE_DEPTH_ACC` | 0.1 | m/s2 | How a dive slows into its depth |
 | `MOVE_YAW_RATE` | 45 | deg/s | How fast a turn goes when the move does not say |
-| `MOVE_HOLD_XY` | 1 | 0/1/2 | Dives (1) and turns as well (2) keep their point over the floor by the bottom camera |
+| `MOVE_HOLD_XY` | 2 | 0/1/2 | Dives (1) and turns as well (2) keep their point over the floor by the bottom camera |
 | `TURN_HOLD_I` | 1 | 0/1 | A turn keeps the yaw integral it had, instead of winding up against its own motion |
 
 ## Sticks

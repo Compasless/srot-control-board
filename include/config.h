@@ -776,7 +776,7 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 #define DEF_DEPTH_SEAT_M        0.10f       // m: the hull is 171 mm tall, its centre is the depth
 #define DEF_DEPTH_TRIM          0.05f       // heave held at 0.2 m on 2026-12-15 (+0.044 to +0.066)
 #define DEF_MOVE_YAW_RATE       45.0f       // default turn rate (deg/s)
-#define DEF_MOVE_HOLD_XY        1.0f        // dives hold their point on camera flow; 2: turns too, once the camera's offset is taped (movement_fused)
+#define DEF_MOVE_HOLD_XY        2.0f        // dives and turns hold their point on camera flow; a camera whose place is known 32 cm wrong is still better held (COMPANION_COMMS)
 #define DEF_TURN_HOLD_I         1.0f        // board turns hold the yaw rate integrator (auto_turn host case)
 
 // Depth hold maps metre error to normalized heave. D damps the filtered
@@ -1104,6 +1104,9 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // every row to NVS, so boards already in service hold a stored 0 and would never see the new
 // default. Marker-gated like the others: runs once, then the operator's value is theirs.
 #define NVS_KEY_MAGREF_MIGRATED "p_mgrmig"
+// The same for MOVE_HOLD_XY 1 -> 2 (2026-12-27): a turn holds its point too. Four simulated finals flew the new default on a
+// board that had kept the old 1, and nothing said so.
+#define NVS_KEY_HOLDXY_MIGRATED "p_hxymig"
 
 // -----------------------------------------------------------------------------
 // SECTION 8b — ESP-NOW LINK (P11, receive-only from the 2nd board)
