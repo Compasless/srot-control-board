@@ -51,3 +51,6 @@ Not in water yet. The bars are what the props allow: 5 cm off the line in 95 of 
 | the same, 10 s | 2.4, 11.2 cm; the end 6.3, 13.0 |
 
 The camera's metre is what is left to win: give Arati a taped tile or pool depth.
+
+On a slope the line goes no faster than its depth can: 0.8 of `MOVE_DEPTH_RATE`, up or down. A climb of 0.63 m over 1.2 m of way, simulated, was 32 to 40 cm late at its
+worst when the line asked for 0.15 m/s of a hull that goes at 0.10, and is 9 to 15 cm late now.
