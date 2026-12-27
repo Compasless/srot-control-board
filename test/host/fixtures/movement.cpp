@@ -201,12 +201,15 @@ static void checkFlightToASeenThing() {
     assert(fly(target_leg::ASIDE, 8, true, aside, left, took) == MoveOutcome::TARGET_LOST);
     assert(mav_stream::said == "TARGET lost: not seen" && took > 2.9f && took < 3.3f);
 }
-static Stay stay(movement::Type type, float primary, float current, bool camera, float arm) {
-    Sea sea(current, camera, arm);
+// `from`: the first tick of the move at which the camera gives a speed, for a hull whose floor comes into sight on the way down.
+static Stay stay(movement::Type type, float primary, float current, bool camera, float arm, int from = 0) {
+    Sea sea(current, camera && !from, arm);
+    if (from) g_state.control.companion_velocity = {};
     Stay out{0, 0, 0};
     for (int i = 0; i < 20; ++i) sea.step(false);            // poses and samples to start from
     movement::start(type, primary, 0, 0, 0, 20, 0, .4f);
     for (int i = 0; i < 1000 && movement::outcome() == MoveOutcome::NONE; ++i) {
+        if (camera && i >= from) sea.camera = true;
         sea.step(true);
         out.seconds += .02f;
         out.end = hypotf(sea.n, sea.e);
@@ -318,6 +321,11 @@ static void checkMovesHoldTheirPoint() {
         printf("%s in 5 cm/s: free %.3f m, held %.3f (worst %.3f), no flow %.3f; still %.3f, 5 cm arm %.3f; %.1f s against %.1f s\n",
                name, off.end, on.end, on.worst, blind.end, still.worst, arm.worst, on.seconds, off.seconds);
         assert(on.worst < .05f && on.end < .5f * off.end);
+        // A hull rocking at the surface has no camera speed to start from. It comes a second into the first dive, and the hold with it:
+        // a whole dive without one slid 0.7 m astern into the wall of the starting zone (simulated, 2026-12-27).
+        const Stay later = stay(type, primary, .05f, true, 0, 50);
+        printf("%s, the floor in sight after 1 s: %.3f m\n", name, later.end);
+        assert(later.end < .5f * off.end);
         assert(fabsf(blind.end - off.end) < 1e-4f);
         assert(still.worst < .01f);
         assert(arm.worst < .1f);

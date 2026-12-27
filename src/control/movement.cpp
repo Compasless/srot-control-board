@@ -338,11 +338,13 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     // point for as long as either ran. With fresh flow they hold it as HOLD does. A turn
     // waits for MOVE_HOLD_XY 2: a camera whose offset nobody removed reads a turn as
     // travel, and holding against that moves the hull 1.65 times the offset.
-    s_hold_on_flow = false;
-    if ((t == Type::DIVE && g_params.move_hold_xy > 0.5f) ||
-        (t == Type::TURN && g_params.move_hold_xy > 1.5f)) {
+    // Without a speed at the start it takes the hold as soon as one comes: a hull rocking at the
+    // surface has none, and its whole first dive went unheld (0.5 m astern in 1 of 10, simulated).
+    s_hold_on_flow = (t == Type::DIVE && g_params.move_hold_xy > 0.5f) ||
+                     (t == Type::TURN && g_params.move_hold_xy > 1.5f);
+    if (s_hold_on_flow) {
         feedModel();
-        s_hold_on_flow = s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity, false);
+        s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity, false);
     }
 #endif
 
@@ -474,10 +476,12 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
             // does; without it, depth and heading only, as before.
             feedModel();
             // A path's hold keeps the point it arrived at, not where braking ends.
+            // Taken as soon as a speed comes, when there is none to begin with ("HOLD flow back").
             s_hold_on_flow = s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity, false);
             mav_stream::queueStatusText(s_hold_on_flow ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING,
                 s_hold_on_flow ? "HOLD on flow: position held"
                                : "HOLD without flow: depth and heading only");
+            s_hold_on_flow = true;
 #endif
             return;
         default:          s_type = Type::NONE; s_phase = PH_IDLE; s_running = false; return;
