@@ -29,7 +29,10 @@ bool begin();
 // encoder_fault is true only for the explicit value-2 fault reason. Unknown
 // nonzero codes still assert kill. Both indicators are false on a stale link;
 // callers must use fresh to distinguish absence from a reported clear state.
-void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault);
+// `armed`: from then on only the power boards heard before count (power_senders.h).
+void poll(bool& kill, float& aux_v, bool& fresh, bool& encoder_fault, bool armed = false);
+// A second power board came on the air: who is there and what each says, once for each newcomer.
+bool newcomer(char* text, size_t size);
 
 // Optional absolute hull pressure in tenths of hPa. Zero means unavailable.
 // Pressure frames have their own freshness and never refresh the power state.

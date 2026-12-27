@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include "drivers/espnow_link.h"
 #include "drivers/hull_pressure_gauge.h"
 #include "esp_now.h"
@@ -50,6 +51,33 @@ int main() {
         host_millis+=ESPNOW_STALE_MS;
         espnow_link::poll(kill,volts,fresh,fault);
         assert(!fresh && !kill && !fault);
+    }
+    {   // Who says CUT. Disarmed, any board does; armed, only one heard before arming, and a stranger is named, once.
+        const uint8_t ours[6] = {1, 2, 3, 4, 0xAB, 0x01}, spare[6] = {1, 2, 3, 4, 0xCD, 0x02};
+        const espnow_from_second_t on{ESPNOW_MSG_MAGIC, ESPNOW_KILL_CLEAR, 15.0f}, cut{ESPNOW_MSG_MAGIC, ESPNOW_KILL_PHYSICAL, 9.0f};
+        auto says = [](const uint8_t* mac, const espnow_from_second_t& p) { host_esp_rx(mac, reinterpret_cast<const uint8_t*>(&p), sizeof(p)); };
+        auto state = [](bool armed, float& v) { bool k = false, f = false, x = false; espnow_link::poll(k, v, f, x, armed); return !f ? 'L' : k ? 'C' : 'O'; };
+        char who[50]; float v = 0;
+        host_millis += ESPNOW_STALE_MS;
+        says(ours, on);
+        assert(state(false, v) == 'O' && v == 15.0f);
+        espnow_link::newcomer(who, sizeof who);
+        assert(!espnow_link::newcomer(who, sizeof who));
+        assert(state(true, v) == 'O');                       // armed
+        says(spare, cut);                                    // a spare is switched on at the poolside
+        assert(state(true, v) == 'O' && v == 15.0f);         // the run goes on, on our pack's volts
+        assert(espnow_link::newcomer(who, sizeof who) && std::strstr(who, "CD02 CUT ignored") && std::strstr(who, "AB01 on"));
+        says(ours, cut);
+        assert(state(true, v) == 'C');                       // ours still cuts
+        says(ours, on);
+        host_millis += ESPNOW_STALE_MS;
+        says(spare, on);
+        assert(state(true, v) == 'L');                       // ours gone silent is a lost link, whatever the spare says
+        says(ours, on); says(spare, cut);
+        assert(state(false, v) == 'O');                      // disarmed again: from its next frame, 250 ms on,
+        says(spare, cut);
+        assert(state(false, v) == 'C');                      // a stranger's CUT refuses arming
+        host_millis += ESPNOW_STALE_MS;
     }
     // A voltage that is not one reads as absent, never as NaN: NaN compares false
     // with every threshold and switched the low-battery failsafe off. The kill
