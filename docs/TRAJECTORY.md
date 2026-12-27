@@ -27,7 +27,7 @@ hundredths of a degree (999999 for NaN in either) and the speed in mm/s. A line 
 - **The curve** is a centripetal Catmull-Rom spline: through every point, no loops or cusps between them, the same shape however the pool is turned.
   A monotone Hermite spline was tried on 300 random lines: it leaves the straight pieces by 19 cm (this one 15), bends half as wide, and is another curve
   in a pool turned by 37 degrees.
-- **How fast** is settled for the whole line before it starts: 0.10 m/s2 to the side in a bend, 0.5 rad/s of turn when the bow follows, 0.15 m/s of sink,
+- **How fast** is settled for the whole line before it starts: 0.10 m/s2 to the side in a bend, 0.5 rad/s of turn when the bow follows, 0.8 of `MOVE_DEPTH_RATE` up or down (0.08 m/s as shipped),
   braked in time for each, and gently over the last 1.5 m.
 - **A point runs along it** and the hull is held on the point by the loop that holds it still, with the point's own speed fed forward from 0.55 s ahead: thrust
   and floor speed come late. A current does not bend the line. When the hull falls behind, the point waits: it is a line and not a timetable.
@@ -51,3 +51,6 @@ Not in water yet. The bars are what the props allow: 5 cm off the line in 95 of 
 | the same, 10 s | 2.4, 11.2 cm; the end 6.3, 13.0 |
 
 The camera's metre is what is left to win: give Arati a taped tile or pool depth.
+
+On a slope the line goes no faster than its depth can: 0.8 of `MOVE_DEPTH_RATE`, up or down. A climb of 0.63 m over 1.2 m of way, simulated, was 32 to 40 cm late at its
+worst when the line asked for 0.15 m/s of a hull that goes at 0.10, and is 9 to 15 cm late now.

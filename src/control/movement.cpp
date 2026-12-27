@@ -44,6 +44,7 @@ static float    s_yaw_rate = 0;                 // deg/s (turn or arc)
 static float    s_target_yaw = 0;               // rad (absolute turn goal)
 static float    s_turn_remaining = 0, s_turn_previous_yaw = 0;
 static bool     s_turn_relative = false;
+static constexpr float PATH_SINK_SHARE = 0.8f;  // of MOVE_DEPTH_RATE: what a drawn line may climb or sink at
 static float    s_arc = 0;                      // rad an ARC turns in all, signed; 0 when none is flown
 static constexpr float ARC_CATCH_UP = 0.4f;     // of its own rate, at most, to make up what the hull is behind by
 // Progress support for the two CLOSED-LOOP phases. TURN and DIVE finish on an error test, not
@@ -411,9 +412,13 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
         case Type::PATH: {
             feedModel();
             // The points come straight from the mission store, with the check again: an upload that began since the command does not pass it.
+            // Slow enough on a slope that the depth target, which goes at MOVE_DEPTH_RATE, keeps up with the line: at 0.15 m/s for its 0.10
+            // a hull was 42 cm off a drawn climb (simulated, 2026-12-28).
+            path_leg::Limits lim;
+            lim.sink = fminf(lim.sink, PATH_SINK_SHARE * g_params.move_depth_rate);
             if (!mission::path(unsigned(primary), uint32_t(aux), &s_path_leg.points()) ||
                 !s_path_leg.start(path_leg::Heading(submode & 3), speed, along, cur_depth, s_fused_leg, s_velocity_now, s_velocity,
-                                  (submode & 4) != 0)) {
+                                  (submode & 4) != 0, lim)) {
                 mav_stream::queueStatusText(MAV_SEVERITY_WARNING, "PATH lost: no fresh speed, or no line to swim");
                 s_outcome = MoveOutcome::VELOCITY_LOST;
                 s_phase = PH_DONE;
@@ -753,7 +758,12 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             const auto status = s_path_leg.step(s_fused_leg, s_velocity_now, s_velocity, dt,
                 constrain(g_params.move_cruise_max, 0.0f, 1.0f), heading, down, d.fwd, d.lat);
             if (isfinite(heading)) { d.yaw_lock = wrapPi(heading); d.yaw_lock_valid = true; }
+            // The line's depth is smooth and as slow as the hull: held as it is, with its speed fed forward. Through the ramp of a dive it came late.
             s_depth_goal = constrain(down, 0.0f, SROT_MOVE_MAX_DEPTH_M);
+            if (fabsf(s_depth_goal - s_depth_ramp) <= 2.0f * g_params.move_depth_rate * dt) {
+                d.depth_rate = (s_depth_goal - s_depth_ramp) / dt;
+                s_depth_ramp = s_depth_goal;
+            }
             s_remain = s_path_leg.left();
             if (status == path_leg::Status::RUNNING) break;
             char how[50];
