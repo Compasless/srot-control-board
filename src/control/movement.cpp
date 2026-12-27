@@ -44,6 +44,8 @@ static float    s_yaw_rate = 0;                 // deg/s (turn or arc)
 static float    s_target_yaw = 0;               // rad (absolute turn goal)
 static float    s_turn_remaining = 0, s_turn_previous_yaw = 0;
 static bool     s_turn_relative = false;
+static float    s_arc = 0;                      // rad an ARC turns in all, signed; 0 when none is flown
+static constexpr float ARC_CATCH_UP = 0.4f;     // of its own rate, at most, to make up what the hull is behind by
 // Progress support for the two CLOSED-LOOP phases. TURN and DIVE finish on an error test, not
 // a timer, so there is no duration to divide by — they both used to fall through progress()'s
 // `default:` and report a constant 0.5. Those are the two verbs a mission most wants to wait
@@ -329,7 +331,7 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     // touched these fields, so internal preemption braked correctly the whole time.)
     const int8_t prev_uf = s_uf, prev_ul = s_ul;
     const float  prev_speed = s_cur_speed;
-    s_uf = s_ul = 0; s_yaw_rate = 0;
+    s_uf = s_ul = 0; s_yaw_rate = 0; s_arc = 0;
     s_span = s_remain = 0;
     s_settling = false;
     s_depth_rate_base_ms = s_depth_rate_stamp_ms = 0;
@@ -426,7 +428,13 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
         case Type::BACK:  s_uf = -1; break;
         case Type::LEFT:  s_ul = -1; break;
         case Type::RIGHT: s_ul = +1; break;
-        case Type::ARC:   s_uf = +1; s_yaw_rate = aux; break;       // fwd + signed yaw rate
+        case Type::ARC:                                             // fwd + signed yaw rate
+            s_uf = +1; s_yaw_rate = aux;
+            s_arc = aux * DEGREES_TO_RADIANS * primary;
+            s_turn_relative = true; s_turn_previous_yaw = cur_yaw;
+            s_turn_remaining = s_arc + wrapPi(along - cur_yaw);
+            s_target_yaw = wrapPi(along + s_arc);
+            break;
         case Type::TURN:
             s_yaw_rate = speed > 1.0f ? speed : g_params.move_yaw_rate;
             if (!(isfinite(s_yaw_rate) && s_yaw_rate > 0.0f)) s_yaw_rate = DEF_MOVE_YAW_RATE;
@@ -517,8 +525,19 @@ void cancel(float cur_depth, bool depth_valid, MoveOutcome outcome) {
     if (s_running) s_outcome = outcome;
     stopDepthGoal(cur_depth, depth_valid);
     s_type = Type::NONE; s_phase = PH_IDLE; s_running = false;
-    s_cur_speed = 0; s_uf = s_ul = 0; s_yaw_rate = 0;
+    s_cur_speed = 0; s_uf = s_ul = 0; s_yaw_rate = 0; s_arc = 0;
     s_yaw_lock_pending = false;
+}
+
+// The yaw rate of an arc that should be `part` (0..1) of its way round: its own, and what makes up for a hull that turns late.
+// By rate alone 45 degrees asked ended at 35 and at 21 (simulated, 2026-12-27).
+static float arcRate(float part, bool attitude_valid, float yaw) {
+    const float rate = s_yaw_rate * DEGREES_TO_RADIANS;
+    if (!attitude_valid || !isfinite(yaw)) return part < 1.0f ? rate : 0.0f;
+    s_turn_remaining -= wrapPi(yaw - s_turn_previous_yaw);
+    s_turn_previous_yaw = yaw;
+    const float behind = s_turn_remaining - (1.0f - fminf(part, 1.0f)) * s_arc, most = ARC_CATCH_UP * fabsf(rate);
+    return (part < 1.0f ? rate : 0.0f) + constrain(behind * (g_params.ang_yaw_p > 0.0f ? g_params.ang_yaw_p : DEF_ANG_YAW_P), -most, most);
 }
 
 // Not in IRAM: with it there the image left about 0.2 KB of IRAM, and ESP-IDF's heap
@@ -614,8 +633,8 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             if (s_cur_speed < s_speed) s_cur_speed = min(s_cur_speed + g_params.move_accel * dt, s_speed);
             d.fwd = s_uf * s_cur_speed;
             d.lat = s_ul * s_cur_speed;
-            if (s_yaw_rate != 0.0f)   // ARC: turn while translating
-                d.yaw_rate_rad_s = s_yaw_rate * DEGREES_TO_RADIANS;
+            if (s_arc != 0.0f)        // ARC: turn while translating, by the clock
+                d.yaw_rate_rad_s = arcRate(float(now - s_start_ms) / float(s_dur_ms), attitude_valid, yaw);
             leanOnCurrent(d.fwd, d.lat);
             if (now - s_start_ms >= s_dur_ms) { s_phase = PH_BRAKE; s_start_ms = now; brakeFromHere(); }
             break;
@@ -626,7 +645,14 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             d.lat = -s_ul * g * s_speed;
             leanOnCurrent(d.fwd, d.lat);
             s_cur_speed = 0;
+            const bool arc = s_arc != 0.0f && s_outcome == MoveOutcome::NONE;
+            if (arc) d.yaw_rate_rad_s = arcRate(1.0f, attitude_valid, yaw);
             if (now - s_start_ms >= s_brake_ms) {
+                if (arc && attitude_valid) {        // what is left of the angle is closed as a turn
+                    s_yaw_rate = fabsf(s_yaw_rate); s_span = fabsf(s_arc); s_arc = 0;
+                    s_phase = PH_TURN; s_start_ms = now;
+                    break;
+                }
                 if (s_outcome == MoveOutcome::NONE) s_outcome = MoveOutcome::REACHED;
                 s_phase = PH_DONE;
             }

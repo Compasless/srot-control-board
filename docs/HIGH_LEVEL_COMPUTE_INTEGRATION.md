@@ -263,6 +263,9 @@ DIST is a measured leg, on builds with `SROT_DISTANCE_CONTROL`; with a turn in p
 | `target_class`, `camera`, `offset_*`, `err_*` | **no SROT equivalent** | vision servo stays in Python |
 | `kp_lat/yaw/depth/forward` | **obsolete for SROT verbs** | those loops are on-board now |
 
+An ARC ends on `rate x seconds`: the turn follows its clock, catching up at 1.4 times its rate at the most, and what is left after the brake
+is closed as a turn. By rate alone 45 degrees asked ended at 18 to 40 (simulated, 2026-12-27).
+
 Feedback → action feedback:
 
 | SROT | `Move.action` feedback |
