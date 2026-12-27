@@ -178,7 +178,7 @@ cannot integrate again. A 50 ms eRPM gap clears PI state and leaves shaped
 feedforward active with an ESC_WARN bit and STATUSTEXT. Final output limits
 bound integral growth. Loaded-motor tuning and dropout qualification remain pending.
 
-### AUTO movement (mode AUTO=23; Jetson-offloaded moves — see ALGORITHMS.md §11, COMPANION_COMMS.md)
+### AUTO movement (mode AUTO=23; companion-offloaded moves — see ALGORITHMS.md §11, COMPANION_COMMS.md)
 Timer-based (duration × speed); no distance sensor/estimate.
 
 ⚠ **Distance is NOT voltage-independent at defaults, and a timed move travels further on a full

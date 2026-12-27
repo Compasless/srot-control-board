@@ -398,7 +398,7 @@ static void sendEscStatus(const Snap& s, uint32_t t) {
     // nothing on the wire separates eight healthy thrusters from none: we fill all eight slots
     // whether or not an ESC is attached, so a companion sees frames arriving, a full array of
     // 8, and all-zero RPM — which is also what a still, healthy, armed hull looks like.
-    // duburi_ws measured 958 CRC-valid ESC_STATUS frames with NO ESCs attached, every rpm
+    // arati_ws measured 958 CRC-valid ESC_STATUS frames with NO ESCs attached, every rpm
     // exactly 0. s.esc_present was already here; it was simply never packed.
     uint8_t  temp[4] = {0};
     uint16_t volt_cv[4] = {0}, curr_ca[4] = {0}, totc[4] = {0}, erpm[4] = {0}, cnt[4] = {0};

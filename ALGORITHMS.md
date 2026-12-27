@@ -758,7 +758,7 @@ and Pico images are required. Physical recovery testing remains pending.
 
 ## 11. AUTO movement primitives (`control/movement.cpp`, mode 23)
 
-One state machine offloads the Jetson's motion: it turns a high-level verb (forward / back /
+One state machine offloads the companion's motion: it turns a high-level verb (forward / back /
 strafe / turn / dive / arc / style / stop / hold) into thruster demands, with heading- and
 depth-hold running around it in the control loop. Commanded over `MAV_CMD_SROT_MOVE` — see
 `COMPANION_COMMS.md`.
@@ -795,7 +795,7 @@ brake time   = MOVE_BRAKE_K · |S|   (seconds)       # more speed → longer bra
 ```
 This is a timed reverse impulse based on commanded demand. It has no measured
 vehicle velocity or position feedback and does not guarantee a stopping distance.
-The default backend is open loop; the Jetson does not add a second brake pulse.
+The default backend is open loop; the companion does not add a second brake pulse.
 
 ### 11.3 Smooth dive (no splash)
 `DIVE` ramps the depth **setpoint** toward the goal at `MOVE_DEPTH_RATE` (m/s) rather than stepping
@@ -840,7 +840,7 @@ allow that measurement. See [`docs/MOVEMENT_RESULTS.md`](docs/MOVEMENT_RESULTS.m
 
 *Code map: estimation `drivers/bno085.cpp`; control `control/{attitude_control,depth_control,
 pid,feedforward,mixer,calibration,autotune,movement}.cpp`; loop `tasks/task_control_loop.cpp`; Pico
-`src/pico/main.cpp`. Parameters: `PARAMETERS.md`. Jetson comms: `COMPANION_COMMS.md`. Wiring:
+`src/pico/main.cpp`. Parameters: `PARAMETERS.md`. companion comms: `COMPANION_COMMS.md`. Wiring:
 `HARDWARE.md`.*
 
 ### Pico stall evidence

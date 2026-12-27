@@ -626,9 +626,9 @@ Three problems that surfaced from actually flying the board.
   `0xFF` floating/no-power · `0x12` present→retry catches it); `LoRa OK` on success.
 - Docs updated: `COMPANION_COMMS.md`, `ALGORITHMS.md` §11, `PARAMETERS.md`. Builds clean: ESP32 + Pico.
 
-### 2026-07-27 — AUTO movement mode: Jetson-offloaded, RPM-braked motion primitives
+### 2026-07-27 — AUTO movement mode: companion-offloaded, RPM-braked motion primitives
 - **`FlightMode::AUTO=23`** + **`control/movement`** — one state machine for every high-level verb
-  (forward / back / strafe / turn / dive / arc / style / stop / hold). The Jetson (the high-level compute) sends
+  (forward / back / strafe / turn / dive / arc / style / stop / hold). The companion (the high-level compute) sends
   intent; the ESP32 owns the primitive: heading + depth hold, ramps, and braking.
 - **Voltage-independent + on-board braking (no drift)** — cruise runs at an **RPM-held** speed (via
   the Pico loop), so duration×speed = same distance at any battery; at the end the ESP32 applies
@@ -641,7 +641,7 @@ Three problems that surfaced from actually flying the board.
   auto-enters AUTO, streams `COMMAND_ACK` IN_PROGRESS (~3 Hz, progress %) then ACCEPTED on completion
   (drives the ROS Move-action result), plus `MV_STATE/MV_PROG/MV_DIST/MV_TYPE` telemetry.
 - **Params** `MOVE_*` (cruise/accel/brake/depth-rate/yaw-rate/KV); QGC-compat params **kept** for now.
-- **Docs** — new **`COMPANION_COMMS.md`** (full Jetson→AUV contract: link, arm, mode, MANUAL_CONTROL,
+- **Docs** — new **`COMPANION_COMMS.md`** (full companion→AUV contract: link, arm, mode, MANUAL_CONTROL,
   the `SROT_MOVE` table + ACK contract, telemetry, payload, pymavlink, `MOVE_KV` calibration);
   `ALGORITHMS.md` §11 (move + brake + smooth-dive math); `PARAMETERS.md` MOVE_* group.
 - Builds clean: ESP32 + Pico.
