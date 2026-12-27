@@ -21,7 +21,7 @@ revived. See [`AUDIT.md`](AUDIT.md) B10.
 
 | Capability | Notes |
 |---|---|
-| **mavlink-router** | Transport-agnostic. Routes Hengla's MAVLink to as many endpoints as you like (QGC, a Jetson, MAVLink2Rest) without caring what autopilot it is. |
+| **mavlink-router** | Transport-agnostic. Routes Hengla's MAVLink to as many endpoints as you like (QGC, a companion, MAVLink2Rest) without caring what autopilot it is. |
 | **MAVLink2Rest** | Exposes **every** message over HTTP/WebSocket, including `MAV_CMD_SROT_MOVE` (31000) and all `NAMED_VALUE_FLOAT`s. This is the cleanest way for a non-ROS script to drive the board. |
 | **Telemetry display** | Attitude, depth, battery and armed state all populate — they are standard messages. |
 | **Video streaming** | Entirely independent of the autopilot. |

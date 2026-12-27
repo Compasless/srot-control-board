@@ -328,14 +328,14 @@ or dead-thruster health check — publish it as a new topic.
 
 ## 6. The offload boundary
 
-> **The Jetson sends intent. The board owns primitives, braking, holds, and aborts.**
+> **The companion sends intent. The board owns primitives, braking, holds, and aborts.**
 
 On-board (do **not** reimplement in ROS):
 attitude stabilisation · depth hold · thrust allocation (vectored 6DOF) · per-thruster direction ·
 motion primitives with ramps and braking · heading hold between moves · arming and pre-arm checks ·
 leak / low-battery / GCS-loss failsafes → SURFACE · thruster stall detection · ESC telemetry.
 
-On the Jetson:
+On the companion:
 perception · mission logic and state machines · *which* verb to run next · DVL-based position loops ·
 vision servoing · payload sequencing · logging.
 
@@ -389,7 +389,7 @@ vision servoing · payload sequencing · logging.
 - [ ] **`RPM_MAX`** set for your pack (3600 @ 16 V for a T200).
 - [ ] **`JS_GAIN_DEFAULT` / `GAIN`** — the pilot's own setting from revision 24; before it, 1.0 for
   programmatic control.
-- [ ] GCS heartbeat ≥1 Hz from the Jetson, or the 5 s failsafe surfaces the vehicle.
+- [ ] GCS heartbeat ≥1 Hz from the companion, or the 5 s failsafe surfaces the vehicle.
 
 ## 9. Known gaps (as of this writing)
 

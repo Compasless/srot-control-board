@@ -327,7 +327,7 @@ silently, so wait for it before trusting a commanded attitude.
 > **Consequence for anyone integrating a standard GCS:** a spec-literal sender
 > transmitting `z = 0` for "no thrust" is commanding **full descent** here, and
 > nothing in the link or the logs will say so — it is a valid value in range. The
-> whole current fleet already agrees with this board (duburi_ws
+> whole current fleet already agrees with this board (arati_ws
 > `srot_protocol.unit_to_mc_z`, and Bondor's `useGamepad.ts` idles at `z: 500`), so
 > this is not a bug report; it is the sentence that stops the next integrator
 > losing an afternoon, or a hull, to it.
