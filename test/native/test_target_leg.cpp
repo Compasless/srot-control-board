@@ -133,6 +133,12 @@ int main() {
         put(201, 2, 0, 3);                                  // too few looks
         target_leg::inTheWay(things, 3, n, e);
         assert(std::fabs(n - 3) < .05f && std::fabs(e - .2f) < .05f);
+        // Seen fifteen times, then nearer than it was thought to be: its place is taken anew, and it is no less there. Counted from nothing again it
+        // stood at 3 when the hull came to it, and the orange flare that ends a final was swum through (simulated arena 135, 2026-12-27).
+        put(202, 4, -.2f, 15);
+        put(202, 2.4f, -.2f, 8);
+        target_leg::inTheWay(things, 3, n, e);
+        assert(std::fabs(n - 2.4f) < .1f && std::fabs(e + .2f) < .1f);
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     float took;
