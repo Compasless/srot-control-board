@@ -1104,6 +1104,9 @@ static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 // every row to NVS, so boards already in service hold a stored 0 and would never see the new
 // default. Marker-gated like the others: runs once, then the operator's value is theirs.
 #define NVS_KEY_MAGREF_MIGRATED "p_mgrmig"
+// The same for MOVE_HOLD_XY 1 -> 2 (2026-12-27): a turn holds its point too. Four simulated finals flew the new default on a
+// board that had kept the old 1, and nothing said so.
+#define NVS_KEY_HOLDXY_MIGRATED "p_hxymig"
 
 // -----------------------------------------------------------------------------
 // SECTION 8b — ESP-NOW LINK (P11, receive-only from the 2nd board)
