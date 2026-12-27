@@ -27,7 +27,7 @@ hundredths of a degree (999999 for NaN in either) and the speed in mm/s. A line 
 - **The curve** is a centripetal Catmull-Rom spline: through every point, no loops or cusps between them, the same shape however the pool is turned.
   A monotone Hermite spline was tried on 300 random lines: it leaves the straight pieces by 19 cm (this one 15), bends half as wide, and is another curve
   in a pool turned by 37 degrees.
-- **How fast** is settled for the whole line before it starts: 0.10 m/s2 to the side in a bend, 0.5 rad/s of turn when the bow follows, 0.15 m/s of sink,
+- **How fast** is settled for the whole line before it starts: 0.10 m/s2 to the side in a bend, 0.5 rad/s of turn when the bow follows, 0.8 of `MOVE_DEPTH_RATE` up or down (0.08 m/s as shipped),
   braked in time for each, and gently over the last 1.5 m.
 - **A point runs along it** and the hull is held on the point by the loop that holds it still, with the point's own speed fed forward from 0.55 s ahead: thrust
   and floor speed come late. A current does not bend the line. When the hull falls behind, the point waits: it is a line and not a timetable.
