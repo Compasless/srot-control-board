@@ -214,7 +214,8 @@ public:
 
 private:
     void carryAxis(Axis& a, const Axis& o, float walk) const {
-        if (!std::isfinite(o.bias) || !std::isfinite(o.pbb)) return;
+        // One that never ran has a doubt of 0, which is not certainty: nothing was learnt.
+        if (!std::isfinite(o.bias) || !std::isfinite(o.pbb) || !(o.pbb > 0.0f)) return;
         const float start = cfg_.bias_sigma0 * cfg_.bias_sigma0;
         a.bias = o.bias;
         a.pbb = o.pbb + walk < start ? o.pbb + walk : start;

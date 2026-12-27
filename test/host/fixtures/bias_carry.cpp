@@ -41,6 +41,19 @@ int main() {
         std::printf("  the sway bias was not carried\n");
         ++failures;
     }
+    // The first leg of a dive: the estimator before it never ran. It must still be able to learn.
+    Estimator never, first;
+    first.reset(0, 0.0f, 0.0f);
+    first.carryBias(never, 0);
+    for (int step = 1; step <= 500; ++step) {
+        const uint64_t t = uint64_t(step) * 10000u;
+        first.predict(t, true, TRUE_BIAS, 0.0f, 0.0f, 0.0f, 0.0f);
+        if (step % 10 == 0) first.correct(t, 0.0f, 0.0f, 0.01f, 0.01f);
+    }
+    if (std::fabs(first.bias(false) - TRUE_BIAS) > 0.03f) {
+        std::printf("  a first leg learnt %.3f, not %.2f: it was sure of zero\n", first.bias(false), TRUE_BIAS);
+        ++failures;
+    }
     if (failures) { std::printf("bias_carry: FAIL\n"); return 1; }
     std::printf("bias_carry: PASS (learnt %.3f m/s2 in leg one; leg two starts from %.3f)\n", learnt, carried);
     return 0;

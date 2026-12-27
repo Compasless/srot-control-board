@@ -147,8 +147,7 @@ void Task_SensorRead(void* pv) {
             // sea level -- which is not where anyone actually is. At ~990 mbar ambient that
             // is a fixed ~0.24 m of phantom depth on a vehicle sitting in air, and after an
             // NVS erase (the recommended reflash path) every board starts that way. Depth is
-            // the one signal whose loop has never run closed in AUTO (it has in DEPTH_HOLD,
-            // in water, 2026-08-06/07); handing it a known-wrong
+            // what DEPTH_HOLD, AUTO and SURFACE all close on; handing it a known-wrong
             // reference to start from is the wrong default.
             //
             // Strictly bounded, because a self-zeroing depth sensor is dangerous if it fires

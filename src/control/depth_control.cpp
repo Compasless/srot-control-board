@@ -236,8 +236,8 @@ SROT_FLIGHT_IRAM float update(float stick_throttle, float meas_depth, float dt, 
     //   SURFACE failsafe, target 0 at 3 m -> err = +3 -> ascend
     //
     // The water tests of 2026-08-06/07 (the old Dubomini hull) closed the depth loop in
-    // DEPTH_HOLD. It has never run closed in AUTO. Verify depth hold on the bench (hand-move
-    // the sensor) BEFORE trusting AUTO, and note the SURFACE failsafe depends on it.
+    // DEPTH_HOLD, and on 2026-12-15 it held 0.20 to 0.21 m in AUTO on this one. After a change of
+    // sensor or sign, verify it on the bench (hand-move the sensor): the SURFACE failsafe depends on it.
     // Positive downward motion needs upward damping. Include it in the PID
     // torque sum before conditional integration and the output clamp.
     float down_rate = s_pressure_timing ? pressureRate(meas_depth, now_ms) : 0.0f;
