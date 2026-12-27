@@ -57,8 +57,10 @@ void Task_SensorRead(void* pv) {
 #endif
     analog_mon::Sample an;
 
-    const uint8_t ANLG_DIV = TASK_SENSOR_HZ / 10;
-    uint8_t anlg_cnt = 0;
+    // Battery and leak every 100 ms of clock time. A count of passes stretched to seconds
+    // whenever a pass was slow (issue #51), and that is when the depth is being watched.
+    static const uint32_t ANLG_PERIOD_MS = 100;
+    uint32_t anlg_ms = 0;
 
     for (;;) {
 #ifdef SROT_ICM42605
@@ -186,9 +188,9 @@ void Task_SensorRead(void* pv) {
             }
         }
 
-        // --- Battery / discrete decimated ---
-        if (++anlg_cnt >= ANLG_DIV) {
-            anlg_cnt = 0;
+        // --- Battery / discrete, by clock time (see ANLG_PERIOD_MS) ---
+        if (millis() - anlg_ms >= ANLG_PERIOD_MS) {
+            anlg_ms = millis();
 #ifdef SROT_ICM42605
             nav_timing::mark(nav_timing::Analog);
 #endif

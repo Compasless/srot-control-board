@@ -110,6 +110,7 @@ cases = {
     'manual_axes': [],
     'manual_control': ['comms/mavlink_bridge.cpp'],
     'download_telemetry': [],
+    'analog_cadence': [],
     'heal_gate': [],
 }
 unknown = set(args.case or ()) - set(cases)
@@ -592,6 +593,13 @@ for name, modules in cases.items():
             start=source.index('    {\n        uint32_t now_ms = millis();')
             end=source.index('    // A single SHTP packet can carry',start)
             (Path(d)/'heal_gate_block.inc').write_text(source[start:end])
+        if name=='analog_cadence':
+            source=(root/'src/tasks/task_sensor_read.cpp').read_text()
+            marker='        // --- Battery / discrete, by clock time (see ANLG_PERIOD_MS) ---'
+            if marker not in source: marker='        // --- Battery / discrete decimated ---'   # older checkouts
+            start=source.index(marker)
+            end=source.index('        // --- Apply calibration (sensor frame) ---',start)
+            (Path(d)/'analog_cadence_block.inc').write_text(source[start:end])
         if name=='flare_order':
             source=(root/'src/comms/mav_commands.cpp').read_text()
             start=source.index('        case MAV_CMD_SROT_FLARE_ORDER:')
