@@ -153,8 +153,12 @@ public:
         const float vl = pnn_ * cn * cn + 2 * pne_ * cn * ce + pee_ * ce * ce;
         if (squared(across) / (va + across_var) + (ranged ? squared(along) / (vl + along_var) : 0.0f) > GATE) {
             if (++refused_ < REFUSED_MAX) return false;
+            // It is somewhere else than thought, not gone: how often it was seen stays, and with it whether the hull goes round it (target_leg.h).
+            const uint32_t had = count_;
             forget();
-            return saw(s, way);
+            if (!saw(s, way)) return false;
+            count_ += had;
+            return true;
         }
         refused_ = 0;
         const float n = tn_, e = te_;
