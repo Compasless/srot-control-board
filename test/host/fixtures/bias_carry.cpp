@@ -77,6 +77,28 @@ int main() {
         std::printf("  a picture after a gap moved the held place by %.3f m, known to %.3f\n", jumped, hold.displacementSigma(false));
         ++failures;
     }
+    // And the other way about: ten seconds on a speed that is 3 cm/s wrong, its doubt growing to that. The pictures come back and say how wrong it
+    // was, so the place gives back most of the 15 cm it drifted. With no link between the two it kept all of it (simulated lines, 2026-12-28).
+    Estimator dark;
+    dark.reset(0, 0.0f, 0.0f);
+    uint64_t t_us = 0;
+    for (int step = 1; step <= 1400; ++step) {
+        t_us = uint64_t(step) * 10000u;
+        dark.predict(t_us, true, TRUE_BIAS, 0.0f, 0.0f, 0.0f, 0.0f);
+        if (step <= 400) { if (step % 10 == 0) dark.correct(t_us, 0.0f, 0.0f, 0.0004f, 0.0004f); if (step == 400) dark.zeroDisplacement(); continue; }
+        const float wrong = 0.03f * float(step - 400) / 1000.0f;
+        dark.carry(wrong, 0.0f, std::fmax(wrong, 0.003f));
+    }
+    const float drifted = dark.displacement(false);
+    for (int step = 1; step <= 100; ++step) {
+        t_us += 10000u;
+        dark.predict(t_us, true, TRUE_BIAS, 0.0f, 0.0f, 0.0f, 0.0f);
+        if (step % 7 == 0) dark.correct(t_us, 0.0f, 0.0f, 0.0004f, 0.0004f);
+    }
+    if (std::fabs(drifted - 0.15f) > 0.02f || std::fabs(dark.displacement(false)) > 0.05f) {
+        std::printf("  ten seconds in the dark drifted %.3f m, and %.3f of it was kept after the pictures came back\n", drifted, dark.displacement(false));
+        ++failures;
+    }
     if (failures) { std::printf("bias_carry: FAIL\n"); return 1; }
     std::printf("bias_carry: PASS (learnt %.3f m/s2 in leg one; leg two starts from %.3f)\n", learnt, carried);
     return 0;

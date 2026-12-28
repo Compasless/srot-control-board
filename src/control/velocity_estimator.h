@@ -92,6 +92,7 @@ public:
         x_.pbb = y_.pbb = cfg_.bias_sigma0 * cfg_.bias_sigma0;
         head_ = 0; count_ = 0;
         last_us_ = now_us; last_sample_us_ = 0; last_capture_us_ = 0;
+        carried_us_ = 0; drifted_ = 0.0f;
         source_ = SOURCE_NONE;
         push(now_us);
     }
@@ -135,9 +136,13 @@ public:
         x_.v = vx; y_.v = vy;
         x_.pvv = y_.pvv = sigma * sigma;
         x_.pvb = y_.pvb = 0.0f;
-        // And it says nothing of how wrong the place is. That link was kept, with the doubt of the speed cut a thousandfold beside it: the next pictures
-        // moved the held point by up to a metre, and the hull swam after it, sure to 0.000 m (one first dive in eight, simulated, 2026-12-27).
-        x_.ppv = y_.ppv = 0.0f;
+        // How wrong the place is and how wrong this speed is hang together by the way swum on it and by nothing older: it is one error that grows, not a new
+        // one each tick, so they share this doubt times the sum of every doubt * dt since the last picture. The older link kept beside the new small doubt let the first pictures after a gap move a held
+        // point by up to a metre; no link at all let none of the drift be taken back (6.7 cm at the end of a line became 12.4: simulated, 2026-12-28).
+        const float dt = carried_us_ ? (last_us_ - carried_us_) * 1e-6f : 0.0f;
+        carried_us_ = last_us_;
+        drifted_ = dt > 0.0f ? drifted_ + sigma * dt : 0.0f;
+        x_.ppv = y_.ppv = sigma * drifted_;
         guard(x_); guard(y_);
     }
 
@@ -177,6 +182,7 @@ public:
         }
         last_capture_us_ = capture_us;
         last_sample_us_ = last_us_;
+        carried_us_ = 0;                          // the next dark begins its own link
         return true;
     }
 
@@ -200,6 +206,7 @@ public:
     // a velocity sensor cannot say where the hull is, only refine how far it came.
     void zeroDisplacement() {
         for (Axis* a : {&x_, &y_}) { a->p = 0.0f; a->ppp = 0.0f; a->ppv = 0.0f; a->ppb = 0.0f; }
+        drifted_ = 0.0f;
     }
     // Move the origin the displacement is counted from (a held point being
     // nudged); how well it is known does not change.
@@ -356,6 +363,8 @@ private:
     float history_x_[HISTORY_LEN] = {}, history_y_[HISTORY_LEN] = {};
     int head_ = 0, count_ = 0;
     uint64_t last_us_ = 0, last_sample_us_ = 0, last_capture_us_ = 0;
+    uint64_t carried_us_ = 0;                     // the last tick another filter's speed was put in, 0 after a picture
+    float drifted_ = 0.0f;                        // m: how far the place may have gone wrong by that speed since
     Source source_ = SOURCE_NONE;
 };
 
