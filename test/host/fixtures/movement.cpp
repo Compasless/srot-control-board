@@ -149,7 +149,7 @@ static void checkArc(float dps, float seconds, float initial_degrees) {
 struct Stay { float worst, end, seconds; };
 struct Sea {
     float current; bool camera; float arm;
-    float n = 0, e = 0, vn = 0, ve = current, yaw = 0, rate = 0, depth = .4f, lock = NAN;
+    float n = 0, e = 0, vn = 0, ve = current, yaw = 0, rate = 0, depth = .4f, lock = NAN, aside = 0;
     struct { uint32_t t; float vx, vy; } late[4]{};
     Sea(float c, bool cam, float a) : current(c), camera(cam), arm(a) {
         ++pose_generation;
@@ -167,6 +167,7 @@ struct Sea {
             flow.observe(true, now, uint64_t(seen.t)*1000, seen.vx, seen.vy, 4e-4f, 4e-4f);
         }
         const auto d = tick(depth, true, yaw, rate);
+        aside = d.lat;
         if (!move) return;
         if (d.yaw_lock_valid) lock = d.yaw_lock;
         const bool turning = isfinite(d.yaw_rate_rad_s);
@@ -268,20 +269,20 @@ static void checkLegsInACurrent() {
                turn, miss, off * 57.3f);
         assert(miss < .05f && off < .05f);
     }
-    // A timed leg keeps the effort a hold learnt. The bar, set before the first run: a quarter
-    // of the way the current takes it otherwise. With nothing learnt it is the old leg.
-    for (const auto& [type, aux] : {std::pair<Type, float>{Type::FWD, 0}, {Type::ARC, 15}}) {
+    // A timed leg pushes with nothing it was not asked for: the push a short hold still had, stopping a hull that came in sideways, went on for the
+    // whole leg and took it 0.78 m aside in 7 s (simulated, 2026-12-28).
+    for (Type type : {Type::FWD, Type::BACK}) {
         forget();
-        const End still = leg(type, 6, .2f, aux, 0, 0);
-        forget();
-        const End old = leg(type, 6, .2f, aux, .05f, 0);
-        forget();
-        const End now = leg(type, 6, .2f, aux, .05f, 15);
-        const float before = hypotf(old.n - still.n, old.e - still.e);
-        const float after = hypotf(now.n - still.n, now.e - still.e);
-        printf("%s for 6 s in 5 cm/s: carried %.3f m, with the current learnt %.3f m\n",
-               type == Type::FWD ? "forward" : "arc", before, after);
-        assert(before > .2f && after < .25f * before);
+        Sea sea(0, true, 0);
+        for (int i = 0; i < 20; ++i) sea.step(false);
+        sea.ve = .3f;
+        movement::start(Type::HOLD, 1, 0, 0, 0, 6, sea.yaw, .4f);
+        for (int i = 0; i < 500 && movement::outcome() == MoveOutcome::NONE; ++i) sea.step(true);
+        movement::start(type, 6, .2f, 0, 0, 60, sea.yaw, .4f);
+        float most = 0;
+        for (int i = 0; i < 1000 && movement::outcome() == MoveOutcome::NONE; ++i) { sea.step(true); most = fmaxf(most, fabsf(sea.aside)); }
+        printf("%s for 6 s after a short hold: pushes aside with %.3f at most\n", type == Type::FWD ? "ahead" : "astern", most);
+        assert(movement::outcome() == MoveOutcome::REACHED && most < .001f);
     }
     forget();
 }

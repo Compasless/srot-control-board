@@ -206,16 +206,6 @@ static void holdPoint(uint8_t kind, float dt, float& fwd, float& lat) {
         mav_stream::queueStatusText(MAV_SEVERITY_INFO, "HOLD flow back: position held");
 }
 
-// A timed leg has no point to hold, but what the last hold or measured leg learnt against
-// the current still applies: without it a current carries the hull for as long as the leg runs.
-static void leanOnCurrent(float& fwd, float& lat) {
-    float f = 0, l = 0;
-    if (!s_velocity.fresh(s_velocity_now) || !s_pos_hold.carried(s_fused_leg, s_velocity_now, f, l)) return;
-    const float cap = constrain(g_params.move_cruise_max, 0.0f, 1.0f);
-    fwd = constrain(fwd + f, -cap, cap);
-    lat = constrain(lat + l, -cap, cap);
-}
-
 bool posHoldEnter() {
     feedModel();
     return s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity);
@@ -237,9 +227,6 @@ void posHoldStep(float stick_fwd, float stick_lat, float stick_yaw, float dt,
 #endif
 #endif
 
-#ifndef SROT_FUSED_DISTANCE
-static inline void leanOnCurrent(float&, float&) {}
-#endif
 
 static float wrapPi(float e) {
     if (!isfinite(e)) return 0.0f;
@@ -635,12 +622,13 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
                 break;
             }
 #endif
+            // By the clock alone. It leaned on what the last hold was pushing with until 2026-12-28: after a hold of a second or two that is the brake's
+            // push and not a current's, and it shoved the hull aside for the whole leg. A leg that must hold its line is DIST.
             if (s_cur_speed < s_speed) s_cur_speed = min(s_cur_speed + g_params.move_accel * dt, s_speed);
             d.fwd = s_uf * s_cur_speed;
             d.lat = s_ul * s_cur_speed;
             if (s_arc != 0.0f)        // ARC: turn while translating, by the clock
                 d.yaw_rate_rad_s = arcRate(float(now - s_start_ms) / float(s_dur_ms), attitude_valid, yaw);
-            leanOnCurrent(d.fwd, d.lat);
             if (now - s_start_ms >= s_dur_ms) { s_phase = PH_BRAKE; s_start_ms = now; brakeFromHere(); }
             break;
         }
@@ -648,7 +636,6 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             const float g = g_params.move_brake_gain;
             d.fwd = -s_uf * g * s_speed;      // reverse along the travel axis to null momentum
             d.lat = -s_ul * g * s_speed;
-            leanOnCurrent(d.fwd, d.lat);
             s_cur_speed = 0;
             const bool arc = s_arc != 0.0f && s_outcome == MoveOutcome::NONE;
             if (arc) d.yaw_rate_rad_s = arcRate(1.0f, attitude_valid, yaw);
