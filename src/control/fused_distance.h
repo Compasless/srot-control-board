@@ -79,6 +79,14 @@ public:
         sum_x_ = sum_y_ = lead_x_ = lead_y_ = 0;
         return true;
     }
+    // A leg driven by the clock along `heading` (ahead, or sideways when `sway`): only what lies across it is held here, on the line it
+    // began on. update() gives the push across, and nothing along: that is the clock's.
+    bool startLine(bool sway, uint64_t now, const vision_speed_bench::Receiver& sample, float heading) {
+        if (!startAim(LINE_SPEED, now, sample, heading)) return false;
+        line_ = true;
+        line_sways_ = sway;
+        return true;
+    }
     // The point, metres ahead of and to the right of the hull on the leg's heading; an axis not
     // given keeps the point it holds.
     void aim(bool x, float ahead, bool y, float right) {
@@ -182,7 +190,7 @@ public:
         if (!controller.start(metres, speed, sway, candidate)) return false;
         estimator_ = candidate;
         controller_ = controller;
-        hold_ = aimed_ = false;
+        hold_ = aimed_ = line_ = false;
         curve_m_ = 0;
         loss_ = Loss::NONE;
         blind_max_us_ = model_blind_max_us;
@@ -258,6 +266,7 @@ public:
             estimator_.displacementSigma(controller_.sway()) > sigmaBudget()) return lost(Loss::UNCERTAINTY);
         if (!camera_fresh && !model_carries && !acceleration_valid) return lost(Loss::CAMERA_GAP);
 
+        if (line_) { keepToLine(dt, cap, forward, right); return Status::RUNNING; }
         if (aimed_) { swimToPoint(dt, cap, forward, right); return Status::RUNNING; }
         float along = 0, cross = 0;
         if (curving()) runCurve(dt);
@@ -360,6 +369,31 @@ private:
             sum_y_ += off_y * dt;
         }
     }
+    // One tick back to the line of a leg driven by the clock: how far off is a speed to come back with, and that speed is held. The gains are the
+    // axis's own, as in swimToPoint.
+    void keepToLine(float dt, float output_cap, float& forward, float& right) {
+        if (!(dt > 0.0f)) return;
+        const estimated_leg::Limits lim;
+        const bool across_is_sway = !line_sways_;
+        float& asked = across_is_sway ? asked_y_ : asked_x_;
+        float& sum = across_is_sway ? sum_y_ : sum_x_;
+        const float off = estimator_.displacement(across_is_sway), v = across_is_sway ? estimator_.vy() : estimator_.vx();
+        const float wants = std::fmax(-aim_cap_, std::fmin(aim_cap_, -(across_is_sway ? lim.sway_position_per_s : lim.position_per_s) * off));
+        const float most = BRAKES * dt;
+        asked += std::fmax(-most, std::fmin(most, wants - asked));
+        const float slow = asked - v, a = estimator_.accelPerDemand(across_is_sway);
+        float push = estimator_.holdingDemand(across_is_sway, asked)
+                   + (a > 0.0f ? 1.0f / a : lim.fallback_gain) * LINE_GAIN * (across_is_sway ? lim.sway_velocity_rad_s : lim.velocity_rad_s)
+                     * (slow + (across_is_sway ? lim.sway_integral_per_s : lim.integral_per_s) * sum);
+        if (std::fabs(push) >= output_cap) push = std::copysign(output_cap, push);
+        else sum += slow * dt;
+        rotate(reference_yaw_ - pose_.yaw, across_is_sway ? 0.0f : push, across_is_sway ? push : 0.0f, forward, right);
+    }
+    static constexpr float LINE_SPEED = 0.2f;   // m/s: how fast it may come back to its line
+    // Of a held point's strength. At all of it the loop answered the camera's own jitter: the sideways pair turned round 16 times in a leg for 6, and each
+    // time the bow was kicked (2.5 degrees in the middle for 1.8). At half: 2 cm off the line, 5 at 95 of 100, and 2.1 degrees; at a quarter 2 and 7 (simulated, 2026-12-28).
+    static constexpr float LINE_GAIN = 0.5f;
+    bool line_ = false, line_sways_ = false;
     static constexpr float BRAKES = 1.0f;       // m/s^2: slower may be asked for sooner than faster, the approach already plans it
     float lead_x_ = 0, lead_y_ = 0;             // m/s of the point itself
     float aim_cap_ = 0, asked_x_ = 0, asked_y_ = 0, sum_x_ = 0, sum_y_ = 0;
