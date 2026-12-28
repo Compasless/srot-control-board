@@ -206,6 +206,22 @@ static void holdPoint(uint8_t kind, float dt, float& fwd, float& lat) {
         mav_stream::queueStatusText(MAV_SEVERITY_INFO, "HOLD flow back: position held");
 }
 
+// A timed leg goes ahead by the clock and across it by the camera: it comes back to the line it began on. Without the floor in sight it is the
+// clock alone, as it always was, and the line is taken anew when the floor comes back.
+static bool s_keeps_line = false, s_on_line = false;
+static void keepLine(float dt, float& fwd, float& lat) {
+    if (!s_keeps_line) return;
+    feedModel();
+    if (!s_on_line) s_on_line = s_fused_leg.startLine(s_ul != 0.0f, s_velocity_now, s_velocity, s_yaw_lock);
+    if (!s_on_line) return;
+    float f = 0, l = 0;
+    const float cap = constrain(g_params.move_cruise_max, 0.0f, 1.0f);
+    s_on_line = s_fused_leg.update(s_velocity_now, s_velocity, dt, cap, f, l) == fused_distance::Leg::Status::RUNNING;
+    if (!s_on_line) return;
+    fwd = constrain(fwd + f, -cap, cap);
+    lat = constrain(lat + l, -cap, cap);
+}
+
 bool posHoldEnter() {
     feedModel();
     return s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity);
@@ -332,6 +348,8 @@ void start(Type t, float primary, float speed, uint8_t submode, float aux,
     // surface has none, and its whole first dive went unheld (0.5 m astern in 1 of 10, simulated).
     s_hold_on_flow = (t == Type::DIVE && g_params.move_hold_xy > 0.5f) ||
                      (t == Type::TURN && g_params.move_hold_xy > 1.5f);
+    s_on_line = false;
+    s_keeps_line = t == Type::FWD || t == Type::BACK || t == Type::LEFT || t == Type::RIGHT;
     if (s_hold_on_flow) {
         feedModel();
         s_pos_hold.enter(s_fused_leg, s_velocity_now, s_velocity, false);
@@ -629,6 +647,9 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             d.lat = s_ul * s_cur_speed;
             if (s_arc != 0.0f)        // ARC: turn while translating, by the clock
                 d.yaw_rate_rad_s = arcRate(float(now - s_start_ms) / float(s_dur_ms), attitude_valid, yaw);
+#ifdef SROT_FUSED_DISTANCE
+            keepLine(dt, d.fwd, d.lat);
+#endif
             if (now - s_start_ms >= s_dur_ms) { s_phase = PH_BRAKE; s_start_ms = now; brakeFromHere(); }
             break;
         }
@@ -636,6 +657,9 @@ Demand update(float roll, float pitch, float yaw, float gx, float gy, float gz,
             const float g = g_params.move_brake_gain;
             d.fwd = -s_uf * g * s_speed;      // reverse along the travel axis to null momentum
             d.lat = -s_ul * g * s_speed;
+#ifdef SROT_FUSED_DISTANCE
+            keepLine(dt, d.fwd, d.lat);
+#endif
             s_cur_speed = 0;
             const bool arc = s_arc != 0.0f && s_outcome == MoveOutcome::NONE;
             if (arc) d.yaw_rate_rad_s = arcRate(1.0f, attitude_valid, yaw);
