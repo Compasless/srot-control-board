@@ -682,10 +682,13 @@
 // leg, pitch a third, 12 runs each (simulated board). At rest every thruster stopped or turned round 2 to 3 times a second.
 #define DEF_MOT_KEEP_TURN       0.04f
 #define DEF_MOT_DIRECTIONS      { -1, 1, 1, -1, 1, 1, 1, 1 }
+// The pusher draws the bow to port: on twelve legs ahead at 20 % the yaw loop gave -0.0276 to hold it, 0.022 to 0.034 (the pool, 2026-12-18, CTRL_TRACE).
+#define DEF_XC_FWD2YAW          (-0.14f)
 #else
 #define DEF_FRAME_CLASS         0.0f
 #define DEF_MOT_KEEP_TURN       0.0f
 #define DEF_MOT_DIRECTIONS      { -1, 1, 1, 1, 1, 1, 1, -1 }
+#define DEF_XC_FWD2YAW          0.0f
 #endif
 static constexpr float DEF_MOT_DIR[8] = DEF_MOT_DIRECTIONS;
 #define DEF_ALLOC_PRIO          0.0f

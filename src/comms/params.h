@@ -59,6 +59,7 @@ struct Params {
     float rat_pit_p, rat_pit_i, rat_pit_d, rat_pit_imax, rat_pit_ff;
     float rat_pit_fltd, rat_pit_fltt;
     float rat_yaw_p, rat_yaw_i, rat_yaw_d, rat_yaw_imax, rat_yaw_ff;
+    float xc_fwd2yaw;       // XC_FWD2YAW   yaw torque for each unit of thrust ahead: what the pusher turns the bow by, met before it does
     float rat_yaw_fltd, rat_yaw_fltt;
     // Depth-hold PID
     float depth_p, depth_i, depth_d;
