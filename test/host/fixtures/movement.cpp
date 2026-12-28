@@ -285,6 +285,49 @@ static void checkLegsInACurrent() {
     }
     forget();
 }
+// A line that dives 0.6 m and climbs it again over 1.2 m of way each. The hull here is always as deep as it is told, so what is measured is how late
+// the board tells it: 0.15 m/s of climb was asked of a depth target that goes at MOVE_DEPTH_RATE, 0.10, and a hull was 38 cm late (2026-12-28).
+static void checkALineThatClimbs() {
+    const int n = 5;
+    const float x[n] = {1.5f, 3.0f, 4.2f, 5.4f, 7.0f}, z[n] = {.6f, .6f, 1.2f, .6f, .7f};
+    const float rate = g_params.move_depth_rate, cruise = g_params.move_cruise_max;
+    g_params.move_depth_rate = DEF_MOVE_DEPTH_RATE;
+    mavlink_message_t m;
+    mavlink_msg_mission_count_pack(255, 191, &m, MAV_SYSTEM_ID, MAV_COMPONENT_ID, n, MAV_MISSION_TYPE_MISSION, 0);
+    assert(mission::handle(m));
+    int64_t sum = 0;
+    path_leg::Line line;
+    for (int i = 0; i < n; ++i) {
+        mavlink_msg_mission_item_int_pack(255, 191, &m, MAV_SYSTEM_ID, MAV_COMPONENT_ID, i, MAV_FRAME_LOCAL_FRD, MAV_CMD_NAV_WAYPOINT, 0, 1, 0, 0, 0,
+                                          NAN, int32_t(lroundf(1e4f * x[i])), 0, z[i], MAV_MISSION_TYPE_MISSION);
+        assert(mission::handle(m));
+        sum += (i + 1) * (int64_t(lroundf(1e4f * x[i])) + 5 * lroundf(1000 * z[i]) + 7 * int64_t(999999));
+    }
+    path_leg::Points& p = line.points();
+    p.n = n;
+    for (int i = 0; i < n; ++i) { p.ahead[i] = x[i]; p.right[i] = 0; p.depth[i] = z[i]; p.heading[i] = NAN; p.speed[i] = 0; }
+    assert(line.make(.4f, .3f, path_leg::Heading::ALONG, path_leg::Limits{}));
+    host_millis += 60100;
+    Sea sea(0, true, 0);
+    for (int i = 0; i < 20; ++i) sea.step(false);
+    const float n0 = sea.n;
+    movement::start(movement::Type::PATH, n, .3f, uint8_t(path_leg::Heading::ALONG), float(sum % 65521), 120, sea.yaw, .4f);
+    float worst = 0, took = 0;
+    for (int i = 0; i < 6000 && movement::outcome() == MoveOutcome::NONE; ++i) {
+        sea.step(true);
+        took += .02f;
+        float near = 1e9f, deep = 0;
+        for (float s = 0; s <= line.length(); s += .01f) {
+            const auto at = line.at(s);
+            if (fabsf(at.ahead - (sea.n - n0)) < near) { near = fabsf(at.ahead - (sea.n - n0)); deep = at.depth; }
+        }
+        if (sea.n - n0 > 1.5f) worst = fmaxf(worst, fabsf(sea.depth - deep));
+    }
+    printf("a line that dives and climbs: %.0f s, told its depth %.0f cm late at worst\n", took, 100 * worst);
+    assert(movement::outcome() == MoveOutcome::REACHED);
+    assert(worst < .12f);
+    g_params.move_depth_rate = rate; g_params.move_cruise_max = cruise;
+}
 // Ten legs, each begun as a wave has the hull swung 5 degrees to starboard: they lie on one line,
 // and four relative quarter turns come back to the heading they began on. Without the held heading
 // each locks the swing: 10 legs walked 14 degrees off (simulated board, 2026-12-24).
@@ -767,6 +810,7 @@ int main() {
     checkFlightToASeenThing();
     checkLegsInACurrent();
     checkMovesKeepTheHeldHeading();
+    checkALineThatClimbs();
 #endif
     puts("movement: command bounds, heartbeat lock scope, snapshot validity, reached/timeout/cancel, stopped depth goal, sequence/TX retries, signed ARC and full relative turns");
 }
