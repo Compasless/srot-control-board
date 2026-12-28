@@ -1,6 +1,6 @@
 # Every parameter
 
-272 parameters, made from the board's own table by `tools/gen_parameters.py`: do not edit this page. A default here is what a board
+273 parameters, made from the board's own table by `tools/gen_parameters.py`: do not edit this page. A default here is what a board
 with an empty flash and the image of the vehicle (`esp32-icm-arati`) starts on. How a value is saved, and what can wipe it: [parameters.md](parameters.md). The longer story of the older ones, and
 the codes of the buttons: [PARAMETERS.md](../PARAMETERS.md).
 
@@ -32,6 +32,7 @@ the codes of the buttons: [PARAMETERS.md](../PARAMETERS.md).
 | `ATC_RAT_YAW_D` | 0.001 | torque per rad/s2 | Rate loop, derivative, yaw: brakes a swing, and lets noise through |
 | `ATC_RAT_YAW_IMAX` | 0.222 | share of full torque | The most the yaw integral may give; 0 turns it off |
 | `ATC_RAT_YAW_FF` | 0.08 | torque per rad/s | Torque given straight for the yaw rate that is asked for |
+| `XC_FWD2YAW` | -0.14 | torque per unit of thrust ahead | What the pusher turns the bow by, given to yaw the other way beforehand |
 | `ATC_DRAG_RLL` | 0 | torque per (rad/s)2 | Torque against the water's drag in a roll turn |
 | `ATC_DRAG_PIT` | 0 | torque per (rad/s)2 | Torque against the water's drag in a pitch turn |
 | `ATC_DRAG_YAW` | 0 | torque per (rad/s)2 | Torque against the water's drag in a yaw turn |

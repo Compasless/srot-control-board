@@ -33,6 +33,7 @@ SAYS = [
     ('Attitude', r'ATC_RAT_(RLL|PIT|YAW)_PDMX', 'share of full torque', 'The most P and D together may give on {a}; 0 is no limit'),
     ('Attitude', r'ATC_ACC_([RPY])_MAX', 'deg/s2', 'How sharply the angle that is asked for may start and stop turning, {a}'),
     ('Attitude', r'ATC_DRAG_(RLL|PIT|YAW)', 'torque per (rad/s)2', 'Torque against the water\'s drag in a {a} turn'),
+    ('Attitude', r'XC_FWD2YAW', 'torque per unit of thrust ahead', 'What the pusher turns the bow by, given to yaw the other way beforehand'),
     ('Attitude', r'XC_YAW2(RLL|PIT)', '-', 'How much of a yaw turn is given to {a} beforehand, since the hull leans in it'),
     ('Attitude', r'TRIM_EN', '0/1', 'Learns the torque that holds the hull level against a centre of buoyancy off the middle'),
     ('Attitude', r'TRIM_LEAK', '1/s', 'How fast that learnt torque is forgotten'),

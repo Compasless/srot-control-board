@@ -1661,6 +1661,9 @@ SROT_FLIGHT_IRAM void Task_ControlLoop(void* pv) {
                 const uint32_t demandStart = micros();
 #endif
                 computeDemands(in, dt, roll, pitch, yaw, thr, fwd, lat);
+                // The pusher turns the bow a little for every bit it pushes. Met here, before the yaw loop has to notice; not where the sticks go straight through.
+                if (in.mode == FlightMode::STABILIZE || in.mode == FlightMode::DEPTH_HOLD || in.mode == FlightMode::AUTO || in.mode == FlightMode::POS_HOLD)
+                    yaw += g_params.xc_fwd2yaw * fwd;
 #ifdef SROT_ICM42605
                 profileDemand = micros()-demandStart;
                 if (in.mode == FlightMode::AUTO) {

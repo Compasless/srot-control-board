@@ -183,6 +183,7 @@ static const Desc SCALARS[] = {
     { "ATC_RAT_YAW_D",  "ATC_RAT_YAW_D",  &g_params.rat_yaw_d,      DEF_RAT_YAW_D },
     { "ATC_RAT_YAW_IMAX", "atc_yaw_imax", &g_params.rat_yaw_imax,   0.222f },
     { "ATC_RAT_YAW_FF", "ATC_RAT_YAW_FF", &g_params.rat_yaw_ff,     DEF_RAT_YAW_FF },
+    { "XC_FWD2YAW",     "XC_FWD2YAW",     &g_params.xc_fwd2yaw,     DEF_XC_FWD2YAW },
     { "DEPTH_P",        "DEPTH_P",        &g_params.depth_p,        DEF_DEPTH_P },
     { "DEPTH_I",        "DEPTH_I",        &g_params.depth_i,        DEF_DEPTH_I },
     { "DEPTH_D",        "DEPTH_D",        &g_params.depth_d,        DEF_DEPTH_D },
